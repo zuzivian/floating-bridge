@@ -10,6 +10,7 @@
   <header class="topbar">
     <h1>Floating Bridge</h1>
     <div class="topbar-actions">
+      <button id="btn-help" type="button" aria-haspopup="dialog">How to play</button>
       <button id="btn-online" type="button">Play online</button>
       <button id="btn-new" type="button">New hand</button>
       <button id="btn-settings" type="button" aria-expanded="false" aria-controls="settings">Rules</button>
@@ -38,37 +39,75 @@
     <p class="hint">Changes apply from the next hand.</p>
   </section>
 
-  <main class="table" id="table">
+  <div id="announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <main class="table" id="table" aria-label="Card table">
     <div class="seat seat-north" data-pos="2"></div>
     <div class="seat seat-west" data-pos="1"></div>
     <div class="seat seat-east" data-pos="3"></div>
 
     <div class="centre">
-      <div class="trick" id="trick">
+      <div class="trick" id="trick" role="group" aria-label="Cards played to this trick">
         <div class="slot slot-north" data-pos="2"></div>
         <div class="slot slot-west" data-pos="1"></div>
         <div class="slot slot-east" data-pos="3"></div>
         <div class="slot slot-south" data-pos="0"></div>
       </div>
-      <div class="status" id="status" role="status" aria-live="polite"></div>
+      <div class="status" id="status"></div>
     </div>
 
     <div class="panel" id="panel"></div>
 
     <div class="seat seat-south" data-pos="0"></div>
-    <div class="hand" id="hand"></div>
+    <div class="hand" id="hand" role="group" aria-label="Your hand" data-roving></div>
   </main>
 
   <aside class="info" id="info"></aside>
 
-  <dialog id="result-dialog">
+  <dialog id="help-dialog" aria-labelledby="help-title">
+    <article class="help">
+      <h2 id="help-title" tabindex="-1" autofocus>How to play Floating Bridge</h2>
+      <p>Four players, a standard 52-card deck, 13 cards each. You don't know who your partner is until a certain card is played.</p>
+
+      <h3>1. Bidding</h3>
+      <p>Players take turns to bid or pass, starting left of the dealer. A bid is a level (1–7) and a suit or no-trump. Each bid must beat the last: a higher level, or the same level in a higher suit.</p>
+      <p class="order" aria-label="Suit order, lowest to highest: clubs, diamonds, hearts, spades, no trump"><span aria-hidden="true">♣ &lt; <span class="red">♦</span> &lt; <span class="red">♥</span> &lt; ♠ &lt; NT</span></p>
+      <p>After a bid, three passes in a row end the auction. If all four players pass, the cards are reshuffled.</p>
+
+      <h3>2. Calling a partner</h3>
+      <p>The winner of the auction (the <em>declarer</em>) names any card they don't hold. Whoever holds it is their secret partner. Nobody else knows who it is until that card is played.</p>
+
+      <h3>3. Playing tricks</h3>
+      <ul>
+        <li>The player left of the declarer leads first. In no-trump, the declarer leads.</li>
+        <li>You must follow the suit that was led if you can. If you can't, play anything, including a trump.</li>
+        <li>The highest trump wins the trick. With no trumps in it, the highest card of the suit led wins. The winner leads next.</li>
+        <li data-rule="trump">You can't lead a trump until trumps are <em>broken</em> (someone has played one), unless you hold only trumps.</li>
+      </ul>
+
+      <h3>4. Winning</h3>
+      <p>The declarer and partner need <strong>6 + their bid level</strong> tricks (a 2♠ bid needs 8). The other side wins by stopping them.</p>
+
+      <h3>House rules at this table</h3>
+      <ul id="help-house-rules"></ul>
+
+      <h3>Keyboard and screen readers</h3>
+      <ul>
+        <li><kbd>Tab</kbd> moves between areas. Inside your hand, the bid grid or the partner cards, the arrow keys move and <kbd>Enter</kbd> or <kbd>Space</kbd> chooses.</li>
+        <li>Every bid, card played and trick won is read out by screen readers, and so is your turn.</li>
+      </ul>
+      <form method="dialog"><button class="primary">Got it</button></form>
+    </article>
+  </dialog>
+
+  <dialog id="result-dialog" aria-labelledby="result-title">
     <div id="result-body"></div>
     <form method="dialog"><button id="btn-next">Next hand</button></form>
   </dialog>
 
-  <dialog id="online-dialog">
+  <dialog id="online-dialog" aria-labelledby="online-title">
     <form id="online-form" method="dialog">
-      <h2>Play online</h2>
+      <h2 id="online-title">Play online</h2>
       <label>Your name <input id="online-name" maxlength="20" autocomplete="nickname" required></label>
       <div class="online-choices">
         <button id="btn-create" value="create" type="submit">Create a room</button>

@@ -50,3 +50,22 @@ export function handPoints(hand) {
   for (const s of SUITS) if (counts[s] > 4) pts += counts[s] - 4;
   return pts;
 }
+
+const RANK_NAME = { A: 'ace', K: 'king', Q: 'queen', J: 'jack', T: '10' };
+const STRAIN_SPOKEN = { C: 'clubs', D: 'diamonds', H: 'hearts', S: 'spades', NT: 'no trump' };
+
+/** Spoken name for screen readers, e.g. "queen of hearts". */
+export function cardName(card) {
+  const r = rankOf(card);
+  return `${RANK_NAME[r] || r} of ${STRAIN_SPOKEN[suitOf(card)]}`;
+}
+
+/** Spoken name of a bid, e.g. "2 hearts", "3 no trump". */
+export function bidName(bid) {
+  if (bid === null) return 'pass';
+  const strain = bid.slice(1);
+  const word = bid[0] === '1' && strain !== 'NT' ? STRAIN_SPOKEN[strain].slice(0, -1) : STRAIN_SPOKEN[strain];
+  return `${bid[0]} ${word}`;
+}
+
+export const strainName = (strain) => STRAIN_SPOKEN[strain];

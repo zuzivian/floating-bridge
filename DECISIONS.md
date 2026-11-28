@@ -24,3 +24,7 @@ One line per real tradeoff. Newest at the bottom.
 - 2026-11-28 · The room server URL lives in one constant (`web/config.js`); `''` means same origin for local dev.
 - 2026-11-28 · Worker checks the browser Origin against an allow-list in wrangler.toml (bridge.natwong.dev, localhost) for both room creation and WebSocket joins.
 - 2026-11-28 · DO class uses the `constructor(state, env)` style instead of extending `DurableObject` from `cloudflare:workers`, so it imports cleanly into Node tests.
+- 2026-11-28 · Bots bid by estimated tricks (honours, trump length, shortness) plus a flat 4.0 for the unknown partner, tuned by bot-vs-bot tournament (`scripts/bot-tourney.mjs`): +3.5 points of win share (53.5% over 6,000 hands) vs the slice-1 bots at the cost of ~81% contracts made instead of ~87%. Aggression pays because the declaring side wins most hands.
+- 2026-11-28 · Unplayable cards use `aria-disabled` (not `disabled`) and a muted face instead of a brightness filter, so keyboard/screen-reader users can still browse the whole hand and text stays ≥ 4.5:1.
+- 2026-11-28 · Screen-reader output comes from the engine's event log through one polite live region; the visible status line is no longer a live region to avoid double announcements.
+- 2026-11-28 · Card red darkened to #a32b25 (6.7:1 on the card face) for contrast margin.

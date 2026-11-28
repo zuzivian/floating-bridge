@@ -13,22 +13,54 @@ const bySuit = (hand) => {
 const lowest = (cards) => cards.reduce((a, b) => (rankValue(b) < rankValue(a) ? b : a));
 const highest = (cards) => cards.reduce((a, b) => (rankValue(b) > rankValue(a) ? b : a));
 
-/** Strain the bot would like to play in, and how high it is willing to go. */
-export function evaluateHand(hand) {
+/** Rough count of tricks this hand takes by itself with `strain` as trumps ('NT' for none). */
+export function estimateTricks(hand, strain) {
   const suits = bySuit(hand);
-  const pts = handPoints(hand);
-  const hcp = (cards) => cards.reduce((n, c) => n + ({ A: 4, K: 3, Q: 2, J: 1 }[c[0]] || 0), 0);
-  let best = 'C';
+  let tricks = 0;
   for (const s of SUITS) {
-    const a = suits[s];
-    const b = suits[best];
-    if (a.length > b.length || (a.length === b.length && hcp(a) >= hcp(b))) best = s;
+    const cards = suits[s];
+    const len = cards.length;
+    const has = (r) => cards.some((c) => c[0] === r);
+    let t = 0;
+    if (has('A')) t += 1;
+    if (has('K')) t += len >= 2 ? (has('A') ? 0.9 : 0.6) : 0.2;
+    if (has('Q')) t += len >= 3 ? (has('A') || has('K') ? 0.5 : 0.25) : 0;
+    if (s === strain) {
+      t += Math.max(0, len - 3) * 0.9; // long trumps
+    } else if (strain === 'NT') {
+      if (len >= 5 && (has('A') || has('K'))) t += (len - 4) * 0.6; // runnable long suit
+    } else if (len >= 5 && has('A')) {
+      t += (len - 4) * 0.4;
+    }
+    tricks += Math.min(t, len);
   }
-  const balanced = SUITS.every((s) => suits[s].length >= 2 && suits[s].length <= 4);
-  const strain = balanced && pts >= 15 ? 'NT' : best;
-  // Very rough: 11–14 pts → level 1, 15–18 → 2, 19–22 → 3, ...
-  const maxLevel = pts < 11 ? 0 : Math.min(7, Math.floor((pts - 11) / 4) + 1);
-  return { strain, maxLevel, points: pts };
+  // Shortness is worth something when we hold trumps to ruff with.
+  if (strain !== 'NT' && suits[strain].length >= 4) {
+    for (const s of SUITS) if (s !== strain && suits[s].length <= 1) tricks += suits[s].length === 0 ? 0.8 : 0.4;
+  }
+  return tricks;
+}
+
+/**
+ * Tricks we count on from the unknown partner, plus some optimism. Tuned by bot-vs-bot tournament
+ * (scripts/bot-tourney.mjs): 4.0 beat the previous bots most often (~53% of wins, ~80% of contracts made).
+ */
+export const PARTNER_TRICKS = 4.0;
+
+/** Best strain for this hand and how high it is willing to bid in it. */
+export function evaluateHand(hand) {
+  let best = { strain: 'C', tricks: -1 };
+  for (const strain of ['C', 'D', 'H', 'S', 'NT']) {
+    const suits = bySuit(hand);
+    // No-trump only with every suit covered; a trump suit needs some length.
+    if (strain === 'NT' && SUITS.some((s) => suits[s].length < 2)) continue;
+    if (strain !== 'NT' && suits[strain].length < 4) continue;
+    const tricks = estimateTricks(hand, strain);
+    if (tricks > best.tricks) best = { strain, tricks };
+  }
+  if (best.tricks < 0) best = { strain: 'NT', tricks: estimateTricks(hand, 'NT') };
+  const maxLevel = Math.max(0, Math.min(7, Math.floor(best.tricks + PARTNER_TRICKS - 6)));
+  return { strain: best.strain, maxLevel, tricks: best.tricks, points: handPoints(hand) };
 }
 
 export function chooseBid(view) {
@@ -91,6 +123,12 @@ export function choosePlay(view, legal) {
     // Leading: cash a master in a side suit, else draw trumps if long in them, else lead low from longest suit.
     const masters = nonTrump.filter((c) => isMaster(c, view, played));
     if (masters.length) return highest(masters);
+    // Declarer looking for a secret partner: lead low toward the called card.
+    const pc = view.partnerCard;
+    if (view.you === view.declarer && view.partner === null && pc && suitOf(pc) !== trump && !played.has(pc)) {
+      const toward = legal.filter((c) => suitOf(c) === suitOf(pc) && rankValue(c) < rankValue(pc));
+      if (toward.length) return lowest(toward);
+    }
     const trumps = legal.filter((c) => suitOf(c) === trump);
     if (view.you === view.declarer && trumps.length >= 4) return highest(trumps);
     const groups = bySuit(nonTrump.length ? nonTrump : legal);
@@ -104,7 +142,14 @@ export function choosePlay(view, legal) {
   const team = knownTeam(view);
   const lastToPlay = view.trick.length === 3;
 
-  if (team.has(winningSeat) && winningSeat !== view.you) return discard();
+  if (team.has(winningSeat) && winningSeat !== view.you) {
+    // The secret partner wins the declarer's lead with the called card (it is about to be revealed anyway).
+    const pc = view.partnerCard;
+    if (!lastToPlay && legal.includes(pc) && view.trick[0].player === view.declarer && !isMaster(cards[winIdx], view, played)) {
+      if (trickWinnerIndex([...cards, pc], trump) === cards.length) return pc;
+    }
+    return discard();
+  }
 
   const beaters = legal.filter((c) => trickWinnerIndex([...cards, c], trump) === cards.length);
   if (!beaters.length) return discard();
@@ -118,6 +163,7 @@ export function choosePlay(view, legal) {
   const masterBeaters = beaters.filter((c) => isMaster(c, view, played));
   if (masterBeaters.length) return lowest(masterBeaters);
   if (suitOf(cheapest) === trump && suitOf(cards[0]) !== trump) return cheapest; // ruff
+  if (view.trick.length === 2) return cheapest; // third hand high
   return discard();
 }
 
