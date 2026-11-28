@@ -1,0 +1,18 @@
+# Cloudflare Worker for online rooms. Deployed by hand with `npx wrangler deploy` (see DEPLOY.md).
+# No account ID here on purpose: wrangler picks it up from `wrangler login`.
+name = "floating-bridge-rooms"
+main = "server/worker.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "RoomDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomDO"]
+
+[vars]
+# Browser origins allowed to create and join rooms (comma-separated). Not a secret.
+ALLOWED_ORIGINS = "https://bridge.natwong.dev,http://localhost:8080"

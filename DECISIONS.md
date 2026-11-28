@@ -17,3 +17,10 @@ One line per real tradeoff. Newest at the bottom.
 - 2026-11-28 · Bots are simple heuristics that see only `playerView` (no cheating); they under-bid (≈87% of contracts made in a 1000-hand sim) — fine for a first slice.
 - 2026-11-28 · Card faces are drawn in CSS with Unicode suit symbols — original look, no image assets.
 - 2026-11-28 · Recommend Cloudflare Workers + Durable Objects for online rooms over Supabase Realtime (needs Edge Function + per-seat RLS channels, pauses after 7 idle days) and a plain Node host (free tiers sleep or need a card); pending Nat's approval.
+- 2026-11-28 · Online rooms: one transport-agnostic `server/room.js` wrapped by two thin adapters (Node dev server, Cloudflare Durable Object), so all room logic is unit-tested without the cloud.
+- 2026-11-28 · npm registry is unreachable from the build sandbox, so no `ws`/`wrangler`: hand-rolled a minimal WebSocket server for local play, and tested the DO adapter against a fake runtime. It hasn't run on real workerd yet; Nat's first `wrangler deploy` is the first real run.
+- 2026-11-28 · No host role: any seated player can deal/change rules between hands, and anyone can sit in an empty (bot) seat even mid-hand — simpler for friends; revisit if griefing becomes a problem.
+- 2026-11-28 · Identity is an anonymous 128-bit seat token in localStorage per room; no accounts, nothing personal stored, rooms deleted after 24 h idle.
+- 2026-11-28 · The room server URL lives in one constant (`web/config.js`); `''` means same origin for local dev.
+- 2026-11-28 · Worker checks the browser Origin against an allow-list in wrangler.toml (bridge.natwong.dev, localhost) for both room creation and WebSocket joins.
+- 2026-11-28 · DO class uses the `constructor(state, env)` style instead of extending `DurableObject` from `cloudflare:workers`, so it imports cleanly into Node tests.

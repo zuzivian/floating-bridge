@@ -1,0 +1,116 @@
+// Local server, no dependencies: serves the static site and hosts online rooms in memory.
+//   npm start            → http://localhost:8080/
+//   PORT=9000 npm start  → another port
+// Production uses server/worker.js on Cloudflare instead; both wrap the same Room.
+
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { Room, newRoomCode, CODE_RE, MAX_MESSAGE_BYTES } from './room.js';
+import { acceptWebSocket } from './websocket.js';
+
+const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
+const types = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.md': 'text/plain; charset=utf-8',
+};
+
+export function startServer({ port = 8080, now = Date.now } = {}) {
+  const rooms = new Map(); // code -> { room, timer }
+  let nextConnId = 1;
+
+  const arm = (code) => {
+    const entry = rooms.get(code);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    const at = entry.room.nextAlarm(now());
+    if (at == null) return;
+    entry.timer = setTimeout(() => {
+      const { expired } = entry.room.tick(now());
+      if (expired) {
+        rooms.delete(code);
+        return;
+      }
+      arm(code);
+    }, Math.max(0, at - now()));
+    entry.timer.unref?.();
+  };
+
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://x');
+    let path = decodeURIComponent(url.pathname);
+
+    if (req.method === 'POST' && path === '/api/rooms') {
+      let code;
+      do code = newRoomCode();
+      while (rooms.has(code));
+      rooms.set(code, { room: Room.create(code, now()), timer: null });
+      arm(code);
+      res.writeHead(201, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ code }));
+      return;
+    }
+    const m = /^\/api\/rooms\/([A-Z0-9]{5})$/.exec(path);
+    if (req.method === 'GET' && m) {
+      res.writeHead(rooms.has(m[1]) ? 200 : 404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ exists: rooms.has(m[1]) }));
+      return;
+    }
+
+    if (path === '/' || path === '/web') {
+      res.writeHead(302, { location: '/web/' + (url.search || '') }).end();
+      return;
+    }
+    if (path.endsWith('/')) path += 'index.html';
+    const file = normalize(join(root, path));
+    // Only the browser-facing folders are served.
+    if (!['/web/', '/engine/'].some((dir) => file.startsWith(root + dir))) {
+      res.writeHead(404).end('Not found');
+      return;
+    }
+    try {
+      const body = await readFile(file);
+      res.writeHead(200, { 'content-type': types[extname(file)] || 'application/octet-stream' });
+      res.end(body);
+    } catch {
+      res.writeHead(404).end('Not found');
+    }
+  });
+
+  server.on('upgrade', (req, socket) => {
+    const m = /^\/api\/rooms\/([A-Z0-9]{5})\/ws$/.exec(new URL(req.url, 'http://x').pathname);
+    const entry = m && CODE_RE.test(m[1]) && rooms.get(m[1]);
+    if (!entry) {
+      socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
+      return;
+    }
+    const ws = acceptWebSocket(req, socket, { maxPayload: MAX_MESSAGE_BYTES });
+    if (!ws) return;
+    const id = String(nextConnId++);
+    const ok = entry.room.connect(id, { send: (obj) => ws.send(JSON.stringify(obj)) }, now());
+    if (!ok) return ws.close(1013);
+    ws.onmessage = (text) => {
+      entry.room.message(id, text, now());
+      arm(m[1]);
+    };
+    ws.onclose = () => {
+      entry.room.disconnect(id, now());
+      arm(m[1]);
+    };
+  });
+
+  return new Promise((resolveListen) => {
+    server.listen(port, () => resolveListen({ server, rooms, port: server.address().port }));
+  });
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const { port } = await startServer({ port: Number(process.env.PORT) || 8080 });
+  console.log(`Floating Bridge: http://localhost:${port}/  (local play and online rooms)`);
+}

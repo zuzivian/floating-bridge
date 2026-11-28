@@ -10,10 +10,19 @@
   <header class="topbar">
     <h1>Floating Bridge</h1>
     <div class="topbar-actions">
+      <button id="btn-online" type="button">Play online</button>
       <button id="btn-new" type="button">New hand</button>
       <button id="btn-settings" type="button" aria-expanded="false" aria-controls="settings">Rules</button>
     </div>
   </header>
+
+  <div id="online-bar" class="online-bar" hidden>
+    <span>Room <strong id="room-code"></strong></span>
+    <button id="btn-copy" type="button">Copy invite link</button>
+    <button id="btn-stand" type="button" hidden>Stand up</button>
+    <button id="btn-leave" type="button">Leave</button>
+    <span id="conn-status" class="conn-status" role="status" aria-live="polite"></span>
+  </div>
 
   <section id="settings" class="settings" hidden>
     <label>Wash (reshuffle) on ≤ 4 points
@@ -25,28 +34,28 @@
     </label>
     <label><input type="checkbox" id="opt-trump" checked> Trumps must be broken before they can be led</label>
     <label><input type="checkbox" id="opt-self"> Declarer may call own card (play alone)</label>
-    <label>Seed <input type="text" id="opt-seed" placeholder="random" size="12"></label>
+    <label id="seed-row">Seed <input type="text" id="opt-seed" placeholder="random" size="12"></label>
     <p class="hint">Changes apply from the next hand.</p>
   </section>
 
   <main class="table" id="table">
-    <div class="seat seat-north" data-seat="2"></div>
-    <div class="seat seat-west" data-seat="1"></div>
-    <div class="seat seat-east" data-seat="3"></div>
+    <div class="seat seat-north" data-pos="2"></div>
+    <div class="seat seat-west" data-pos="1"></div>
+    <div class="seat seat-east" data-pos="3"></div>
 
     <div class="centre">
       <div class="trick" id="trick">
-        <div class="slot slot-north" data-seat="2"></div>
-        <div class="slot slot-west" data-seat="1"></div>
-        <div class="slot slot-east" data-seat="3"></div>
-        <div class="slot slot-south" data-seat="0"></div>
+        <div class="slot slot-north" data-pos="2"></div>
+        <div class="slot slot-west" data-pos="1"></div>
+        <div class="slot slot-east" data-pos="3"></div>
+        <div class="slot slot-south" data-pos="0"></div>
       </div>
       <div class="status" id="status" role="status" aria-live="polite"></div>
     </div>
 
     <div class="panel" id="panel"></div>
 
-    <div class="seat seat-south" data-seat="0"></div>
+    <div class="seat seat-south" data-pos="0"></div>
     <div class="hand" id="hand"></div>
   </main>
 
@@ -55,6 +64,21 @@
   <dialog id="result-dialog">
     <div id="result-body"></div>
     <form method="dialog"><button id="btn-next">Next hand</button></form>
+  </dialog>
+
+  <dialog id="online-dialog">
+    <form id="online-form" method="dialog">
+      <h2>Play online</h2>
+      <label>Your name <input id="online-name" maxlength="20" autocomplete="nickname" required></label>
+      <div class="online-choices">
+        <button id="btn-create" value="create" type="submit">Create a room</button>
+        <span class="muted">or</span>
+        <label>Room code <input id="online-code" maxlength="5" size="6" autocapitalize="characters" spellcheck="false"></label>
+        <button id="btn-join" value="join" type="submit">Join</button>
+      </div>
+      <p id="online-error" class="message"></p>
+      <button value="cancel" type="submit" formnovalidate class="link">Cancel</button>
+    </form>
   </dialog>
 
   <script type="module" src="app.js"></script>
