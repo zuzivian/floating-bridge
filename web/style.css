@@ -254,3 +254,37 @@ dialog h2 { margin-top: 0; }
   .hand .card { margin-left: -16px; }
   .card.small { width: 38px; height: 54px; }
 }
+
+/* ---------- online ---------- */
+
+.online-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 16px;
+  background: #1a2f3c;
+  border-bottom: 1px solid #263a47;
+  font-size: 0.92rem;
+}
+.online-bar strong { letter-spacing: 0.12em; font-size: 1.05rem; color: var(--accent); }
+.conn-status { color: var(--accent); }
+.seat .sit { margin-top: 4px; font-size: 0.85rem; padding: 3px 10px; background: #3a5f2f; border-color: #507f42; }
+.tag-away { background: #6b3a3a; }
+button.primary { background: var(--accent); color: #2a1a08; border-color: #d98b40; font-weight: 600; }
+button.primary:hover:not(:disabled) { background: #f6b877; }
+button.link { background: none; border: none; color: var(--muted); text-decoration: underline; padding: 4px 0; }
+#online-form { display: grid; gap: 12px; }
+#online-form h2 { margin: 0; }
+#online-form input {
+  font: inherit;
+  margin-left: 6px;
+  background: #0f1a22;
+  color: var(--ink);
+  border: 1px solid #3d6a80;
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+#online-code { text-transform: uppercase; letter-spacing: 0.15em; }
+.online-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.panel p { margin: 0 0 8px; font-size: 0.9rem; }

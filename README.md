@@ -2,19 +2,20 @@
 
 Singaporean (floating) bridge in the browser. Four players, a 52-card deck, a secret partner.
 
-**Status:** slice 1 — a tested rules engine and a local table where you play against three bots.
-Online multiplayer rooms are next (design doc first).
+**Status:** a tested rules engine, a local table against three bots, and online rooms (share a 5-letter code; bots fill empty seats).
 
 ## Play locally
 
-Needs Node 20+. No install step, no dependencies.
+Needs Node 22+. No install step, no dependencies.
 
 ```sh
-npm start          # serves the repo at http://localhost:8080/
+npm start          # http://localhost:8080/ — local play plus online rooms (in memory)
 ```
 
-Open <http://localhost:8080/>. (Any static server works, e.g. `python3 -m http.server`, then open `/web/`.
-Opening `web/index.html` straight from disk won't work because browsers block ES modules on `file://`.)
+Open <http://localhost:8080/>. Press **Play online** to create a room, then open the invite link in another browser
+to play each other. (Opening `web/index.html` straight from disk won't work because browsers block ES modules on `file://`.)
+
+Production hosting of rooms (Cloudflare Workers + Durable Objects) is in [DEPLOY.md](DEPLOY.md).
 
 ## Test
 
@@ -42,9 +43,11 @@ House-rule toggles (the *Rules* button):
 
 ```
 engine/   cards.js, rng.js, rules.js (pure rules engine), bots.js
-web/      index.html, style.css, app.js (local table)
+web/      index.html, style.css, app.js (table UI, local + online), config.js (room server URL)
+server/   room.js (online room logic), local.js (Node dev server), websocket.js, worker.js (Cloudflare)
 test/     node:test suites
-scripts/  serve.js (zero-dependency static server)
+scripts/  e2e-online.cjs (optional Playwright two-player test)
+docs/     multiplayer-design.md
 legacy/   the original 2019 Expo prototype, kept for reference
 ```
 

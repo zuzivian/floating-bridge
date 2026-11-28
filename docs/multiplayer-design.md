@@ -1,6 +1,6 @@
 # Online multiplayer: design
 
-Status: **draft for review**. Nothing here has been deployed. No accounts, secrets or spend exist yet, and choosing a host needs Nat's approval.
+Status: **approved 27 Nov 2026** (Cloudflare; see "Decisions" below). Implemented in slice 3.
 
 Builds on slice 1 (PR #20): `engine/rules.js` is a pure `applyAction(state, action) → state` engine, and `playerView(state, seat)` returns what one seat may see.
 
@@ -139,7 +139,14 @@ The hosted PartyKit platform (`*.partykit.dev`, `npx partykit deploy`) has shut 
 
 Go with **A: Cloudflare Workers + Durable Objects**, using plain DO APIs or the small `partyserver` helper. Serve the static client from the same Worker so there is one URL, e.g. `floating-bridge.<nat>.workers.dev`.
 
-## Decisions needed from Nat
+## Decisions (Nat, 27 Nov 2026)
+
+- Free Cloudflare account: yes, Nat signs up. Deploy by hand with `npx wrangler deploy`; no Cloudflare secrets in GitHub.
+- URL: the static table is on Vercel at bridge.natwong.dev, and the room server is on `*.workers.dev`, set in `web/config.js`.
+- Dropped seat: a bot takes over after 90 s, and reconnecting reclaims the seat.
+- Changed while building: there is no host role. Any seated player can deal and pick rules between hands, and anyone can take an empty (bot) seat at any time.
+
+### Original questions
 
 1. **Approve creating a free Cloudflare account** (Workers Free plan; no paid add-ons).
 2. **Deploy method:** (a) GitHub Actions with a scoped API token stored as a repo secret, or (b) Nat runs `wrangler deploy` by hand with no secret in GitHub. I suggest (a) once the code is stable, and (b) until then.

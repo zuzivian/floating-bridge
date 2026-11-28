@@ -116,12 +116,19 @@ export function newGame({ seed = 1, dealer = 0, config = {} } = {}) {
 
 // ---------- queries ----------
 
+/** A seat's hand, from a full state or from that seat's own playerView (else empty). */
+export function handOf(state, player) {
+  if (state.hands) return state.hands[player];
+  return state.you === player ? state.hand : [];
+}
+
 export function canWash(state, player) {
   return (
     state.phase === 'bidding' &&
     state.config.washRule === 'optional' &&
     state.highBid === null &&
-    isWashHand(state.hands[player], state.config)
+    (state.hands || state.you === player) &&
+    isWashHand(handOf(state, player), state.config)
   );
 }
 
@@ -139,7 +146,7 @@ export function isTrump(state, card) {
 export function legalPlays(state, player) {
   if (state.phase !== 'play' || state.turn !== player) return [];
   // Works on a full state or on a playerView of the same player.
-  const hand = state.hands ? state.hands[player] : state.you === player ? state.hand : [];
+  const hand = handOf(state, player);
   if (state.trick.length > 0) {
     const led = suitOf(state.trick[0].card);
     const follow = hand.filter((c) => suitOf(c) === led);
@@ -156,7 +163,7 @@ export function legalPlays(state, player) {
 /** Cards the declarer may call as partner card. */
 export function callableCards(state) {
   if (state.phase !== 'partner') return [];
-  const own = new Set(state.hands[state.declarer]);
+  const own = new Set(handOf(state, state.declarer));
   return fullDeck().filter((c) => state.config.allowCallOwnCard || !own.has(c));
 }
 
