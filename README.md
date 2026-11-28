@@ -17,6 +17,10 @@ to play each other. (Opening `web/index.html` straight from disk won't work beca
 
 Production hosting of rooms (Cloudflare Workers + Durable Objects) is in [DEPLOY.md](DEPLOY.md).
 
+## Accessibility
+
+Playable by keyboard alone: Tab between areas, arrow keys inside your hand, the bid grid and the partner-card picker, Enter or Space to choose. Screen readers hear every bid, card played and trick won, plus when it's your turn. Text contrast meets WCAG AA, and motion is reduced when the OS asks for it. **How to play** in the top bar explains the rules and this table's house rules.
+
 ## Test
 
 ```sh
@@ -46,7 +50,7 @@ engine/   cards.js, rng.js, rules.js (pure rules engine), bots.js
 web/      index.html, style.css, app.js (table UI, local + online), config.js (room server URL)
 server/   room.js (online room logic), local.js (Node dev server), websocket.js, worker.js (Cloudflare)
 test/     node:test suites
-scripts/  e2e-online.cjs (optional Playwright two-player test)
+scripts/  e2e-online.cjs (optional Playwright two-player test), bot-tourney.mjs (bot-vs-bot strength check)
 docs/     multiplayer-design.md
 legacy/   the original 2019 Expo prototype, kept for reference
 ```

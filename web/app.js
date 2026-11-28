@@ -17,7 +17,7 @@ import {
   RulesError,
 } from '../engine/rules.js';
 import { botAction } from '../engine/bots.js';
-import { SUIT_SYMBOL, rankOf, suitOf, cardLabel, handPoints, RANKS } from '../engine/cards.js';
+import { SUIT_SYMBOL, rankOf, suitOf, cardLabel, cardName, bidName, strainName, handPoints, RANKS } from '../engine/cards.js';
 import { ROOM_SERVER_URL } from './config.js';
 
 const BOT_DELAY = 650;
@@ -143,6 +143,7 @@ function localAct(action) {
   } catch (e) {
     if (!(e instanceof RulesError)) throw e;
     ui.message = e.message;
+    announce(e.message);
   }
   setView(playerView(local.state, 0));
   if (local.state.phase === 'done' && before.phase !== 'done') {
@@ -231,6 +232,7 @@ const online = {
     if (m.t === 'error') {
       ui.message = m.message;
       render();
+      announce(m.message);
       return;
     }
     if (m.t !== 'state' || m.seq <= this.lastSeq) return;
@@ -241,6 +243,7 @@ const online = {
     ui.tally = m.tally;
     ui.handsPlayed = m.handNo;
     ui.spectators = m.spectators;
+    ui.config = m.config;
     ui.message = '';
     setView(m.view);
     if (m.view?.phase === 'done' && !wasDone) setTimeout(showResult, TRICK_PAUSE);
@@ -294,28 +297,156 @@ function leaveRoom() {
 const isRed = (c) => suitOf(c) === 'H' || suitOf(c) === 'D';
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-function cardEl(card, { onclick, disabled, small } = {}) {
+/**
+ * A card. Interactive cards are buttons that stay focusable when unplayable (aria-disabled),
+ * so keyboard and screen-reader users can still browse them.
+ */
+function cardEl(card, { onclick, disabled, small, key, label } = {}) {
   const r = rankOf(card) === 'T' ? '10' : rankOf(card);
   const s = SUIT_SYMBOL[suitOf(card)];
-  const tag = onclick ? 'button' : 'div';
+  const interactive = !!onclick;
   return el(
-    tag,
+    interactive ? 'button' : 'div',
     {
-      class: `card ${isRed(card) ? 'red' : 'black'}${small ? ' small' : ''}${disabled ? ' disabled' : ''}`,
-      type: onclick ? 'button' : null,
-      disabled: onclick && disabled ? true : null,
-      'aria-label': cardLabel(card),
-      onclick,
+      class: `card ${isRed(card) ? 'red' : 'black'}${small ? ' small' : ''}${disabled ? ' unplayable' : ''}`,
+      type: interactive ? 'button' : null,
+      role: interactive ? null : 'img',
+      'aria-disabled': interactive && disabled ? 'true' : null,
+      'aria-label': label || cardName(card) + (interactive && disabled ? ', cannot be played now' : ''),
+      'data-key': key || null,
+      tabindex: interactive ? '-1' : null,
+      onclick: interactive ? () => !disabled && onclick() : null,
     },
-    el('span', { class: 'corner' }, r, el('br'), s),
-    el('span', { class: 'pip' }, s),
+    el('span', { class: 'corner', 'aria-hidden': 'true' }, r, el('br'), s),
+    el('span', { class: 'pip', 'aria-hidden': 'true' }, s),
   );
 }
 
 function bidLabel(bid) {
   if (bid === null) return 'Pass';
   const strain = bid.slice(1);
-  return el('span', { class: `bid ${strain === 'H' || strain === 'D' ? 'red' : ''}` }, bid[0], SUIT_SYMBOL[strain]);
+  return el(
+    'span',
+    { class: `bid ${strain === 'H' || strain === 'D' ? 'red' : ''}` },
+    el('span', { 'aria-hidden': 'true' }, bid[0], SUIT_SYMBOL[strain]),
+    el('span', { class: 'sr-only' }, bidName(bid)),
+  );
+}
+
+// ---------- keyboard: roving focus inside groups, focus kept across re-renders ----------
+
+/** Arrow keys move between [data-key] buttons inside a [data-roving] container. */
+document.addEventListener('keydown', (e) => {
+  const group = e.target.closest?.('[data-roving]');
+  if (!group || !e.target.dataset.key) return;
+  const items = [...group.querySelectorAll('[data-key]')];
+  const i = items.indexOf(e.target);
+  const cols = Number(group.dataset.cols) || items.length;
+  const moves = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols, Home: -Infinity, End: Infinity };
+  if (!(e.key in moves)) return;
+  e.preventDefault();
+  const j = Math.max(0, Math.min(items.length - 1, i + moves[e.key]));
+  focusItem(items, j);
+});
+
+function focusItem(items, j) {
+  items.forEach((n, k) => n.setAttribute('tabindex', k === j ? '0' : '-1'));
+  items[j]?.focus({ preventScroll: false });
+}
+
+/** Give each roving group exactly one tab stop: the first enabled item, or the first item. */
+function initRoving(group) {
+  const items = [...group.querySelectorAll('[data-key]')];
+  if (!items.length) return;
+  const j = Math.max(0, items.findIndex((n) => n.getAttribute('aria-disabled') !== 'true' && !n.disabled));
+  items.forEach((n, k) => n.setAttribute('tabindex', k === j ? '0' : '-1'));
+}
+
+function captureFocus() {
+  const a = document.activeElement;
+  if (!a || !a.dataset?.key) return null;
+  const group = a.closest('[data-roving]');
+  const items = group ? [...group.querySelectorAll('[data-key]')] : [];
+  return { key: a.dataset.key, group: group?.id || null, index: items.indexOf(a) };
+}
+
+function restoreFocus(saved) {
+  if (!saved) return;
+  const same = document.querySelector(`[data-key="${CSS.escape(saved.key)}"]`);
+  if (same) return focusAndMark(same);
+  // The focused item went away (e.g. the card was played): stay in the same group.
+  const group = saved.group && document.getElementById(saved.group);
+  const items = group ? [...group.querySelectorAll('[data-key]')] : [];
+  if (items.length) focusItem(items, Math.min(saved.index, items.length - 1));
+}
+
+function focusAndMark(node) {
+  const group = node.closest('[data-roving]');
+  if (group) group.querySelectorAll('[data-key]').forEach((n) => n.setAttribute('tabindex', n === node ? '0' : '-1'));
+  node.focus({ preventScroll: true });
+}
+
+// ---------- screen-reader announcements ----------
+
+let lastEventCount = 0;
+let lastAnnouncedTurn = null;
+
+function announce(text) {
+  if (!text) return;
+  const box = $('#announcer');
+  box.textContent = '';
+  // A fresh text node after a tick makes screen readers read repeated messages too.
+  setTimeout(() => (box.textContent = text), 30);
+}
+
+const subject = (seat) => (seat === ui.me ? 'You' : nameOf(seat));
+const verb = (seat, you, other) => `${subject(seat)} ${seat === ui.me ? you : other}`;
+
+function describeEvent(e) {
+  switch (e.type) {
+    case 'bid':
+      return verb(e.player, `bid ${bidName(e.bid)}`, `bids ${bidName(e.bid)}`);
+    case 'pass':
+      return verb(e.player, 'pass', 'passes');
+    case 'wash':
+      return `${verb(e.player, 'called', 'called')} a wash with ${e.points} points. Cards reshuffled`;
+    case 'passedOut':
+      return 'Everyone passed. Cards reshuffled';
+    case 'auctionWon':
+      return `${verb(e.player, 'win', 'wins')} the auction at ${bidName(e.bid)}`;
+    case 'partnerCalled':
+      return `The partner card is the ${cardName(e.card)}`;
+    case 'play':
+      return verb(e.player, `play the ${cardName(e.card)}`, `plays the ${cardName(e.card)}`);
+    case 'partnerRevealed':
+      return e.player === ui.me ? 'You are revealed as the partner' : `${nameOf(e.player)} is the partner`;
+    case 'trickWon':
+      return `${verb(e.player, 'win', 'wins')} the trick`;
+    case 'handOver':
+      return e.made ? 'Hand over: contract made' : 'Hand over: contract defeated';
+    default:
+      return '';
+  }
+}
+
+function announceNewEvents(view) {
+  if (!view) {
+    lastEventCount = 0;
+    return;
+  }
+  const events = view.events || [];
+  if (events.length < lastEventCount) lastEventCount = 0; // new hand
+  const fresh = events.slice(lastEventCount);
+  lastEventCount = events.length;
+  const parts = fresh.map(describeEvent).filter(Boolean);
+  const turnKey = `${view.phase}:${view.turn}:${events.length}`;
+  if (view.turn === ui.me && view.phase !== 'done' && lastAnnouncedTurn !== turnKey) {
+    lastAnnouncedTurn = turnKey;
+    parts.push(
+      view.phase === 'bidding' ? 'Your turn to bid' : view.phase === 'partner' ? 'Your turn to call a partner card' : 'Your turn to play',
+    );
+  }
+  if (parts.length) announce(parts.join('. ') + '.');
 }
 
 function render() {
@@ -326,12 +457,16 @@ function render() {
   $('#seed-row').hidden = isOnline;
   $('#btn-stand').hidden = !isOnline || ui.me === null || (ui.view && ui.view.phase !== 'done');
   const v = ui.view;
+  const focus = captureFocus();
   renderSeats(v);
   renderTrick(v);
   renderHand(v);
   renderPanel(v);
   renderStatus(v);
   renderInfo(v);
+  document.querySelectorAll('[data-roving]').forEach(initRoving);
+  restoreFocus(focus);
+  announceNewEvents(v);
 }
 
 function seatTags(v, p) {
@@ -356,13 +491,16 @@ function renderSeats(v) {
     const p = seatAtPos(Number(node.dataset.pos));
     const lastBid = v?.phase === 'bidding' ? v.auction.findLast((a) => a.player === p) : null;
     const canSit = ui.mode === 'online' && ui.me === null && ui.roster && !ui.roster[p].human;
-    node.classList.toggle('active', !!v && v.turn === p && v.phase !== 'done');
+    const active = !!v && v.turn === p && v.phase !== 'done';
+    node.classList.toggle('active', active);
+    if (active) node.setAttribute('aria-current', 'true');
+    else node.removeAttribute('aria-current');
     node.replaceChildren(
-      el('div', { class: 'seat-name' }, nameOf(p), ...seatTags(v, p)),
+      el('div', { class: 'seat-name' }, nameOf(p), ...seatTags(v, p), active ? el('span', { class: 'sr-only' }, ', to act') : ''),
       el('div', { class: 'seat-meta' }, seatMeta(v, p)),
       lastBid ? el('div', { class: 'seat-bid' }, bidLabel(lastBid.bid)) : '',
       canSit
-        ? el('button', { type: 'button', class: 'sit', onclick: () => online.send({ t: 'sit', seat: p, name: online.name }) }, 'Sit here')
+        ? el('button', { type: 'button', class: 'sit', 'data-key': `sit:${p}`, onclick: () => online.send({ t: 'sit', seat: p, name: online.name }) }, 'Sit here')
         : '',
     );
   }
@@ -375,7 +513,7 @@ function renderTrick(v) {
   for (const slot of document.querySelectorAll('.slot')) {
     const p = seatAtPos(Number(slot.dataset.pos));
     const play = plays.find((t) => t.player === p);
-    slot.replaceChildren(play ? cardEl(play.card) : '');
+    slot.replaceChildren(play ? cardEl(play.card, { label: `${subject(p)}: ${cardName(play.card)}${winner === p ? ', winning' : ''}` }) : '');
     slot.classList.toggle('won', winner === p);
   }
 }
@@ -387,12 +525,16 @@ function renderHand(v) {
   $('#hand').replaceChildren(
     ...hand.map((c) =>
       cardEl(c, {
-        onclick: () => myTurnToPlay && send({ type: 'play', player: ui.me, card: c }),
-        disabled: v.phase === 'play' && (!myTurnToPlay || !legal.has(c)),
+        key: `hand:${c}`,
+        onclick: () => send({ type: 'play', player: ui.me, card: c }),
+        disabled: !myTurnToPlay || !legal.has(c),
+        label: v.phase === 'play' && myTurnToPlay && !legal.has(c) ? `${cardName(c)}, cannot be played now` : cardName(c),
       }),
     ),
   );
+  $('#hand').setAttribute('aria-label', myTurnToPlay ? `Your hand, ${hand.length} cards. Your turn: choose a card` : `Your hand, ${hand.length} cards`);
   $('#hand').classList.toggle('your-turn', myTurnToPlay);
+  $('#hand').classList.toggle('in-play', !!v && v.phase === 'play');
 }
 
 function renderPanel(v) {
@@ -410,7 +552,7 @@ function renderPanel(v) {
       el(
         'div',
         { class: 'panel-actions' },
-        el('button', { type: 'button', class: 'primary', onclick: () => online.send({ t: 'start', config: readConfig() }) }, v ? 'Deal next hand' : 'Deal'),
+        el('button', { type: 'button', class: 'primary', 'data-key': 'deal', onclick: () => online.send({ t: 'start', config: readConfig() }) }, v ? 'Deal next hand' : 'Deal'),
       ),
     );
     return;
@@ -425,21 +567,28 @@ function renderPanel(v) {
       el('h3', {}, yourTurn ? 'Your bid' : 'Waiting to bid'),
       el(
         'div',
-        { class: 'bid-grid' },
-        ALL_BIDS.map((b) =>
-          el(
+        { class: 'bid-grid', id: 'bid-grid', 'data-roving': '', 'data-cols': '5', role: 'group', 'aria-label': 'Bids, from 1 club to 7 no trump' },
+        ALL_BIDS.map((b) => {
+          const off = !yourTurn || !legal.has(b);
+          return el(
             'button',
-            { type: 'button', class: 'bid-btn', disabled: !yourTurn || !legal.has(b), onclick: () => send({ type: 'bid', player: me, bid: b }) },
+            {
+              type: 'button',
+              class: 'bid-btn',
+              'data-key': `bid:${b}`,
+              'aria-disabled': off ? 'true' : null,
+              onclick: () => !off && send({ type: 'bid', player: me, bid: b }),
+            },
             bidLabel(b),
-          ),
-        ),
+          );
+        }),
       ),
       el(
         'div',
         { class: 'panel-actions' },
-        el('button', { type: 'button', disabled: !yourTurn, onclick: () => send({ type: 'pass', player: me }) }, 'Pass'),
+        el('button', { type: 'button', 'data-key': 'pass', disabled: !yourTurn, onclick: () => send({ type: 'pass', player: me }) }, 'Pass'),
         canWash(v, me)
-          ? el('button', { type: 'button', class: 'wash', onclick: () => send({ type: 'wash', player: me }) }, `Wash (${handPoints(v.hand)} pts)`)
+          ? el('button', { type: 'button', class: 'wash', 'data-key': 'wash', onclick: () => send({ type: 'wash', player: me }) }, `Wash (${handPoints(v.hand)} pts)`)
           : '',
       ),
     );
@@ -450,7 +599,7 @@ function renderPanel(v) {
     const allowed = new Set(callableCards(v));
     const tabs = el(
       'div',
-      { class: 'suit-tabs', role: 'tablist' },
+      { class: 'suit-tabs', role: 'tablist', id: 'suit-tabs', 'data-roving': '', 'aria-label': 'Suit' },
       ['S', 'H', 'D', 'C'].map((s) =>
         el(
           'button',
@@ -458,6 +607,8 @@ function renderPanel(v) {
             type: 'button',
             role: 'tab',
             'aria-selected': String(ui.partnerSuit === s),
+            'aria-label': strainName(s),
+            'data-key': `suit:${s}`,
             class: `suit-tab ${s === 'H' || s === 'D' ? 'red' : ''}`,
             onclick: () => {
               ui.partnerSuit = s;
@@ -470,10 +621,17 @@ function renderPanel(v) {
     );
     const cards = el(
       'div',
-      { class: 'partner-cards' },
+      { class: 'partner-cards', id: 'partner-cards', 'data-roving': '', role: 'group', 'aria-label': `Cards in ${strainName(ui.partnerSuit)}` },
       [...RANKS].reverse().map((r) => {
         const c = r + ui.partnerSuit;
-        return cardEl(c, { small: true, disabled: !allowed.has(c), onclick: () => send({ type: 'callPartner', player: me, card: c }) });
+        const own = !allowed.has(c);
+        return cardEl(c, {
+          small: true,
+          key: `call:${c}`,
+          disabled: own,
+          label: `${cardName(c)}${own ? ', in your hand' : ''}`,
+          onclick: () => send({ type: 'callPartner', player: me, card: c }),
+        });
       }),
     );
     panel.append(el('h3', {}, 'Call your partner card'), tabs, cards);
@@ -531,7 +689,7 @@ function showResult() {
   const side = r.declarerSide.map(nameOf).join(' + ');
   const title = ui.me === null ? `Contract ${r.made ? 'made' : 'defeated'}` : youWon ? 'You win this hand' : 'You lose this hand';
   $('#result-body').replaceChildren(
-    el('h2', {}, title),
+    el('h2', { id: 'result-title' }, title),
     el('p', {}, `${side} bid `, bidLabel(r.bid), ` and needed ${r.needed} tricks. They took ${r.declarerTricks}: contract ${r.made ? 'made' : 'defeated'}.`),
     el('p', { class: 'muted' }, `Partner card was ${cardLabel(v.partnerCard)} (${nameOf(v.partner)}).`),
   );
@@ -559,6 +717,23 @@ function openOnlineDialog(code = '') {
   $('#online-dialog').showModal();
 }
 $('#btn-online').addEventListener('click', () => openOnlineDialog());
+
+function openHelp() {
+  const cfg = ui.mode === 'online' && ui.config ? ui.config : readConfig();
+  const wash = {
+    optional: 'Wash: a player with 4 or fewer points may ask for a reshuffle before the first bid.',
+    auto: 'Wash: hands with 4 or fewer points are reshuffled automatically.',
+    off: 'Wash: off. Every deal is played.',
+  }[cfg.washRule];
+  $('#help-house-rules').replaceChildren(
+    el('li', {}, wash, ' Points: ace 4, king 3, queen 2, jack 1, plus 1 for each card over four in a suit.'),
+    el('li', {}, cfg.trumpMustBeBroken ? 'Trumps must be broken before they can be led.' : 'Trumps may be led at any time.'),
+    el('li', {}, cfg.allowCallOwnCard ? 'The declarer may call their own card and play alone, one against three.' : 'The declarer must call a card held by someone else.'),
+  );
+  $('#help-dialog').querySelector('[data-rule="trump"]').hidden = !cfg.trumpMustBeBroken;
+  $('#help-dialog').showModal();
+}
+$('#btn-help').addEventListener('click', openHelp);
 
 $('#online-form').addEventListener('submit', async (e) => {
   const choice = e.submitter?.value;

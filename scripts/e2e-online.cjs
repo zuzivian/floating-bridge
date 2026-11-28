@@ -13,9 +13,9 @@ async function act(page) {
   const tryClick = (loc) => loc.first().click({ timeout: 800 }).then(() => true, () => false);
   const pass = page.locator('.panel-actions button:not([disabled])', { hasText: /^Pass$/ });
   if (await pass.count()) return tryClick(pass);
-  const partner = page.locator('.partner-cards button.card:not([disabled])');
+  const partner = page.locator('.partner-cards button.card:not([aria-disabled=true])');
   if (await partner.count()) return tryClick(partner);
-  const card = page.locator('#hand.your-turn button.card:not([disabled])');
+  const card = page.locator('#hand.your-turn button.card:not([aria-disabled=true])');
   if (await card.count()) return tryClick(card);
   return false;
 }
