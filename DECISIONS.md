@@ -16,3 +16,4 @@ One line per real tradeoff. Newest at the bottom.
 - 2026-11-28 · Scoring is win/lose per hand (declarer side needs 6 + level, defenders 8 − level); no point-based match scoring yet since house rules vary widely.
 - 2026-11-28 · Bots are simple heuristics that see only `playerView` (no cheating); they under-bid (≈87% of contracts made in a 1000-hand sim) — fine for a first slice.
 - 2026-11-28 · Card faces are drawn in CSS with Unicode suit symbols — original look, no image assets.
+- 2026-11-28 · Recommend Cloudflare Workers + Durable Objects for online rooms over Supabase Realtime (needs Edge Function + per-seat RLS channels, pauses after 7 idle days) and a plain Node host (free tiers sleep or need a card); pending Nat's approval.
