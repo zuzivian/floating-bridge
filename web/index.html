@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Floating Bridge</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>Floating Bridge</h1>
+    <div class="topbar-actions">
+      <button id="btn-new" type="button">New hand</button>
+      <button id="btn-settings" type="button" aria-expanded="false" aria-controls="settings">Rules</button>
+    </div>
+  </header>
+
+  <section id="settings" class="settings" hidden>
+    <label>Wash (reshuffle) on ≤ 4 points
+      <select id="opt-wash">
+        <option value="optional">Optional — player may call it</option>
+        <option value="auto">Automatic</option>
+        <option value="off">Off</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="opt-trump" checked> Trumps must be broken before they can be led</label>
+    <label><input type="checkbox" id="opt-self"> Declarer may call own card (play alone)</label>
+    <label>Seed <input type="text" id="opt-seed" placeholder="random" size="12"></label>
+    <p class="hint">Changes apply from the next hand.</p>
+  </section>
+
+  <main class="table" id="table">
+    <div class="seat seat-north" data-seat="2"></div>
+    <div class="seat seat-west" data-seat="1"></div>
+    <div class="seat seat-east" data-seat="3"></div>
+
+    <div class="centre">
+      <div class="trick" id="trick">
+        <div class="slot slot-north" data-seat="2"></div>
+        <div class="slot slot-west" data-seat="1"></div>
+        <div class="slot slot-east" data-seat="3"></div>
+        <div class="slot slot-south" data-seat="0"></div>
+      </div>
+      <div class="status" id="status" role="status" aria-live="polite"></div>
+    </div>
+
+    <div class="panel" id="panel"></div>
+
+    <div class="seat seat-south" data-seat="0"></div>
+    <div class="hand" id="hand"></div>
+  </main>
+
+  <aside class="info" id="info"></aside>
+
+  <dialog id="result-dialog">
+    <div id="result-body"></div>
+    <form method="dialog"><button id="btn-next">Next hand</button></form>
+  </dialog>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
