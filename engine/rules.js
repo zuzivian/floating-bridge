@@ -22,8 +22,9 @@ export const DEFAULT_CONFIG = Object.freeze({
   // Who leads first in a no-trump contract: 'declarer' (common) or 'left' (left of declarer, as in suit contracts).
   noTrumpLeader: 'declarer',
   // If true, a hidden partner is revealed automatically once the defenders are one trick from defeating
-  // the contract (the common "must declare" rule).
-  revealWhenDefendersNeedOne: true,
+  // the contract (a common "must declare" house rule). Off by default: Nat's brief keeps the partner
+  // secret until the called card is played.
+  revealWhenDefendersNeedOne: false,
   // How hands add up over a session: 'hands' (one per hand won) or 'points' (doubling scale, see scoreHand).
   scoring: 'hands',
 });

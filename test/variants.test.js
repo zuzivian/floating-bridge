@@ -37,7 +37,7 @@ describe('no-trump opening lead', () => {
 
 describe('forced partner reveal', () => {
   test('at level 7 the defenders need one trick from the start, so the partner is revealed at once', () => {
-    const s = contract('7NT', 'QH');
+    const s = contract('7NT', 'QH', { revealWhenDefendersNeedOne: true });
     assert.equal(s.partnerRevealed, true);
     const e = s.events.at(-1);
     assert.deepEqual(e, { type: 'partnerRevealed', player: 1, forced: true });
@@ -45,14 +45,15 @@ describe('forced partner reveal', () => {
     assert.equal(playerView(s, 0).partner, 1);
   });
 
-  test('switched off, the partner stays hidden until the card is played', () => {
-    const s = contract('7NT', 'QH', { revealWhenDefendersNeedOne: false });
-    assert.equal(s.partnerRevealed, false);
-    assert.equal(playerView(s, 2).partner, null);
+  test('off by default (per the brief): the partner stays hidden until the card is played', () => {
+    for (const s of [contract('7NT', 'QH'), contract('7NT', 'QH', { revealWhenDefendersNeedOne: false })]) {
+      assert.equal(s.partnerRevealed, false);
+      assert.equal(playerView(s, 2).partner, null);
+    }
   });
 
   test('a declarer playing alone has no partner to reveal', () => {
-    const s = contract('7NT', 'AS', { allowCallOwnCard: true });
+    const s = contract('7NT', 'AS', { allowCallOwnCard: true, revealWhenDefendersNeedOne: true });
     assert.equal(s.partner, 0);
     assert.equal(s.events.filter((e) => e.type === 'partnerRevealed').length, 0);
   });
@@ -60,7 +61,7 @@ describe('forced partner reveal', () => {
   test('property: over many bot hands, the reveal happens exactly when the rule says', () => {
     let forced = 0;
     for (let seed = 0; seed < 250; seed++) {
-      let s = newGame({ seed: `rv${seed}`, dealer: seed % 4, config: { washRule: 'auto' } });
+      let s = newGame({ seed: `rv${seed}`, dealer: seed % 4, config: { washRule: 'auto', revealWhenDefendersNeedOne: true } });
       for (let guard = 0; s.phase !== 'done' && guard < 3000; guard++) {
         const before = s;
         for (const p of [0, 1, 2, 3]) {
@@ -152,6 +153,6 @@ describe('online rooms accept the new toggles', () => {
     );
     const r2 = Room.create('FGHJK', 0, { washThreshold: 40, noTrumpLeader: 'east', scoring: 'gold', revealWhenDefendersNeedOne: 'yes' });
     cfg = r2.data.config;
-    assert.deepEqual([cfg.washThreshold, cfg.noTrumpLeader, cfg.scoring, cfg.revealWhenDefendersNeedOne], [4, 'declarer', 'hands', true]);
+    assert.deepEqual([cfg.washThreshold, cfg.noTrumpLeader, cfg.scoring, cfg.revealWhenDefendersNeedOne], [4, 'declarer', 'hands', false]);
   });
 });
