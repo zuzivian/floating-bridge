@@ -55,7 +55,12 @@
     </label>
     <label><input type="checkbox" id="opt-self"> Declarer may call own card (play alone)</label>
     <label id="seed-row">Seed <input type="text" id="opt-seed" placeholder="random" size="12"></label>
-    <p class="hint">Changes apply from the next hand.</p>
+    <p class="hint">Rule changes apply from the next hand.</p>
+    <fieldset class="prefs">
+      <legend>Display (just for you)</legend>
+      <label><input type="checkbox" id="opt-four-colour"> Four-colour suits (clubs green, diamonds blue)</label>
+      <label><input type="checkbox" id="opt-confirm"> Tap a card twice to play it</label>
+    </fieldset>
   </section>
 
   <div id="announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
@@ -73,6 +78,11 @@
         <div class="slot slot-south" data-pos="0"></div>
       </div>
       <div class="status" id="status"></div>
+      <div class="tools" role="toolbar" aria-label="Table tools">
+        <button type="button" id="btn-hint" aria-keyshortcuts="I">Hint</button>
+        <button type="button" id="btn-read-hand" aria-keyshortcuts="H">Read my hand</button>
+        <button type="button" id="btn-describe" aria-keyshortcuts="T">Describe table</button>
+      </div>
     </div>
 
     <div class="panel" id="panel"></div>
@@ -111,8 +121,23 @@
       <h3>House rules at this table</h3>
       <ul id="help-house-rules"></ul>
 
+      <h3>Playing online</h3>
+      <ul>
+        <li>There are no time limits. Empty seats are played by bots.</li>
+        <li>If you lose your connection, a bot plays your seat after 90 seconds. Open the same invite link on the same device to take your seat back, at any time.</li>
+        <li>Anyone with the link can watch. Watchers never see anyone's cards.</li>
+      </ul>
+
+      <h3>Help while you play</h3>
+      <ul>
+        <li><strong>Hint</strong> (key <kbd>I</kbd>) shows what the computer would do in your place.</li>
+        <li>Hover or focus a bid to see what it commits you to.</li>
+        <li>Under <strong>Rules</strong>, <em>four-colour suits</em> makes clubs green and diamonds blue, and <em>tap a card twice</em> guards against mis-taps.</li>
+      </ul>
+
       <h3>Keyboard and screen readers</h3>
       <ul>
+        <li>Shortcuts: <kbd>H</kbd> reads your hand, <kbd>T</kbd> describes the table (contract, partner, tricks, whose turn), <kbd>I</kbd> gives a hint, <kbd>P</kbd> passes when it's your bid, <kbd>?</kbd> opens this help.</li>
         <li><kbd>Tab</kbd> moves between areas. Inside your hand, the bid grid or the partner cards, the arrow keys move and <kbd>Enter</kbd> or <kbd>Space</kbd> chooses.</li>
         <li>Every bid, card played and trick won is read out by screen readers, and so is your turn.</li>
       </ul>

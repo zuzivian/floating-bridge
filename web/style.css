@@ -322,3 +322,18 @@ button.link { background: none; border: none; color: var(--muted); text-decorati
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
   .hand.your-turn button.card:not([aria-disabled='true']) { transform: none; }
 }
+
+/* ---------- table tools, hints, four-colour suits ---------- */
+
+.tools { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.tools button { font-size: 0.85rem; padding: 4px 10px; min-height: 32px; }
+.tag-bot { background: #4a4f7a; }
+.hinted { box-shadow: 0 0 0 3px #ffd27a, 0 0 12px 2px rgba(255, 210, 122, 0.7) !important; }
+.hand.your-turn button.card.selected { transform: translateY(-18px); box-shadow: 0 0 0 3px var(--accent-2), 0 6px 10px rgba(0, 0, 0, 0.5); }
+.prefs { border: 1px solid #2c4757; border-radius: 8px; padding: 6px 10px; display: grid; gap: 6px; }
+.prefs legend { color: var(--muted); font-size: 0.85rem; padding: 0 4px; }
+
+body.four-colour .card.suit-C, body.four-colour .bid-btn .bid.strain-C { color: #1a5c2c; }
+body.four-colour .card.suit-D, body.four-colour .bid-btn .bid.strain-D { color: #1f4fa3; }
+body.four-colour .seat-bid .bid.strain-C, body.four-colour .info .bid.strain-C { color: #7fd69a; }
+body.four-colour .seat-bid .bid.strain-D, body.four-colour .info .bid.strain-D { color: #9dbcff; }

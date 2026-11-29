@@ -90,6 +90,8 @@ function send(action) {
 function setView(view) {
   const prev = ui.view;
   ui.view = view;
+  ui.hint = null;
+  ui.selected = null;
   if (view && prev && view.tricks && prev.tricks && view.tricks.length > prev.tricks.length && view.trick.length === 0) {
     ui.showLastTrick = true;
     clearTimeout(lastTrickTimer);
@@ -313,7 +315,7 @@ function cardEl(card, { onclick, disabled, small, key, label } = {}) {
   return el(
     interactive ? 'button' : 'div',
     {
-      class: `card ${isRed(card) ? 'red' : 'black'}${small ? ' small' : ''}${disabled ? ' unplayable' : ''}`,
+      class: `card ${isRed(card) ? 'red' : 'black'} suit-${suitOf(card)}${small ? ' small' : ''}${disabled ? ' unplayable' : ''}${ui.selected === card ? ' selected' : ''}`,
       type: interactive ? 'button' : null,
       role: interactive ? null : 'img',
       'aria-disabled': interactive && disabled ? 'true' : null,
@@ -332,7 +334,7 @@ function bidLabel(bid) {
   const strain = bid.slice(1);
   return el(
     'span',
-    { class: `bid ${strain === 'H' || strain === 'D' ? 'red' : ''}` },
+    { class: `bid strain-${strain} ${strain === 'H' || strain === 'D' ? 'red' : ''}` },
     el('span', { 'aria-hidden': 'true' }, bid[0], SUIT_SYMBOL[strain]),
     el('span', { class: 'sr-only' }, bidName(bid)),
   );
@@ -475,6 +477,7 @@ function render() {
   renderStatus(v);
   renderInfo(v);
   document.querySelectorAll('[data-roving]').forEach(initRoving);
+  if (ui.hint) document.querySelector(`[data-key="${CSS.escape(ui.hint)}"]`)?.classList.add('hinted');
   restoreFocus(focus);
   announceNewEvents(v);
 }
@@ -485,6 +488,8 @@ function seatTags(v, p) {
   if (v && v.partner === p && v.phase !== 'bidding') tags.push(el('span', { class: 'tag tag-partner' }, 'Partner'));
   if (v && v.dealer === p) tags.push(el('span', { class: 'tag' }, 'Dealer'));
   if (ui.roster?.[p]?.human && !ui.roster[p].connected) tags.push(el('span', { class: 'tag tag-away' }, 'Away'));
+  const isBot = ui.mode === 'local' ? p !== ui.me : ui.roster?.[p]?.bot;
+  if (isBot) tags.push(el('span', { class: 'tag tag-bot', title: 'Played by the computer' }, 'Bot'));
   return tags;
 }
 
@@ -536,7 +541,16 @@ function renderHand(v) {
     ...hand.map((c) =>
       cardEl(c, {
         key: `hand:${c}`,
-        onclick: () => send({ type: 'play', player: ui.me, card: c }),
+        onclick: () => {
+          if (prefs.confirmPlay && ui.selected !== c) {
+            ui.selected = c;
+            render();
+            announce(`${cardName(c)} selected. Press again to play it.`);
+            return;
+          }
+          ui.selected = null;
+          send({ type: 'play', player: ui.me, card: c });
+        },
         disabled: !myTurnToPlay || !legal.has(c),
         label: v.phase === 'play' && myTurnToPlay && !legal.has(c) ? `${cardName(c)}, cannot be played now` : cardName(c),
       }),
@@ -587,6 +601,8 @@ function renderPanel(v) {
               class: 'bid-btn',
               'data-key': `bid:${b}`,
               'aria-disabled': off ? 'true' : null,
+              title: bidMeaning(b),
+              'aria-description': bidMeaning(b),
               onclick: () => !off && send({ type: 'bid', player: me, bid: b }),
             },
             bidLabel(b),
@@ -713,6 +729,108 @@ function showResult() {
   if (!$('#result-dialog').open) $('#result-dialog').showModal();
 }
 
+
+// ---------- preferences, plain-language help, board description, hints ----------
+
+const prefs = {
+  fourColour: store.get('fb-four-colour') === '1',
+  confirmPlay: store.get('fb-confirm-play') === '1',
+};
+
+function applyPrefs() {
+  document.body.classList.toggle('four-colour', prefs.fourColour);
+  $('#opt-four-colour').checked = prefs.fourColour;
+  $('#opt-confirm').checked = prefs.confirmPlay;
+}
+
+/** What a bid commits you to, in plain words. */
+function bidMeaning(bid) {
+  const level = Number(bid[0]);
+  const strain = bid.slice(1);
+  const trumps = strain === 'NT' ? 'no trumps' : `${strainName(strain)} as trumps`;
+  return `${bidName(bid)}: play with ${trumps}; your side would need ${6 + level} of 13 tricks.`;
+}
+
+/** "Spades: ace, king, 5. Hearts: …" */
+function describeHand(hand) {
+  if (!hand.length) return 'You have no cards.';
+  const bySuitName = { S: [], H: [], D: [], C: [] };
+  for (const c of hand) bySuitName[suitOf(c)].push(cardName(c).split(' of ')[0]);
+  const parts = ['S', 'H', 'D', 'C']
+    .filter((s) => bySuitName[s].length)
+    .map((s) => `${strainName(s)[0].toUpperCase()}${strainName(s).slice(1)}: ${bySuitName[s].join(', ')}`);
+  return `Your hand, ${hand.length} cards. ${parts.join('. ')}.`;
+}
+
+function describeTable() {
+  const v = ui.view;
+  if (!v) return 'No hand has been dealt yet.';
+  const parts = [];
+  if (v.phase === 'bidding') {
+    parts.push(v.highBid ? `Bidding. High bid ${bidName(v.highBid)} by ${subject(v.declarer)}.` : 'Bidding. No bids yet.');
+  }
+  if (v.contract) {
+    parts.push(`Contract ${bidName(v.contract.bid)} by ${subject(v.declarer)}; ${v.trump ? `${strainName(v.trump)} are trumps` : 'no trumps'}.`);
+    parts.push(`The declarer's side needs ${6 + v.contract.level} tricks.`);
+  }
+  if (v.partnerCard) {
+    parts.push(`Partner card: the ${cardName(v.partnerCard)}; partner is ${v.partner === null ? 'still secret' : subject(v.partner)}.`);
+  }
+  if (v.phase === 'play' || v.phase === 'done') {
+    parts.push(`Tricks won: ${[0, 1, 2, 3].map((p) => `${subject(p)} ${v.tricksWon[p]}`).join(', ')}.`);
+    if (v.trick.length) parts.push(`On the table: ${v.trick.map((t) => `${subject(t.player)} played the ${cardName(t.card)}`).join(', ')}.`);
+    if (v.trump && v.config.trumpMustBeBroken && v.phase === 'play') parts.push(v.trumpBroken ? 'Trumps are broken.' : 'Trumps are not broken yet.');
+  }
+  if (v.phase !== 'done' && v.turn !== null) parts.push(v.turn === ui.me ? 'It is your turn.' : `${subject(v.turn)} to act.`);
+  if (v.phase === 'done') parts.push('The hand is over.');
+  return parts.join(' ');
+}
+
+/** Ask the built-in bot what it would do in your seat (it sees only your own view). */
+function showHint() {
+  const v = ui.view;
+  if (!v || ui.me === null) return announce('No hint right now.');
+  const a = botAction({ ...v, you: ui.me });
+  if (!a || (a.type === 'wash' && v.turn !== ui.me)) return announce('Nothing to do right now: it is not your turn.');
+  let text;
+  if (a.type === 'play') {
+    ui.hint = `hand:${a.card}`;
+    text = `Hint: play the ${cardName(a.card)}.`;
+  } else if (a.type === 'bid') {
+    ui.hint = `bid:${a.bid}`;
+    text = `Hint: bid ${bidName(a.bid)}.`;
+  } else if (a.type === 'pass') {
+    ui.hint = 'pass';
+    text = 'Hint: pass.';
+  } else if (a.type === 'wash') {
+    ui.hint = 'wash';
+    text = 'Hint: your hand is weak enough to call a wash.';
+  } else if (a.type === 'callPartner') {
+    ui.partnerSuit = suitOf(a.card);
+    ui.hint = `call:${a.card}`;
+    text = `Hint: call the ${cardName(a.card)}.`;
+  }
+  render();
+  const node = document.querySelector(`[data-key="${CSS.escape(ui.hint)}"]`);
+  if (node) focusAndMark(node);
+  announce(text);
+}
+
+/** Single-key shortcuts, ignored while typing in a field. */
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest?.('input, select, textarea') || document.querySelector('dialog[open]')) return;
+  const v = ui.view;
+  const key = e.key.toLowerCase();
+  if (key === 'h') announce(describeHand(v ? v.hand : []));
+  else if (key === 't') announce(describeTable());
+  else if (key === 'i') showHint();
+  else if (key === '?') openHelp();
+  else if (key === 'p' && v?.phase === 'bidding' && v.turn === ui.me) send({ type: 'pass', player: ui.me });
+  else return;
+  e.preventDefault();
+});
+
 // ---------- wiring ----------
 
 $('#btn-new').addEventListener('click', startLocalHand);
@@ -760,6 +878,21 @@ function openHelp() {
   $('#help-dialog').showModal();
 }
 $('#btn-help').addEventListener('click', openHelp);
+$('#btn-read-hand').addEventListener('click', () => announce(describeHand(ui.view ? ui.view.hand : [])));
+$('#btn-describe').addEventListener('click', () => announce(describeTable()));
+$('#btn-hint').addEventListener('click', showHint);
+$('#opt-four-colour').addEventListener('change', (e) => {
+  prefs.fourColour = e.target.checked;
+  store.set('fb-four-colour', prefs.fourColour ? '1' : '0');
+  applyPrefs();
+});
+$('#opt-confirm').addEventListener('change', (e) => {
+  prefs.confirmPlay = e.target.checked;
+  store.set('fb-confirm-play', prefs.confirmPlay ? '1' : '0');
+  ui.selected = null;
+  render();
+});
+applyPrefs();
 
 $('#online-form').addEventListener('submit', async (e) => {
   const choice = e.submitter?.value;
