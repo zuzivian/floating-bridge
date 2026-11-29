@@ -19,7 +19,7 @@ Production hosting of rooms (Cloudflare Workers + Durable Objects) is in [DEPLOY
 
 ## Accessibility
 
-Playable by keyboard alone: Tab between areas, arrow keys inside your hand, the bid grid and the partner-card picker, Enter or Space to choose. Screen readers hear every bid, card played and trick won, plus when it's your turn. Text contrast meets WCAG AA, and motion is reduced when the OS asks for it. **How to play** in the top bar explains the rules and this table's house rules.
+Playable by keyboard alone: Tab between areas, arrow keys inside your hand, the bid grid and the partner-card picker, Enter or Space to choose. Shortcuts: H reads your hand, T describes the table, I gives a hint, P passes, ? opens help. Optional four-colour suits and tap-twice-to-play under *Rules*. Screen readers hear every bid, card played and trick won, plus when it's your turn. Text contrast meets WCAG AA, and motion is reduced when the OS asks for it. **How to play** in the top bar explains the rules and this table's house rules.
 
 ## Test
 
