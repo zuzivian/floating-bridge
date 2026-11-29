@@ -73,7 +73,7 @@ async function act(page) {
       if ((await a.locator('#result-dialog[open]').count()) && (await b.locator('#result-dialog[open]').count())) break;
       const tricksPlayed = 13 - (await a.locator('#hand button.card').count());
       if (!reconnected && tricksPlayed >= 4) {
-        handBefore = await b.locator('#hand button.card').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')).sort());
+        handBefore = await b.locator('#hand button.card').evaluateAll((els) => els.map((e) => e.dataset.key).sort());
         await b.close();
         await sleep(1500);
         await a.waitForFunction(() => document.querySelector('.seat-north .tag-away'));
@@ -82,10 +82,10 @@ async function act(page) {
         watch(b, 'B2');
         await b.goto(`${base}/?room=${code}`);
         await b.waitForSelector('#hand button.card');
-        const handAfter = await b.locator('#hand button.card').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')).sort());
+        const handAfter = await b.locator('#hand button.card').evaluateAll((els) => els.map((e) => e.dataset.key).sort());
         const sameOrFewer = handAfter.every((c) => handBefore.includes(c));
         console.log('reconnected; seat kept:', await b.textContent('.seat-south .seat-name'), 'hand consistent:', sameOrFewer);
-        if (!sameOrFewer) throw new Error('hand changed across reconnect');
+        if (!sameOrFewer) throw new Error('hand changed across reconnect: before ' + handBefore.join(',') + ' after ' + handAfter.join(','));
         reconnected = true;
         continue;
       }

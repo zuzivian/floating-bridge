@@ -35,13 +35,17 @@ npm test
 - **Play:** follow suit if you can. In a suit contract the player left of the declarer leads; in no-trump the declarer leads. Trumps can't be led until broken unless you hold only trumps.
 - **Result:** the declarer's side needs 6 + bid level tricks; the other side needs 8 − level.
 
-House-rule toggles (the *Rules* button):
+There is no official rulebook for this game, so these are all house rules. The defaults follow Nat's brief, and otherwise the most common form we found. Change them with the *Rules* button:
 
-| Toggle | Default |
+| Setting | Default |
 | --- | --- |
-| Wash on a hand of ≤ 4 points (A4 K3 Q2 J1, +1 per card over 4 in a suit): optional / automatic / off | optional |
+| Wash (reshuffle) for weak hands: optional / automatic / off | optional |
+| Wash threshold (A4 K3 Q2 J1, +1 per card over 4 in a suit): 4 or fewer / 3 or fewer | 4 or fewer |
 | Trumps must be broken before being led | on |
+| First lead in no-trump: declarer / left of declarer | declarer |
+| Reveal the partner once the defenders need one more trick | off |
 | Declarer may call their own card and play alone | off |
+| Scoring: hands won / points (1, 2, 4 … 64 by bid level; undertricks on the same scale) | hands won |
 
 ## Layout
 

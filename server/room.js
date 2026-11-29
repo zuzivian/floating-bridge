@@ -6,7 +6,7 @@
 //   connect / attach / disconnect / message / tick / nextAlarm / toJSON
 // All time-dependent methods take `now` (ms) so the logic is testable.
 
-import { newGame, applyAction, playerView, RulesError, DEFAULT_CONFIG } from '../engine/rules.js';
+import { newGame, applyAction, playerView, addToTally, RulesError, DEFAULT_CONFIG } from '../engine/rules.js';
 import { botAction } from '../engine/bots.js';
 
 export const BOT_DELAY_MS = 800;
@@ -43,6 +43,10 @@ function cleanConfig(cfg = {}) {
   if (['optional', 'auto', 'off'].includes(cfg.washRule)) out.washRule = cfg.washRule;
   if (typeof cfg.trumpMustBeBroken === 'boolean') out.trumpMustBeBroken = cfg.trumpMustBeBroken;
   if (typeof cfg.allowCallOwnCard === 'boolean') out.allowCallOwnCard = cfg.allowCallOwnCard;
+  if ([3, 4].includes(cfg.washThreshold)) out.washThreshold = cfg.washThreshold;
+  if (['declarer', 'left'].includes(cfg.noTrumpLeader)) out.noTrumpLeader = cfg.noTrumpLeader;
+  if (typeof cfg.revealWhenDefendersNeedOne === 'boolean') out.revealWhenDefendersNeedOne = cfg.revealWhenDefendersNeedOne;
+  if (['hands', 'points'].includes(cfg.scoring)) out.scoring = cfg.scoring;
   return out;
 }
 
@@ -224,7 +228,7 @@ export class Room {
     const before = d.game;
     d.game = applyAction(d.game, action);
     if (d.game.phase === 'done' && before.phase !== 'done') {
-      for (const p of d.game.result.winners) d.tally[p] += 1;
+      addToTally(d.tally, d.game);
     }
     const trickDone = d.game.tricks.length > before.tricks.length;
     d.botDueAt = now + (trickDone ? TRICK_PAUSE_MS : BOT_DELAY_MS);
