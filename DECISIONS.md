@@ -28,3 +28,9 @@ One line per real tradeoff. Newest at the bottom.
 - 2026-11-28 · Unplayable cards use `aria-disabled` (not `disabled`) and a muted face instead of a brightness filter, so keyboard/screen-reader users can still browse the whole hand and text stays ≥ 4.5:1.
 - 2026-11-28 · Screen-reader output comes from the engine's event log through one polite live region; the visible status line is no longer a live region to avoid double announcements.
 - 2026-11-28 · Card red darkened to #a32b25 (6.7:1 on the card face) for contrast margin.
+- 2026-11-29 · Rules reviewed against Minny's public-source research (ops-bus research/bridge/rules-variants.md, d49cc47). There is no official rulebook, so every rule is a house rule; defaults follow the research's "most common" column except where Nat's brief says otherwise.
+- 2026-11-29 · Wash threshold stays "4 or fewer" (Nat's brief) though the most common written form is "every hand needs at least 4" (wash at 3 or fewer); both are now a setting.
+- 2026-11-29 · Added the common "partner must declare when the defenders are one trick from winning" rule, on by default (at level 7 that means the partner is known from the first lead); toggle to keep the partner hidden until the card falls.
+- 2026-11-29 · Added optional points scoring on the common doubling scale (1…64 by bid level to each of the declaring side; same scale by undertricks to each defender; no overtrick points). Default stays "hands won" because scoring systems vary most between groups.
+- 2026-11-29 · No-trump opening lead is now a setting (declarer, the common rule, or left of declarer).
+- 2026-11-29 · Not added: high-card-only point count and "draw trumps only once void" — the research marks both as undocumented.

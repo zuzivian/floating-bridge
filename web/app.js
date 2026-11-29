@@ -15,6 +15,7 @@ import {
   callableCards,
   ALL_BIDS,
   RulesError,
+  addToTally,
 } from '../engine/rules.js';
 import { botAction } from '../engine/bots.js';
 import { SUIT_SYMBOL, rankOf, suitOf, cardLabel, cardName, bidName, strainName, handPoints, RANKS } from '../engine/cards.js';
@@ -111,6 +112,10 @@ function readConfig() {
     washRule: $('#opt-wash').value,
     trumpMustBeBroken: $('#opt-trump').checked,
     allowCallOwnCard: $('#opt-self').checked,
+    washThreshold: Number($('#opt-threshold').value),
+    noTrumpLeader: $('#opt-ntlead').value,
+    revealWhenDefendersNeedOne: $('#opt-reveal').checked,
+    scoring: $('#opt-scoring').value,
   };
 }
 
@@ -148,7 +153,7 @@ function localAct(action) {
   setView(playerView(local.state, 0));
   if (local.state.phase === 'done' && before.phase !== 'done') {
     ui.handsPlayed++;
-    for (const p of local.state.result.winners) ui.tally[p]++;
+    addToTally(ui.tally, local.state);
     setTimeout(showResult, TRICK_PAUSE);
   }
   render();
@@ -419,6 +424,11 @@ function describeEvent(e) {
     case 'play':
       return verb(e.player, `play the ${cardName(e.card)}`, `plays the ${cardName(e.card)}`);
     case 'partnerRevealed':
+      if (e.forced) {
+        return e.player === ui.me
+          ? 'The defenders need one more trick, so you are revealed as the partner'
+          : `The defenders need one more trick, so ${nameOf(e.player)} is revealed as the partner`;
+      }
       return e.player === ui.me ? 'You are revealed as the partner' : `${nameOf(e.player)} is the partner`;
     case 'trickWon':
       return `${verb(e.player, 'win', 'wins')} the trick`;
@@ -676,7 +686,8 @@ function renderInfo(v) {
       el('div', { class: 'auction' }, el('span', {}, 'Auction'), el('ol', {}, v.auction.map((a) => el('li', {}, `${nameOf(a.player)}: `, bidLabel(a.bid))))),
     );
   }
-  rows.push(infoRow(`Hands won (${ui.handsPlayed} played)`, [0, 1, 2, 3].map((i) => `${nameOf(i)} ${ui.tally[i]}`).join(' · ')));
+  const scoring = (ui.mode === 'online' ? ui.config?.scoring : readConfig().scoring) || 'hands';
+  rows.push(infoRow(`${scoring === 'points' ? 'Points' : 'Hands won'} (${ui.handsPlayed} played)`, [0, 1, 2, 3].map((i) => `${nameOf(i)} ${ui.tally[i]}`).join(' · ')));
   if (ui.mode === 'online' && ui.spectators) rows.push(infoRow('Watching', String(ui.spectators)));
   $('#info').replaceChildren(...rows);
 }
@@ -692,6 +703,11 @@ function showResult() {
     el('h2', { id: 'result-title' }, title),
     el('p', {}, `${side} bid `, bidLabel(r.bid), ` and needed ${r.needed} tricks. They took ${r.declarerTricks}: contract ${r.made ? 'made' : 'defeated'}.`),
     el('p', { class: 'muted' }, `Partner card was ${cardLabel(v.partnerCard)} (${nameOf(v.partner)}).`),
+    v.config.scoring === 'points'
+      ? el('p', {}, r.made
+          ? `${side} score ${r.points[r.declarerSide[0]]} point${r.points[r.declarerSide[0]] === 1 ? '' : 's'} each.`
+          : `Each defender scores ${r.points[r.defenders[0]]} point${r.points[r.defenders[0]] === 1 ? '' : 's'} (${r.needed - r.declarerTricks} short).`)
+      : '',
   );
   $('#btn-next').hidden = ui.mode === 'online' && ui.me === null;
   if (!$('#result-dialog').open) $('#result-dialog').showModal();
@@ -720,17 +736,27 @@ $('#btn-online').addEventListener('click', () => openOnlineDialog());
 
 function openHelp() {
   const cfg = ui.mode === 'online' && ui.config ? ui.config : readConfig();
+  const t = cfg.washThreshold ?? 4;
   const wash = {
-    optional: 'Wash: a player with 4 or fewer points may ask for a reshuffle before the first bid.',
-    auto: 'Wash: hands with 4 or fewer points are reshuffled automatically.',
+    optional: `Wash: a player with ${t} or fewer points may ask for a reshuffle before the first bid.`,
+    auto: `Wash: any deal where a hand has ${t} or fewer points is reshuffled automatically.`,
     off: 'Wash: off. Every deal is played.',
   }[cfg.washRule];
   $('#help-house-rules').replaceChildren(
-    el('li', {}, wash, ' Points: ace 4, king 3, queen 2, jack 1, plus 1 for each card over four in a suit.'),
+    el('li', {}, wash, cfg.washRule === 'off' ? '' : ' Points: ace 4, king 3, queen 2, jack 1, plus 1 for each card over four in a suit.'),
     el('li', {}, cfg.trumpMustBeBroken ? 'Trumps must be broken before they can be led.' : 'Trumps may be led at any time.'),
+    el('li', {}, cfg.noTrumpLeader === 'left' ? 'In no-trump, the player left of the declarer leads first, as in suit contracts.' : 'In no-trump, the declarer leads first.'),
     el('li', {}, cfg.allowCallOwnCard ? 'The declarer may call their own card and play alone, one against three.' : 'The declarer must call a card held by someone else.'),
+    el('li', {}, cfg.revealWhenDefendersNeedOne
+      ? 'A hidden partner is revealed automatically once the defenders need just one more trick to win.'
+      : 'The partner stays hidden until the called card is played.'),
+    el('li', {}, cfg.scoring === 'points'
+      ? 'Scoring: a made contract earns each of the declaring side 1, 2, 4, 8, 16, 32 or 64 points for bids of 1 to 7. A defeated one earns each defender points on the same scale for each trick short (1 short = 1, 2 short = 2, 3 short = 4…).'
+      : 'Scoring: each player on the winning side gets one hand won.'),
   );
   $('#help-dialog').querySelector('[data-rule="trump"]').hidden = !cfg.trumpMustBeBroken;
+  $('#help-dialog').querySelector('[data-rule="ntlead"]').textContent =
+    cfg.noTrumpLeader === 'left' ? 'The player left of the declarer leads first.' : 'The player left of the declarer leads first. In no-trump, the declarer leads.';
   $('#help-dialog').showModal();
 }
 $('#btn-help').addEventListener('click', openHelp);

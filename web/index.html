@@ -26,14 +26,33 @@
   </div>
 
   <section id="settings" class="settings" hidden>
-    <label>Wash (reshuffle) on ≤ 4 points
+    <label>Wash (reshuffle) for weak hands
       <select id="opt-wash">
         <option value="optional">Optional — player may call it</option>
         <option value="auto">Automatic</option>
         <option value="off">Off</option>
       </select>
     </label>
+    <label>Wash threshold
+      <select id="opt-threshold">
+        <option value="4">4 points or fewer</option>
+        <option value="3">3 points or fewer (every hand needs at least 4)</option>
+      </select>
+    </label>
     <label><input type="checkbox" id="opt-trump" checked> Trumps must be broken before they can be led</label>
+    <label>First lead in no-trump
+      <select id="opt-ntlead">
+        <option value="declarer">Declarer leads</option>
+        <option value="left">Player left of declarer leads</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="opt-reveal" checked> Reveal the partner when defenders need one more trick</label>
+    <label>Scoring
+      <select id="opt-scoring">
+        <option value="hands">Hands won</option>
+        <option value="points">Points (1, 2, 4 … 64 by bid level)</option>
+      </select>
+    </label>
     <label><input type="checkbox" id="opt-self"> Declarer may call own card (play alone)</label>
     <label id="seed-row">Seed <input type="text" id="opt-seed" placeholder="random" size="12"></label>
     <p class="hint">Changes apply from the next hand.</p>
@@ -79,14 +98,15 @@
 
       <h3>3. Playing tricks</h3>
       <ul>
-        <li>The player left of the declarer leads first. In no-trump, the declarer leads.</li>
+        <li data-rule="ntlead">The player left of the declarer leads first. In no-trump, the declarer leads.</li>
         <li>You must follow the suit that was led if you can. If you can't, play anything, including a trump.</li>
         <li>The highest trump wins the trick. With no trumps in it, the highest card of the suit led wins. The winner leads next.</li>
         <li data-rule="trump">You can't lead a trump until trumps are <em>broken</em> (someone has played one), unless you hold only trumps.</li>
       </ul>
 
       <h3>4. Winning</h3>
-      <p>The declarer and partner need <strong>6 + their bid level</strong> tricks (a 2♠ bid needs 8). The other side wins by stopping them.</p>
+      <p>The declarer and partner need <strong>6 + their bid level</strong> tricks (a 2♠ bid needs 8). The other side needs <strong>8 − the bid level</strong> tricks to stop them (6 against a 2♠ bid).</p>
+      <p>There's no official rulebook for this game. Groups play many variations, so agree the house rules below before you start.</p>
 
       <h3>House rules at this table</h3>
       <ul id="help-house-rules"></ul>

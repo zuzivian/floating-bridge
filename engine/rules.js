@@ -19,6 +19,13 @@ export const DEFAULT_CONFIG = Object.freeze({
   trumpMustBeBroken: true,
   // If true, the declarer may call a card in their own hand and play alone (1 vs 3).
   allowCallOwnCard: false,
+  // Who leads first in a no-trump contract: 'declarer' (common) or 'left' (left of declarer, as in suit contracts).
+  noTrumpLeader: 'declarer',
+  // If true, a hidden partner is revealed automatically once the defenders are one trick from defeating
+  // the contract (the common "must declare" rule).
+  revealWhenDefendersNeedOne: true,
+  // How hands add up over a session: 'hands' (one per hand won) or 'points' (doubling scale, see scoreHand).
+  scoring: 'hands',
 });
 
 export class RulesError extends Error {
@@ -280,11 +287,26 @@ function doCallPartner(state, player, card) {
   if (!callableCards(state).includes(card)) throw new RulesError(`Cannot call ${card}`);
   const partner = state.hands.findIndex((h) => h.includes(card));
   // In no-trump the declarer leads; otherwise the player to the declarer's left leads.
-  const leader = state.trump === null ? state.declarer : nextSeat(state.declarer);
-  return withEvent(
+  const declarerLeads = state.trump === null && state.config.noTrumpLeader !== 'left';
+  const leader = declarerLeads ? state.declarer : nextSeat(state.declarer);
+  const s = withEvent(
     { ...state, phase: 'play', partnerCard: card, partner, turn: leader },
     { type: 'partnerCalled', player, card },
   );
+  return maybeForceReveal(s);
+}
+
+/**
+ * The "must declare" rule: once the defenders need just one more trick to defeat the contract,
+ * a still-hidden partner is revealed. (At level 7 that is from the first lead.)
+ */
+function maybeForceReveal(s) {
+  if (!s.config.revealWhenDefendersNeedOne || s.partnerRevealed || s.partner === s.declarer) return s;
+  const side = declarerSide(s);
+  const defenderTricks = s.tricksWon.reduce((n, t, p) => (side.includes(p) ? n : n + t), 0);
+  const defendersNeed = 14 - tricksNeeded(s.contract.bid);
+  if (defenderTricks < defendersNeed - 1) return s;
+  return withEvent({ ...s, partnerRevealed: true }, { type: 'partnerRevealed', player: s.partner, forced: true });
 }
 
 function doPlay(state, player, card) {
@@ -308,7 +330,7 @@ function doPlay(state, player, card) {
     },
     { type: 'play', player, card },
   );
-  if (card === state.partnerCard) s = withEvent(s, { type: 'partnerRevealed', player });
+  if (card === state.partnerCard && !state.partnerRevealed) s = withEvent(s, { type: 'partnerRevealed', player });
 
   if (trick.length < NUM_PLAYERS) return { ...s, turn: nextSeat(player) };
 
@@ -317,6 +339,7 @@ function doPlay(state, player, card) {
   const tricksWon = state.tricksWon.map((n, i) => (i === winner ? n + 1 : n));
   const tricks = [...state.tricks, { leader: trick[0].player, cards: trick, winner }];
   s = withEvent({ ...s, trick: [], tricks, tricksWon, turn: winner }, { type: 'trickWon', player: winner });
+  if (tricks.length < 13) s = maybeForceReveal(s);
 
   if (tricks.length === 13) {
     s = { ...s, phase: 'done', turn: null };
@@ -333,6 +356,12 @@ export function scoreHand(state) {
   const won = side.reduce((n, p) => n + state.tricksWon[p], 0);
   const defenders = [0, 1, 2, 3].filter((p) => !side.includes(p));
   const made = won >= needed;
+  // Doubling scale (the most common points system): a made contract of level L scores 2^(L-1) to each
+  // member of the declaring side (1, 2, 4 … 64); a defeated one scores 2^(U-1) to each defender for U undertricks.
+  const level = Number(state.contract.bid[0]);
+  const points = [0, 0, 0, 0];
+  if (made) for (const p of side) points[p] = 2 ** (level - 1);
+  else for (const p of defenders) points[p] = 2 ** (needed - won - 1);
   return {
     bid: state.contract.bid,
     declarerSide: side,
@@ -343,7 +372,15 @@ export function scoreHand(state) {
     defenderTricks: 13 - won,
     made,
     winners: made ? side : defenders,
+    points,
   };
+}
+
+/** Session totals: hands won, or points on the doubling scale, per the hand's config. */
+export function addToTally(tally, game) {
+  const r = game.result;
+  if (game.config.scoring === 'points') r.points.forEach((n, p) => (tally[p] += n));
+  else for (const p of r.winners) tally[p] += 1;
 }
 
 // ---------- hidden information ----------
