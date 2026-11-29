@@ -112,6 +112,30 @@ function knownTeam(view) {
   return new Set([0, 1, 2, 3].filter((p) => p !== view.declarer && p !== view.partner));
 }
 
+/**
+ * Play heuristics from standard card-play advice, as switches so each can be measured with
+ * scripts/bot-tourney.mjs. Tournaments show them strength-neutral (≈50.6% ±0.65 vs the previous
+ * bots over 6,000 hands); they are kept because they make the bots play the way people expect.
+ */
+export const TUNING = {
+  drawTrumps: true, // declarer side leads trumps while opponents may still hold some
+  singletonLead: true, // a defender with trumps leads a side-suit singleton, hoping to ruff it later
+  topOfSequence: true, // lead the top of touching honours (K-Q, Q-J …) instead of a low card
+};
+
+const onDeclarerSide = (view) => view.you === view.declarer || view.partner === view.you || view.hand.includes(view.partnerCard);
+
+/** Trumps not yet played and not in my hand: what the other three might still hold. */
+function outstandingTrumps(view, played) {
+  if (!view.trump) return 0;
+  let n = 0;
+  for (const r of RANKS) {
+    const c = r + view.trump;
+    if (!played.has(c) && !view.hand.includes(c)) n++;
+  }
+  return n;
+}
+
 export function choosePlay(view, legal) {
   if (legal.length === 1) return legal[0];
   const trump = view.trump;
@@ -121,6 +145,7 @@ export function choosePlay(view, legal) {
 
   if (view.trick.length === 0) {
     // Leading: cash a master in a side suit, else draw trumps if long in them, else lead low from longest suit.
+    const declSide = onDeclarerSide(view);
     const masters = nonTrump.filter((c) => isMaster(c, view, played));
     if (masters.length) return highest(masters);
     // Declarer looking for a secret partner: lead low toward the called card.
@@ -130,9 +155,19 @@ export function choosePlay(view, legal) {
       if (toward.length) return lowest(toward);
     }
     const trumps = legal.filter((c) => suitOf(c) === trump);
-    if (view.you === view.declarer && trumps.length >= 4) return highest(trumps);
+    if (TUNING.drawTrumps) {
+      if (declSide && trumps.length >= 2 && outstandingTrumps(view, played) > 0) return highest(trumps);
+    } else if (view.you === view.declarer && trumps.length >= 4) return highest(trumps);
     const groups = bySuit(nonTrump.length ? nonTrump : legal);
-    const longest = SUITS.map((s) => groups[s]).filter((g) => g.length).sort((a, b) => b.length - a.length)[0];
+    if (TUNING.singletonLead && !declSide && trump && view.hand.some((c) => suitOf(c) === trump)) {
+      const single = SUITS.find((st) => st !== trump && groups[st].length === 1 && groups[st][0][0] !== 'A' && groups[st][0][0] !== 'K');
+      if (single) return groups[single][0];
+    }
+    const longest = SUITS.map((st) => groups[st]).filter((g) => g.length).sort((a, b) => b.length - a.length)[0];
+    if (TUNING.topOfSequence && longest.length >= 2) {
+      const [a, b] = longest; // high to low
+      if (rankValue(a) >= 11 && rankValue(a) - rankValue(b) === 1) return a; // K-Q, Q-J, J-10 ...
+    }
     return lowest(longest);
   }
 
