@@ -51,7 +51,7 @@ async function act(page) {
     const code = (await a.textContent('#room-code')).trim();
     console.log('room', code);
     await a.locator('.seat-south button.sit').click();
-    await a.waitForSelector('button.primary');
+    await a.waitForSelector('#panel button.primary');
 
     let b = await ctxB.newPage();
     watch(b, 'B');
@@ -65,7 +65,7 @@ async function act(page) {
     await a.waitForFunction(() => document.querySelector('.seat-north .seat-name')?.textContent.startsWith('Ben'));
     await a.screenshot({ path: 'e2e-lobby.png' });
 
-    await a.click('button.primary'); // Deal
+    await a.click('#panel button.primary'); // Deal
     await a.waitForSelector('#hand button.card');
     await b.waitForSelector('#hand button.card');
 

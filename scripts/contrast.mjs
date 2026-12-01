@@ -30,6 +30,7 @@ const PAIRS = {
     ['partner chip', '#ffffff', '#3f6b52', 4.5],
     ['text on sage button', '#1c1f26', '#7f9a86', 4.5],
     ['message on paper', '#8c3a22', '#f6f3ec', 4.5],
+    ['install hint text', '#1c1f26', '#f7c977', 4.5],
     ['four-colour clubs', '#1d6b3f', '#fffdf8', 4.5],
     ['four-colour diamonds', '#1f4fa3', '#fffdf8', 4.5],
     ['four-colour diamonds, unplayable', '#1f4fa3', '#dedad1', 4.5],

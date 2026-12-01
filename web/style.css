@@ -3,9 +3,9 @@
    thick even ink outlines, flat fills with one hard shadow tone, chunky rounded shapes.
    All art is original (web/art/). Fonts: Inter and Inter Display, bundled (SIL OFL, web/fonts/). */
 
-@font-face { font-family: 'Inter'; src: url('fonts/Inter-Regular.woff') format('woff'); font-weight: 400; font-display: swap; }
-@font-face { font-family: 'Inter'; src: url('fonts/Inter-SemiBold.woff') format('woff'); font-weight: 500 700; font-display: swap; }
-@font-face { font-family: 'Inter Display'; src: url('fonts/InterDisplay-Black.woff') format('woff'); font-weight: 800 900; font-display: swap; }
+@font-face { font-family: 'Inter'; src: url('fonts/Inter-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Inter'; src: url('fonts/Inter-SemiBold.woff2') format('woff2'); font-weight: 500 700; font-display: swap; }
+@font-face { font-family: 'Inter Display'; src: url('fonts/InterDisplay-Black.woff2') format('woff2'); font-weight: 800 900; font-display: swap; }
 
 :root {
   --ink: #1c1f26;            /* every outline and the hard shadow */
@@ -99,7 +99,7 @@ kbd {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px 14px 16px;
+  padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 16px max(14px, env(safe-area-inset-left));
   background: var(--paper);
   color: var(--text);
   border-bottom: var(--line) solid var(--ink);
@@ -427,6 +427,50 @@ button.card:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; 
 .scoreboard li { display: flex; justify-content: space-between; padding: 3px 8px; border: 2px solid var(--ink); border-radius: 8px; background: var(--paper-2); }
 .scoreboard li.lead { background: var(--amber); }
 #watching { margin: 0; color: var(--on-night-2); }
+.layout { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+
+/* ---------- in the menu: "Update ready" and the iOS "Add to Home Screen" hint ---------- */
+
+#btn-menu.has-news { position: relative; }
+#btn-menu.has-news::after {
+  /* a dot: something new is in the menu */
+  content: '';
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 14px;
+  height: 14px;
+  background: var(--terra);
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+}
+.install-hint {
+  display: grid;
+  gap: 8px;
+  max-width: 260px;
+  padding: 8px 10px;
+  color: var(--text);
+  background: var(--amber-2);
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  font-size: 0.88rem;
+}
+.menu .install-hint button { justify-self: start; }
+.install-hint p { margin: 0; line-height: 1.7; }
+.install-hint button { white-space: nowrap; }
+.share-glyph {
+  display: inline-block;
+  width: 13px;
+  height: 11px;
+  vertical-align: -1px;
+  border: 2px solid var(--ink);
+  border-top: none;
+  border-radius: 0 0 3px 3px;
+  position: relative;
+  margin: 0 2px;
+}
+.share-glyph::before { content: ''; position: absolute; left: 3.5px; top: -6px; width: 2px; height: 10px; background: var(--ink); }
+.share-glyph::after { content: ''; position: absolute; left: 1px; top: -6px; width: 5px; height: 5px; border-left: 2px solid var(--ink); border-top: 2px solid var(--ink); transform: rotate(45deg); }
 
 /* ---------- dialogs ---------- */
 
@@ -523,10 +567,10 @@ body.four-colour .card.suit-D, body.four-colour .bid.strain-D, body.four-colour 
 /* ---------- phones ---------- */
 
 @media (max-width: 600px) {
-  .topbar { padding: 6px 10px 15px; }
+  .topbar { padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 15px max(10px, env(safe-area-inset-left)); }
   .sign { font-size: 1.05rem; gap: 7px; }
   .actions button { padding: 4px 12px; min-height: 38px; }
-  .layout { padding: 8px 8px 16px; gap: 8px; }
+  .layout { padding: 8px max(8px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); gap: 8px; }
   .board { padding: 6px 10px 18px; }
   .strip { gap: 4px 14px; }
   .chip-value { font-size: 1.1rem; }

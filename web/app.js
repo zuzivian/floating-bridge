@@ -22,6 +22,7 @@ import { needsHandoff, nextViewer, humanSeats } from '../engine/hotseat.js';
 import { SUIT_SYMBOL, rankOf, suitOf, cardLabel, cardName, bidName, strainName, handPoints, RANKS } from '../engine/cards.js';
 import { contractProgress, statusItems, seatRole } from '../engine/summary.js';
 import { ROOM_SERVER_URL } from './config.js';
+import { shouldShowInstallHint } from './install.js';
 
 const BOT_DELAY = 650;
 const TRICK_PAUSE = 1300;
@@ -71,6 +72,7 @@ const ui = {
   partnerSuit: 'S',
 };
 let lastTrickTimer = null;
+const updates = { waiting: null, reloading: false, announced: false }; // a service-worker update waiting for the player's OK
 
 const COMPASS = ['South', 'West', 'North', 'East'];
 // While the device is being handed over, nobody's hand is shown but the table keeps its orientation.
@@ -287,6 +289,11 @@ const online = {
     ws.onmessage = (e) => this.onMessage(JSON.parse(e.data));
     ws.onclose = async () => {
       if (this.ws !== ws || this.leaving) return;
+      if (!navigator.onLine) {
+        // Wait for the browser's "online" event instead of retrying into nothing.
+        setConn("You're offline. We'll reconnect when you're back.");
+        return;
+      }
       setConn('Connection lost — reconnecting…');
       if (this.retry >= 3 && (await this.roomExists(this.code)) === false) {
         setConn('This room no longer exists.');
@@ -546,6 +553,7 @@ function render() {
   renderStatus(v);
   renderBoard(v);
   renderLedger(v);
+  renderUpdate();
   document.querySelectorAll('[data-roving]').forEach(initRoving);
   if (ui.hint) document.querySelector(`[data-key="${CSS.escape(ui.hint)}"]`)?.classList.add('hinted');
   restoreFocus(focus);
@@ -1003,7 +1011,7 @@ $('#btn-settings').addEventListener('click', (e) => {
 function openOnlineDialog(code = '') {
   $('#online-name').value = store.get('fb-name') || '';
   $('#online-code').value = code;
-  $('#online-error').textContent = '';
+  $('#online-error').textContent = navigator.onLine ? '' : OFFLINE_ONLINE;
   $('#online-dialog').showModal();
 }
 $('#btn-online').addEventListener('click', () => openOnlineDialog());
@@ -1059,6 +1067,7 @@ $('#online-form').addEventListener('submit', async (e) => {
   if (!name) return ($('#online-error').textContent = 'Please enter a name.');
   store.set('fb-name', name);
   const err = (msg) => ($('#online-error').textContent = msg);
+  if (!navigator.onLine) return err(OFFLINE_ONLINE);
   try {
     if (choice === 'create') {
       const res = await fetch(`${apiBase()}/api/rooms`, { method: 'POST' });
@@ -1073,12 +1082,12 @@ $('#online-form').addEventListener('submit', async (e) => {
       const exists = await online.roomExists(code);
       if (exists?.limited) return err(exists.limited);
       if (exists === false) return err('No room with that code.');
-      if (exists === null) return err('Could not reach the room server.');
+      if (exists === null) return err(navigator.onLine ? UNREACHABLE : OFFLINE_ONLINE);
       $('#online-dialog').close();
       joinRoom(code, name);
     }
   } catch {
-    err('Could not reach the room server.');
+    err(navigator.onLine ? UNREACHABLE : OFFLINE_ONLINE);
   }
 });
 
@@ -1094,6 +1103,83 @@ $('#btn-copy').addEventListener('click', async () => {
 });
 $('#btn-stand').addEventListener('click', () => online.send({ t: 'stand' }));
 $('#btn-leave').addEventListener('click', leaveRoom);
+
+// ---------- installable app: offline cache, updates, and the iOS "Add to Home Screen" hint ----------
+
+const OFFLINE_ONLINE = "You're offline. Online rooms need a connection; the bots still play offline.";
+// navigator.onLine can say "online" with no working connection, so a failed request says this instead.
+const UNREACHABLE = "Can't reach the room server. Are you offline? The bots still play without a connection.";
+
+/** A new version has installed in the background: offer it in the menu, and only reload on the player's tap. */
+function offerUpdate(worker) {
+  updates.waiting = worker;
+  renderUpdate();
+}
+/** The update is only offered between hands (never while one is being played), and never blocks play. */
+function renderUpdate() {
+  const handInProgress = !!ui.view && ui.view.phase !== 'done';
+  const show = !!updates.waiting && !handInProgress;
+  $('#btn-update').hidden = !show;
+  if (show && !updates.announced) {
+    updates.announced = true;
+    announce('An update is ready. Reload it from the menu when you like.');
+  }
+  $('#btn-menu').classList.toggle('has-news', show || !$('#install-hint').hidden);
+}
+$('#btn-update').addEventListener('click', () => {
+  if (!updates.waiting) return;
+  updates.reloading = true;
+  updates.waiting.postMessage({ type: 'SKIP_WAITING' });
+});
+
+// Secure contexts only (https, or localhost in development). The worker never caches room-server calls.
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker
+    .register('sw.js')
+    .then((reg) => {
+      if (reg.waiting && navigator.serviceWorker.controller) offerUpdate(reg.waiting);
+      reg.addEventListener('updatefound', () => {
+        const w = reg.installing;
+        w?.addEventListener('statechange', () => {
+          // "installed" with a controller already in charge means an update (not the first install).
+          if (w.state === 'installed' && navigator.serviceWorker.controller) offerUpdate(w);
+        });
+      });
+      document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reg.update().catch(() => {}));
+    })
+    .catch(() => {
+      /* offline play just won't be available */
+    });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (updates.reloading) location.reload();
+  });
+}
+
+$('#install-hint').hidden = !shouldShowInstallHint({
+  userAgent: navigator.userAgent,
+  platform: navigator.platform,
+  maxTouchPoints: navigator.maxTouchPoints,
+  standalone: navigator.standalone === true,
+  displayStandalone: matchMedia('(display-mode: standalone)').matches,
+  dismissed: store.get('fb-install-hint') === 'dismissed',
+});
+$('#btn-install-dismiss').addEventListener('click', () => {
+  store.set('fb-install-hint', 'dismissed');
+  $('#install-hint').hidden = true;
+  renderUpdate();
+  $('#btn-menu').focus();
+});
+renderUpdate();
+
+// Online play while offline: say so plainly, and reconnect as soon as the connection is back.
+addEventListener('offline', () => ui.mode === 'online' && setConn("You're offline. We'll reconnect when you're back."));
+// (#conn-status and #online-error are live regions, so these messages are read out as they appear.)
+addEventListener('online', () => {
+  if (ui.mode !== 'online' || online.ws?.readyState === WebSocket.OPEN) return;
+  online.retry = 0;
+  setConn('Reconnecting…');
+  online.connect();
+});
 
 // Start: join a room from the URL, or play locally.
 const roomParam = (new URL(location.href).searchParams.get('room') || '').toUpperCase();

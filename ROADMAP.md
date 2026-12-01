@@ -22,7 +22,7 @@ Status key: ✅ done on `master` · 🟡 built, not yet live · ⬜ not started
 | How-to-play, hints, keyboard and screen-reader play, four-colour suits | ✅ | WCAG AA contrast; live-region announcements |
 | Static hosting at bridge.natwong.dev | ⬜ | Sinny/ops-bus: Vercel serving the repo root, no build step (DEPLOY.md, "Static site") |
 | **Local hot-seat play** (2–4 people sharing one device) | ✅ | PR #29. Earlier plan: Needs a "pass the device" screen between turns that hides the previous hand, a seat picker (which seats are human), and per-seat partner knowledge shown only to the player at the screen. About one PR, all client-side, reusing `playerView` for each seat in turn. |
-| Installable web app (manifest, icon, offline bots) | ⬜ | Optional here; it is the first step of Phase 3's recommendation. Original icon art needed. |
+| Installable web app (manifest, icon, offline bots) | ✅ | PR #36: manifest, original icon set, iPhone launch screens, and a service worker so bots and hot-seat play offline. It never caches room-server or API calls, and updates are offered in the menu between hands and wait for a tap. There's also an iOS "Add to Home Screen" hint in the menu. Chromium reports it installable. Still worth doing: a check on a real iPhone. |
 
 **Done when:** the table loads from bridge.natwong.dev on desktop and phone, a hand against bots plays end to end, and hot-seat works for 2–4 people on one device.
 
@@ -105,7 +105,8 @@ Game Center offers matchmaking, turn-based matches, leaderboards and achievement
    - It reuses everything, including our accessibility work.
    - It gives iPhone users a home-screen app with offline bots and optional Web Push.
    - It's a small PR on top of Phase 1, so we learn whether people actually play on phones before paying for the store.
-2. **B when the store matters:**
+   - Status: A is built (PR #36), without Web Push, which needs VAPID keys stored as a Worker secret and so needs Nat's approval. A check on a real iPhone is still to do.
+2. **B when the store matters (Nat's call: it needs the $99/year Apple Developer account):**
    - The same code, bundled, so it can work offline and has a better chance under guideline 4.2.
    - Native push via APNs.
    - All a11y and rules work carries over.
@@ -114,7 +115,7 @@ Game Center offers matchmaking, turn-based matches, leaderboards and achievement
 ### What has to be true before starting Phase 3
 - [ ] Phase 1 is live at bridge.natwong.dev.
 - [x] Phase 2 is live on the deployed Worker, and real two-device games have been played.
-- [ ] Original app icon and art exist.
+- [x] Original app icon and art exist (`web/art/icon.svg`, `web/icons/`).
 - [ ] **For A:** nothing else. It needs no accounts and no spend, so it can start once Phases 1–2 are live.
 - [ ] **For B:**
   - Nat approves enrolling in the Apple Developer Program (99 USD/year).
