@@ -16,7 +16,8 @@ async function act(page) {
   const partner = page.locator('.partner-cards button.card:not([aria-disabled=true])');
   if (await partner.count()) return tryClick(partner);
   const card = page.locator('#hand.your-turn button.card:not([aria-disabled=true])');
-  if (await card.count()) return tryClick(card);
+  // Cards overlap in the hand: tap the visible left edge, as a person would.
+  if (await card.count()) return card.first().click({ timeout: 800, position: { x: 10, y: 30 } }).then(() => true, () => false);
   return false;
 }
 
@@ -41,6 +42,7 @@ async function act(page) {
     const a = await ctxA.newPage();
     watch(a, 'A');
     await a.goto(base + '/');
+    await a.click('#btn-menu'); // "Play online" lives in the menu
     await a.click('#btn-online');
     await a.fill('#online-name', 'Ana');
     await a.click('#btn-create');

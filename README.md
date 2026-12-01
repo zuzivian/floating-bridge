@@ -12,14 +12,14 @@ Needs Node 22+. No install step, no dependencies.
 npm start          # http://localhost:8080/ — local play plus online rooms (in memory)
 ```
 
-Open <http://localhost:8080/>. To share one device between 2–4 people, pick **People at this device** under *Rules*. Press **Play online** to create a room, then open the invite link in another browser
+Open <http://localhost:8080/>. To share one device between 2–4 people, pick **People at this device** under *Menu → Rules and display*. Choose **Menu → Play online** to create a room, then open the invite link in another browser
 to play each other. (Opening `web/index.html` straight from disk won't work because browsers block ES modules on `file://`.)
 
 Production hosting of rooms (Cloudflare Workers + Durable Objects) is in [DEPLOY.md](DEPLOY.md).
 
 ## Accessibility
 
-Playable by keyboard alone: Tab between areas, arrow keys inside your hand, the bid grid and the partner-card picker, Enter or Space to choose. Shortcuts: H reads your hand, T describes the table, I gives a hint, P passes, ? opens help. Optional four-colour suits and tap-twice-to-play under *Rules*. Screen readers hear every bid, card played and trick won, plus when it's your turn. Text contrast meets WCAG AA, and motion is reduced when the OS asks for it. **How to play** in the top bar explains the rules and this table's house rules.
+Playable by keyboard alone: Tab between areas, arrow keys inside your hand, the bid grid and the partner-card picker, Enter or Space to choose. Shortcuts: H reads your hand, T describes the table, I gives a hint, P passes, ? opens help. Optional four-colour suits and tap-twice-to-play under *Menu → Rules and display*. Screen readers hear every bid, card played and trick won, plus when it's your turn. Text contrast meets WCAG AA, and motion is reduced when the OS asks for it. **Menu → How to play** explains the rules and this table's house rules.
 
 ## Test
 
@@ -29,13 +29,13 @@ npm test
 
 ## Rules implemented
 
-- **Deal:** 13 cards each from a seeded shuffle, so any hand can be replayed from its seed (set one under *Rules*).
+- **Deal:** 13 cards each from a seeded shuffle, so any hand can be replayed from its seed (set one under *Menu → Rules and display*).
 - **Bidding:** levels 1–7, clubs < diamonds < hearts < spades < no-trump. Pass any time; three passes after a bid end the auction. Four passes with no bid redeal.
 - **Partner:** the winning bidder names a card; whoever holds it is their secret partner, revealed when that card is played.
 - **Play:** follow suit if you can. In a suit contract the player left of the declarer leads; in no-trump the declarer leads. Trumps can't be led until broken unless you hold only trumps.
 - **Result:** the declarer's side needs 6 + bid level tricks; the other side needs 8 − level.
 
-There is no official rulebook for this game, so these are all house rules. The defaults follow Nat's brief, and otherwise the most common form we found. Change them with the *Rules* button:
+There is no official rulebook for this game, so these are all house rules. The defaults follow Nat's brief, and otherwise the most common form we found. Change them under *Menu → Rules and display*:
 
 | Setting | Default |
 | --- | --- |
