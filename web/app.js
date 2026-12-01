@@ -198,9 +198,11 @@ const online = {
     }
   },
 
+  /** true / false, null if the server can't be reached, or { limited: message } if rate-limited. */
   async roomExists(code) {
     try {
       const res = await fetch(`${apiBase()}/api/rooms/${code}`);
+      if (res.status === 429) return { limited: (await res.json().catch(() => ({}))).error || 'Too many attempts. Try again later.' };
       return res.status === 200;
     } catch {
       return null; // unknown (network)
@@ -905,6 +907,7 @@ $('#online-form').addEventListener('submit', async (e) => {
   try {
     if (choice === 'create') {
       const res = await fetch(`${apiBase()}/api/rooms`, { method: 'POST' });
+      if (res.status === 429) return err((await res.json().catch(() => ({}))).error || 'Too many rooms created. Try again later.');
       if (!res.ok) return err(`Could not create a room (${res.status}).`);
       const { code } = await res.json();
       $('#online-dialog').close();
@@ -913,6 +916,7 @@ $('#online-form').addEventListener('submit', async (e) => {
       const code = $('#online-code').value.trim().toUpperCase();
       if (!CODE_RE.test(code)) return err('Room codes are 5 letters/numbers.');
       const exists = await online.roomExists(code);
+      if (exists?.limited) return err(exists.limited);
       if (exists === false) return err('No room with that code.');
       if (exists === null) return err('Could not reach the room server.');
       $('#online-dialog').close();

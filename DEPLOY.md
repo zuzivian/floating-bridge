@@ -30,6 +30,14 @@ The static table (`web/`) is hosted separately on Vercel at bridge.natwong.dev. 
    ```
    Either commit that line yourself or send the URL to Sinny. That's the only place it lives.
 
+## Abuse limits
+
+The Worker refuses a client (HTTP 429, with `Retry-After`) when it either:
+- creates more than **10 rooms in an hour**, or
+- looks up more than **20 unknown room codes in an hour**; after that, every lookup is refused until the hour ends.
+
+Counters live in a second Durable Object class, `LimiterDO`. It is SQLite-backed, which the free plan allows, and keyed by a SHA-256 hash of the client address, so raw IPs are never stored. Counters are deleted when their hour ends. The first deploy (or the first redeploy after this change) creates it automatically, through the `v2` migration in `wrangler.toml`. The limits are set in `server/limiter.js`.
+
 ## Allowed origins
 
 Only pages served from the origins listed in `wrangler.toml` can create or join rooms:

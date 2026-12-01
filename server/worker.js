@@ -8,6 +8,7 @@
 //   GET  /api/rooms/:code/ws     → WebSocket upgrade into that room
 
 import { Room, newRoomCode, CODE_RE, MAX_MESSAGE_BYTES } from './room.js';
+import { Limiter, clientKey, tooManyMessage } from './limiter.js';
 
 function allowedOrigin(request, env) {
   const origin = request.headers.get('origin');
@@ -19,8 +20,8 @@ function allowedOrigin(request, env) {
   return list.includes(origin) ? origin : false;
 }
 
-function json(body, status, origin) {
-  const headers = { 'content-type': 'application/json' };
+function json(body, status, origin, extra = {}) {
+  const headers = { 'content-type': 'application/json', ...extra };
   if (origin) {
     headers['access-control-allow-origin'] = origin;
     headers.vary = 'origin';
@@ -46,7 +47,15 @@ export default {
       });
     }
 
+    // Per-client limits live in one LimiterDO per (hashed) client address.
+    const limiter = env.LIMITER.get(env.LIMITER.idFromName(await clientKey(request.headers.get('cf-connecting-ip'))));
+    const limit = async (op, bucket) => (await limiter.fetch(`https://limiter/${op}?bucket=${bucket}`, { method: 'POST' })).json();
+    const tooMany = (bucket, v) =>
+      json({ error: tooManyMessage(bucket, v.retryAfterSec) }, 429, origin, { 'retry-after': String(v.retryAfterSec) });
+
     if (request.method === 'POST' && url.pathname === '/api/rooms') {
+      const v = await limit('hit', 'create');
+      if (!v.allowed) return tooMany('create', v);
       for (let attempt = 0; attempt < 5; attempt++) {
         const code = newRoomCode();
         const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
@@ -58,12 +67,18 @@ export default {
 
     const m = /^\/api\/rooms\/([A-Z0-9]{5})(\/ws)?$/.exec(url.pathname);
     if (m && CODE_RE.test(m[1])) {
+      // A client that has guessed too many unknown codes is refused every lookup until the window ends.
+      const v = await limit('peek', 'failedJoin');
+      if (!v.allowed) return tooMany('failedJoin', v);
       const stub = env.ROOMS.get(env.ROOMS.idFromName(m[1]));
       if (m[2]) {
         if (request.headers.get('upgrade') !== 'websocket') return new Response('Expected WebSocket', { status: 426 });
-        return stub.fetch(new Request('https://room/ws', request));
+        const res = await stub.fetch(new Request('https://room/ws', request));
+        if (res.status === 404) await limit('hit', 'failedJoin');
+        return res;
       }
       const res = await stub.fetch('https://room/exists');
+      if (res.status !== 200) await limit('hit', 'failedJoin');
       return json({ exists: res.status === 200 }, res.status === 200 ? 200 : 404, origin);
     }
     return new Response('Not found', { status: 404 });
@@ -187,5 +202,41 @@ export class RoomDO {
       return;
     }
     await this.save();
+  }
+}
+
+/**
+ * Per-client rate limits. One instance per hashed client address (no raw IPs stored); counters are
+ * deleted by an alarm once their window ends. Same constructor(state, env) style as RoomDO.
+ */
+export class LimiterDO {
+  constructor(state) {
+    this.state = state;
+  }
+
+  now() {
+    return Date.now();
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const bucket = url.searchParams.get('bucket');
+    const lim = new Limiter((await this.state.storage.get('l')) || {});
+    let verdict;
+    try {
+      verdict = url.pathname === '/hit' ? lim.hit(bucket, this.now()) : lim.peek(bucket, this.now());
+    } catch {
+      return new Response('Bad bucket', { status: 400 });
+    }
+    await this.state.storage.put('l', lim.toJSON());
+    const at = lim.expiresAt();
+    if (at) await this.state.storage.setAlarm(at);
+    return new Response(JSON.stringify(verdict), { headers: { 'content-type': 'application/json' } });
+  }
+
+  async alarm() {
+    const lim = new Limiter((await this.state.storage.get('l')) || {});
+    if (!lim.expiresAt() || lim.expiresAt() <= this.now()) await this.state.storage.deleteAll();
+    else await this.state.storage.setAlarm(lim.expiresAt());
   }
 }
