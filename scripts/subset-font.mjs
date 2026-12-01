@@ -1,5 +1,5 @@
-// Subset a CFF-flavoured OpenType font to the characters this site uses, then wrap it as WOFF.
-// No dependencies.   node scripts/subset-font.mjs <in.otf> <out.woff>
+// Subset a CFF-flavoured OpenType font to the characters this site uses, then wrap it as WOFF2.
+// No dependencies.   node scripts/subset-font.mjs <in.otf> <out.woff2>
 //
 // How it stays safe:
 // - Glyph IDs never change. Unused glyphs keep their slot, with an empty outline, so GSUB, GPOS,
@@ -12,10 +12,12 @@
 //   CSS stack instead of rendering blank.
 // scripts/check-font-subset.cjs renders sample text with the original and the subset and compares pixels.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { toWoff } from './make-woff.mjs';
+import { toWoff2 } from './make-woff.mjs';
 
 export const KEEP_RANGES = [
-  [0x20, 0x7e], [0xa0, 0x17f], // Basic Latin, Latin-1, Latin Extended-A (accented names)
+  [0x20, 0x7e], [0xa0, 0xff], // Basic Latin, Latin-1
+  [0x131, 0x131], [0x141, 0x142], [0x152, 0x153], [0x160, 0x161], [0x178, 0x178], [0x17d, 0x17e], // ı Łł Œœ Šš Ÿ Žž
+  // Other characters (other accented names, CJK…) fall back to the system font: still shown, just not in Inter.
   [0x2010, 0x2027], [0x2030, 0x203a], [0x2044, 0x2044], [0x20ac, 0x20ac], [0x2122, 0x2122],
   [0x2190, 0x2193], [0x2212, 0x2212], [0x2660, 0x2667], // arrows, minus, card suits
 ];
@@ -418,7 +420,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const args = process.argv.slice(2);
   for (let i = 0; i < args.length; i += 2) {
     const { sfnt, glyphs, total, chars } = subsetFont(readFileSync(args[i]));
-    const woff = toWoff(sfnt);
+    const woff = toWoff2(sfnt);
     writeFileSync(args[i + 1], woff);
     console.log(`${args[i + 1]}: ${chars} characters, ${glyphs}/${total} glyphs kept, ${woff.length} bytes`);
   }

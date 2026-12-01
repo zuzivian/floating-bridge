@@ -3,9 +3,9 @@
    thick even ink outlines, flat fills with one hard shadow tone, chunky rounded shapes.
    All art is original (web/art/). Fonts: Inter and Inter Display, bundled (SIL OFL, web/fonts/). */
 
-@font-face { font-family: 'Inter'; src: url('fonts/Inter-Regular.woff') format('woff'); font-weight: 400; font-display: swap; }
-@font-face { font-family: 'Inter'; src: url('fonts/Inter-SemiBold.woff') format('woff'); font-weight: 500 700; font-display: swap; }
-@font-face { font-family: 'Inter Display'; src: url('fonts/InterDisplay-Black.woff') format('woff'); font-weight: 800 900; font-display: swap; }
+@font-face { font-family: 'Inter'; src: url('fonts/Inter-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Inter'; src: url('fonts/Inter-SemiBold.woff2') format('woff2'); font-weight: 500 700; font-display: swap; }
+@font-face { font-family: 'Inter Display'; src: url('fonts/InterDisplay-Black.woff2') format('woff2'); font-weight: 800 900; font-display: swap; }
 
 :root {
   --ink: #1c1f26;            /* every outline and the hard shadow */

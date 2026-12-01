@@ -128,6 +128,14 @@ describe('service worker', () => {
     assert.equal(api.cacheable(req('https://bridge.example/engine/rules.js')), true);
   });
 
+  test('fonts stay within a 250 KB budget, as WOFF2', () => {
+    const files = readdirSync(join(WEB, 'fonts')).filter((f) => /\.(woff2?|otf|ttf)$/.test(f));
+    const total = files.reduce((n, f) => n + readFileSync(join(WEB, 'fonts', f)).length, 0);
+    assert.ok(total <= 250 * 1024, `web/fonts is ${Math.round(total / 1024)} KB; the budget is 250 KB (see scripts/subset-font.mjs)`);
+    for (const f of files) assert.equal(readFileSync(join(WEB, 'fonts', f)).toString('latin1', 0, 4), 'wOF2', `${f} is WOFF2`);
+    for (const f of files) assert.ok(api.ASSETS.includes(`fonts/${f}`), `${f} is precached`);
+  });
+
   test('VERSION is the hash of the precached files (run scripts/sw-version.mjs after changing them)', () => {
     assert.equal(api.VERSION, shellVersion(), 'web/sw.js VERSION is stale: run `node scripts/sw-version.mjs`');
   });
@@ -139,9 +147,9 @@ describe('service worker', () => {
     assert.ok(cache.has('https://bridge.example/web/app.js'));
     assert.ok(cache.has('https://bridge.example/engine/rules.js'));
     assert.equal(w.calls.skipWaiting, 0, 'no automatic takeover (it could reload mid-hand)');
-    await w.run('message', { data: 'something else' });
-    assert.equal(w.calls.skipWaiting, 0);
-    await w.run('message', { data: 'skip-waiting' });
+    for (const data of ['SKIP_WAITING', { type: 'something else' }, null, undefined]) await w.run('message', { data });
+    assert.equal(w.calls.skipWaiting, 0, 'only { type: "SKIP_WAITING" } activates');
+    await w.run('message', { data: { type: 'SKIP_WAITING' } });
     assert.equal(w.calls.skipWaiting, 1);
   });
 

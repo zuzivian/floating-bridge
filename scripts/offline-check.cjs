@@ -101,10 +101,17 @@ async function playHand(page) {
     const sw = path.join(tmp, 'web', 'sw.js');
     fs.writeFileSync(sw, fs.readFileSync(sw, 'utf8').replace(/const VERSION = '[^']*';/, "const VERSION = 'fb-next-version';"));
     await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r.update()));
-    await page.waitForFunction(() => !document.querySelector('#btn-update').hidden, null, { timeout: 15000 });
-    assert.ok(await page.evaluate(() => document.querySelector('#btn-menu').classList.contains('has-news')), 'menu shows a dot');
-    await sleep(1500);
+    await page.waitForFunction(() => navigator.serviceWorker.getRegistration().then((r) => !!r.waiting), null, { timeout: 15000 });
+    // A hand is being played: the update waits quietly, with nothing shown.
+    await sleep(800);
+    assert.equal(await page.isHidden('#btn-update'), true, 'not offered mid-hand');
+    assert.equal(await page.evaluate(() => document.querySelector('#btn-menu').classList.contains('has-news')), false);
     await page.evaluate(() => (window.__stillHere = true));
+    // Finish the hand: now it's offered in the menu, with a dot on Menu.
+    assert.ok(await playHand(page), 'second hand finished');
+    await page.keyboard.press('Escape'); // close the result dialog; the hand stays over
+    await page.waitForFunction(() => !document.querySelector('#btn-update').hidden, null, { timeout: 5000 });
+    assert.ok(await page.evaluate(() => document.querySelector('#btn-menu').classList.contains('has-news')), 'menu shows a dot');
     assert.ok(await page.evaluate(() => window.__stillHere === true), 'no reload by itself');
     await page.click('#btn-menu');
     console.log('menu offers:', await page.textContent('#btn-update'));

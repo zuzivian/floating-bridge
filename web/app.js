@@ -72,7 +72,7 @@ const ui = {
   partnerSuit: 'S',
 };
 let lastTrickTimer = null;
-const updates = { waiting: null, reloading: false }; // a service-worker update waiting for the player's OK
+const updates = { waiting: null, reloading: false, announced: false }; // a service-worker update waiting for the player's OK
 
 const COMPASS = ['South', 'West', 'North', 'East'];
 // While the device is being handed over, nobody's hand is shown but the table keeps its orientation.
@@ -1114,18 +1114,22 @@ const UNREACHABLE = "Can't reach the room server. Are you offline? The bots stil
 function offerUpdate(worker) {
   updates.waiting = worker;
   renderUpdate();
-  announce('An update is ready. Open the menu to reload when it suits you.');
 }
+/** The update is only offered between hands (never while one is being played), and never blocks play. */
 function renderUpdate() {
-  const midHand = ui.mode === 'local' && ui.view && ui.view.phase !== 'done';
-  $('#btn-update').hidden = !updates.waiting;
-  $('#btn-update').textContent = midHand ? 'Update ready: reload (starts a new hand)' : 'Update ready: reload';
-  $('#btn-menu').classList.toggle('has-news', !!updates.waiting || !$('#install-hint').hidden);
+  const handInProgress = !!ui.view && ui.view.phase !== 'done';
+  const show = !!updates.waiting && !handInProgress;
+  $('#btn-update').hidden = !show;
+  if (show && !updates.announced) {
+    updates.announced = true;
+    announce('An update is ready. Reload it from the menu when you like.');
+  }
+  $('#btn-menu').classList.toggle('has-news', show || !$('#install-hint').hidden);
 }
 $('#btn-update').addEventListener('click', () => {
   if (!updates.waiting) return;
   updates.reloading = true;
-  updates.waiting.postMessage('skip-waiting');
+  updates.waiting.postMessage({ type: 'SKIP_WAITING' });
 });
 
 // Secure contexts only (https, or localhost in development). The worker never caches room-server calls.
@@ -1169,6 +1173,7 @@ renderUpdate();
 
 // Online play while offline: say so plainly, and reconnect as soon as the connection is back.
 addEventListener('offline', () => ui.mode === 'online' && setConn("You're offline. We'll reconnect when you're back."));
+// (#conn-status and #online-error are live regions, so these messages are read out as they appear.)
 addEventListener('online', () => {
   if (ui.mode !== 'online' || online.ws?.readyState === WebSocket.OPEN) return;
   online.retry = 0;

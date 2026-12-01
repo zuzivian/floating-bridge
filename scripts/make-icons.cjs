@@ -9,7 +9,7 @@ const WEB = path.join(__dirname, '..', 'web');
 const OUT = path.join(WEB, 'icons');
 const svg = fs.readFileSync(path.join(WEB, 'art', 'icon.svg'), 'utf8');
 const blocks = fs.readFileSync(path.join(WEB, 'art', 'blocks.svg'), 'utf8');
-const font = fs.readFileSync(path.join(WEB, 'fonts', 'InterDisplay-Black.woff')).toString('base64');
+const font = fs.readFileSync(path.join(WEB, 'fonts', 'InterDisplay-Black.woff2')).toString('base64');
 const uri = (s) => `data:image/svg+xml;base64,${Buffer.from(s).toString('base64')}`;
 // Maskable: the same art scaled into the 80% safe zone on a full-bleed background.
 const maskable = svg.replace('<g id="art">', '<g id="art" transform="translate(51.2 40) scale(0.8)">');
@@ -36,7 +36,7 @@ const SPLASH = [
 
   for (const [w, h, dpr] of SPLASH) {
     const html = `<style>
-      @font-face{font-family:D;src:url(data:font/woff;base64,${font}) format('woff');font-weight:900}
+      @font-face{font-family:D;src:url(data:font/woff2;base64,${font}) format('woff2');font-weight:900}
       html,body{margin:0;height:100%}
       body{background:url(${uri(blocks)}) center bottom / auto 46% repeat-x,#262b45;display:grid;place-items:center;font-family:D,sans-serif}
       .c{display:grid;justify-items:center;gap:22px;margin-bottom:28vh}

@@ -22,7 +22,7 @@ Status key: ✅ done on `master` · 🟡 built, not yet live · ⬜ not started
 | How-to-play, hints, keyboard and screen-reader play, four-colour suits | ✅ | WCAG AA contrast; live-region announcements |
 | Static hosting at bridge.natwong.dev | ⬜ | Sinny/ops-bus: Vercel serving the repo root, no build step (DEPLOY.md, "Static site") |
 | **Local hot-seat play** (2–4 people sharing one device) | ✅ | PR #29. Earlier plan: Needs a "pass the device" screen between turns that hides the previous hand, a seat picker (which seats are human), and per-seat partner knowledge shown only to the player at the screen. About one PR, all client-side, reusing `playerView` for each seat in turn. |
-| Installable web app (manifest, icon, offline bots) | ✅ | PR #36: manifest, original icon set, iPhone launch screens, and a service worker so bots and hot-seat play offline. It never caches room-server or API calls, and updates wait for a tap in the menu. There's also an iOS "Add to Home Screen" hint in the menu. Chromium reports it installable. Still worth doing: a check on a real iPhone. |
+| Installable web app (manifest, icon, offline bots) | ✅ | PR #36: manifest, original icon set, iPhone launch screens, and a service worker so bots and hot-seat play offline. It never caches room-server or API calls, and updates are offered in the menu between hands and wait for a tap. There's also an iOS "Add to Home Screen" hint in the menu. Chromium reports it installable. Still worth doing: a check on a real iPhone. |
 
 **Done when:** the table loads from bridge.natwong.dev on desktop and phone, a hand against bots plays end to end, and hot-seat works for 2–4 people on one device.
 

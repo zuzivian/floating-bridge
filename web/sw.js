@@ -7,10 +7,11 @@
 //
 // Versioning: VERSION is a hash of every ASSETS file (scripts/sw-version.mjs writes it, and a test
 // fails if it's stale). Each version serves only from its own cache, so a session never mixes old
-// and new files. A new version installs in the background and then waits. The page offers "Update
-// ready" in the menu, and only the player's tap activates it and reloads. Nothing reloads by itself.
+// and new files. A new version installs in the background and then waits. Between hands, the page
+// offers "Update ready" in the menu; only the player's tap posts SKIP_WAITING, and the page reloads
+// on controllerchange. Nothing reloads by itself, and nothing is offered mid-hand.
 
-const VERSION = 'fb-768b35fca3';
+const VERSION = 'fb-5fd265f7f5';
 const ASSETS = [
   './',
   'index.html',
@@ -19,9 +20,9 @@ const ASSETS = [
   'install.js',
   'style.css',
   'manifest.webmanifest',
-  'fonts/Inter-Regular.woff',
-  'fonts/Inter-SemiBold.woff',
-  'fonts/InterDisplay-Black.woff',
+  'fonts/Inter-Regular.woff2',
+  'fonts/Inter-SemiBold.woff2',
+  'fonts/InterDisplay-Black.woff2',
   'art/blocks.svg',
   'art/terrazzo.svg',
   'icons/icon-32.png',
@@ -51,7 +52,7 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data === 'skip-waiting') self.skipWaiting();
+  if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {

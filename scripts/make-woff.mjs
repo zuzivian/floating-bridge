@@ -2,7 +2,7 @@
 //   node scripts/make-woff.mjs <in.otf> <out.woff> [...more pairs]
 // Also used by scripts/subset-font.mjs, which makes the bundled web/fonts/*.woff.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { deflateSync } from 'node:zlib';
+import { deflateSync, brotliCompressSync, constants as zc } from 'node:zlib';
 
 export function toWoff(sfnt) {
   const flavor = sfnt.readUInt32BE(0);
@@ -44,6 +44,58 @@ export function toWoff(sfnt) {
     t.data.copy(out, off);
     off += pad4(t.data.length);
   });
+  return out;
+}
+
+// WOFF 2.0 with the null transform for every table, which is what CFF-flavoured fonts use (there is
+// no glyf/loca to transform). Tables are concatenated in directory order and Brotli-compressed as one
+// stream, as the spec requires.
+const KNOWN = ['cmap', 'head', 'hhea', 'hmtx', 'maxp', 'name', 'OS/2', 'post', 'cvt ', 'fpgm', 'glyf', 'loca', 'prep', 'CFF ', 'VORG', 'EBDT',
+  'EBLC', 'gasp', 'hdmx', 'kern', 'LTSH', 'PCLT', 'VDMX', 'vhea', 'vmtx', 'BASE', 'GDEF', 'GPOS', 'GSUB', 'EBSC', 'JSTF', 'MATH', 'CBDT',
+  'CBLC', 'COLR', 'CPAL', 'SVG ', 'sbix', 'acnt', 'avar', 'bdat', 'bloc', 'bsln', 'cvar', 'fdsc', 'feat', 'fmtx', 'fvar', 'gvar', 'hsty',
+  'just', 'lcar', 'mort', 'morx', 'opbd', 'prop', 'trak', 'Zapf', 'Silf', 'Glat', 'Gloc', 'Feat', 'Sill'];
+
+function base128(n) {
+  const bytes = [n & 0x7f];
+  for (n = Math.floor(n / 128); n > 0; n = Math.floor(n / 128)) bytes.unshift(0x80 | (n & 0x7f));
+  return Buffer.from(bytes);
+}
+
+export function toWoff2(sfnt) {
+  const flavor = sfnt.readUInt32BE(0);
+  if (flavor !== 0x4f54544f) throw new Error('only CFF-flavoured (OTTO) fonts are supported');
+  const n = sfnt.readUInt16BE(4);
+  const tables = [];
+  for (let i = 0; i < n; i++) {
+    const p = 12 + i * 16;
+    const tag = sfnt.toString('latin1', p, p + 4);
+    const off = sfnt.readUInt32BE(p + 8);
+    tables.push({ tag, data: sfnt.subarray(off, off + sfnt.readUInt32BE(p + 12)) });
+  }
+  tables.sort((a, b) => (a.tag < b.tag ? -1 : 1));
+  const dir = Buffer.concat(
+    tables.map((t) => {
+      const k = KNOWN.indexOf(t.tag);
+      const head = k >= 0 ? Buffer.from([k]) : Buffer.concat([Buffer.from([63]), Buffer.from(t.tag, 'latin1')]);
+      return Buffer.concat([head, base128(t.data.length)]); // transform version 0 = null for non-glyf tables
+    }),
+  );
+  const stream = Buffer.concat(tables.map((t) => t.data));
+  const compressed = brotliCompressSync(stream, {
+    params: { [zc.BROTLI_PARAM_QUALITY]: 11, [zc.BROTLI_PARAM_LGWIN]: 24, [zc.BROTLI_PARAM_SIZE_HINT]: stream.length, [zc.BROTLI_PARAM_MODE]: zc.BROTLI_MODE_FONT },
+  });
+  const pad4 = (x) => (x + 3) & ~3;
+  const length = pad4(48 + dir.length + compressed.length);
+  const out = Buffer.alloc(length);
+  out.writeUInt32BE(0x774f4632, 0); // 'wOF2'
+  out.writeUInt32BE(flavor, 4);
+  out.writeUInt32BE(length, 8);
+  out.writeUInt16BE(n, 12);
+  out.writeUInt32BE(12 + 16 * n + tables.reduce((a, t) => a + pad4(t.data.length), 0), 16); // totalSfntSize
+  out.writeUInt32BE(compressed.length, 20);
+  out.writeUInt16BE(1, 24); // version 1.0
+  dir.copy(out, 48);
+  compressed.copy(out, 48 + dir.length);
   return out;
 }
 
