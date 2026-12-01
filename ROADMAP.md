@@ -50,7 +50,7 @@ Most of this is already built (slice 3, PR #22) and goes live when Nat deploys t
 | Worker URL in `web/config.js` | ✅ | PR #31. localhost keeps the local server. |
 | **Room-creation rate limit per IP** | ✅ | PR #30: 10 per client per hour, via a free-plan `LimiterDO`. Deployed automatically with `master`. |
 | Room-code guessing | ✅ | PR #30: 20 unknown codes per client per hour; then every lookup is refused until the hour ends. |
-| **Live smoke test** | ⬜ | Run the curl commands and the two-browser check from PR #31 against the live Worker. This sandbox can't reach workers.dev. |
+| **Live smoke test** | ✅ | Passed on 30 Nov 2026: Nat played online on bridge.natwong.dev across two browsers. Phase 2 is live. |
 | Name moderation | ⬜ | Names are capped at 20 characters with control characters stripped; there's no profanity filter or report/block. That's fine for friends-only rooms, but it's needed before any public lobby, and would matter for the App Store (see Phase 3). |
 | Sessions (e.g. four scored deals, ties shared) | ⬜ | Proposed in the rules catalogue (case 49); Nat's call. Today tables keep a running tally. |
 | Host controls | ⬜ | Deliberately left out (DECISIONS.md). Revisit only if griefing shows up. |
@@ -113,7 +113,7 @@ Game Center offers matchmaking, turn-based matches, leaderboards and achievement
 
 ### What has to be true before starting Phase 3
 - [ ] Phase 1 is live at bridge.natwong.dev.
-- [ ] Phase 2 is live on the deployed Worker, and real two-device games have been played.
+- [x] Phase 2 is live on the deployed Worker, and real two-device games have been played.
 - [ ] Original app icon and art exist.
 - [ ] **For A:** nothing else. It needs no accounts and no spend, so it can start once Phases 1–2 are live.
 - [ ] **For B:**
