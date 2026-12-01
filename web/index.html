@@ -31,12 +31,17 @@
       <button id="btn-menu" type="button" aria-expanded="false" aria-controls="menu">Menu</button>
     </div>
     <div id="menu" class="menu" hidden>
+      <button id="btn-update" type="button" class="primary" hidden>Update ready: reload</button>
       <button id="btn-new" type="button">New hand</button>
       <button id="btn-online" type="button">Play online</button>
       <button id="btn-read-hand" type="button" aria-keyshortcuts="H">Read my hand <kbd aria-hidden="true">H</kbd></button>
       <button id="btn-describe" type="button" aria-keyshortcuts="T">Describe table <kbd aria-hidden="true">T</kbd></button>
       <button id="btn-settings" type="button" aria-expanded="false" aria-controls="settings">Rules and display</button>
       <button id="btn-help" type="button" aria-haspopup="dialog">How to play <kbd aria-hidden="true">?</kbd></button>
+      <div id="install-hint" class="install-hint" role="note" hidden>
+        <p><strong>Play from your home screen.</strong> In Safari, tap <span class="share-glyph" aria-hidden="true"></span><span class="sr-only">the Share button</span>, then <em>Add to Home Screen</em>. The bots work offline.</p>
+        <button type="button" id="btn-install-dismiss">Got it</button>
+      </div>
     </div>
   </header>
 
@@ -123,10 +128,6 @@
       <details id="auction-box" hidden><summary id="auction-sum">Auction</summary><ol id="auction"></ol></details>
       <details id="scores"><summary id="scores-sum">Score</summary><div id="scores-body"></div></details>
       <p id="watching" class="muted" hidden></p>
-      <div id="install-hint" class="install-hint" role="note" hidden>
-        <p><strong>Play from your home screen.</strong> In Safari, tap <span class="share-glyph" aria-hidden="true"></span><span class="sr-only">the Share button</span>, then <em>Add to Home Screen</em>. It works offline against the bots.</p>
-        <button type="button" id="btn-install-dismiss">Got it</button>
-      </div>
     </aside>
   </main>
 

@@ -429,22 +429,35 @@ button.card:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; 
 #watching { margin: 0; color: var(--on-night-2); }
 .layout { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 
-/* ---------- "Add to Home Screen" hint (iPhone and iPad Safari only) ---------- */
+/* ---------- in the menu: "Update ready" and the iOS "Add to Home Screen" hint ---------- */
 
+#btn-menu.has-news { position: relative; }
+#btn-menu.has-news::after {
+  /* a dot: something new is in the menu */
+  content: '';
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 14px;
+  height: 14px;
+  background: var(--terra);
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+}
 .install-hint {
-  display: flex;
-  gap: 10px;
-  align-items: center;
+  display: grid;
+  gap: 8px;
+  max-width: 260px;
   padding: 8px 10px;
   color: var(--text);
   background: var(--amber-2);
-  border: var(--line) solid var(--ink);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  font-size: 0.9rem;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  font-size: 0.88rem;
 }
+.menu .install-hint button { justify-self: start; }
 .install-hint p { margin: 0; line-height: 1.7; }
-.install-hint button { flex: 0 0 auto; white-space: nowrap; }
+.install-hint button { white-space: nowrap; }
 .share-glyph {
   display: inline-block;
   width: 13px;

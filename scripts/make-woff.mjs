@@ -1,10 +1,10 @@
 // Wrap OpenType fonts as WOFF 1.0 (zlib per table), with no dependencies.
 //   node scripts/make-woff.mjs <in.otf> <out.woff> [...more pairs]
-// Used once to bundle Inter (SIL OFL 1.1) into web/fonts/; see web/fonts/README.md.
+// Also used by scripts/subset-font.mjs, which makes the bundled web/fonts/*.woff.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 
-function toWoff(sfnt) {
+export function toWoff(sfnt) {
   const flavor = sfnt.readUInt32BE(0);
   const numTables = sfnt.readUInt16BE(4);
   const tables = [];
@@ -47,7 +47,7 @@ function toWoff(sfnt) {
   return out;
 }
 
-const args = process.argv.slice(2);
+const args = import.meta.url === `file://${process.argv[1]}` ? process.argv.slice(2) : [];
 for (let i = 0; i < args.length; i += 2) {
   const out = toWoff(readFileSync(args[i]));
   writeFileSync(args[i + 1], out);

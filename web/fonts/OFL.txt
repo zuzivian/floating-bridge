@@ -1,5 +1,8 @@
 Inter and Inter Display: Copyright 2016-2023 The Inter Project Authors (https://github.com/rsms/inter).
-Licensed under the SIL Open Font License, Version 1.1. Converted from the original OTF files to WOFF (lossless) with scripts/make-woff.mjs; no glyphs changed.
+Licensed under the SIL Open Font License, Version 1.1 (no Reserved Font Name is declared).
+These files are subsets of the original OTF files, made with scripts/subset-font.mjs: unused glyph
+outlines are emptied and the character map is limited to Latin, punctuation, arrows and card suits.
+The glyphs that remain are unchanged (scripts/check-font-subset.cjs compares renders pixel by pixel).
 
 PREAMBLE
 The goals of the Open Font License (OFL) are to stimulate worldwide

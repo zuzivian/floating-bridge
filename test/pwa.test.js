@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import vm from 'node:vm';
 
 import { shouldShowInstallHint } from '../web/install.js';
+import { shellVersion } from '../scripts/sw-version.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const WEB = join(ROOT, 'web');
@@ -38,23 +39,17 @@ function loadWorker({ online = true, origin = 'https://bridge.example' } = {}) {
     open: async (n) => cacheApi(n),
     keys: async () => [...store.keys()],
     delete: async (n) => store.delete(n),
-    match: async (req) => {
-      for (const n of store.keys()) {
-        const hit = await cacheApi(n).match(req);
-        if (hit) return hit;
-      }
-      return undefined;
-    },
   };
   const fetch = async (req) => {
     fetched.push(abs(req));
     if (!online) throw new TypeError('offline');
     return { ok: true, body: `net:${abs(req)}`, clone() { return this; } };
   };
+  const calls = { skipWaiting: 0 };
   const self = {
     location: new URL(`${origin}/web/sw.js`),
     addEventListener: (type, fn) => (handlers[type] = fn),
-    skipWaiting: async () => {},
+    skipWaiting: async () => void calls.skipWaiting++,
     clients: { claim: async () => {} },
   };
   const module = { exports: {} };
@@ -67,7 +62,7 @@ function loadWorker({ online = true, origin = 'https://bridge.example' } = {}) {
     await Promise.all(waits);
     return { responded: response !== undefined, response: await response };
   };
-  return { api: module.exports, store, fetched, run, caches };
+  return { api: module.exports, store, fetched, run, caches, calls };
 }
 
 const req = (url, { method = 'GET', mode = 'cors' } = {}) => ({ url, method, mode });
@@ -124,7 +119,7 @@ describe('service worker', () => {
     assert.ok(!api.ASSETS.some((a) => a.includes('launch-')));
   });
 
-  test('never caches the room server, the API, or writes', () => {
+  test('routing decision: cache only same-origin GETs outside /api/', () => {
     assert.equal(api.cacheable(req('https://floating-bridge-rooms.example.workers.dev/api/rooms/ABCDE')), false);
     assert.equal(api.cacheable(req('https://bridge.example/api/rooms', { method: 'POST' })), false);
     assert.equal(api.cacheable(req('https://bridge.example/api/rooms/ABCDE')), false);
@@ -133,33 +128,60 @@ describe('service worker', () => {
     assert.equal(api.cacheable(req('https://bridge.example/engine/rules.js')), true);
   });
 
-  test('install caches the shell; activate drops older caches only', async () => {
+  test('VERSION is the hash of the precached files (run scripts/sw-version.mjs after changing them)', () => {
+    assert.equal(api.VERSION, shellVersion(), 'web/sw.js VERSION is stale: run `node scripts/sw-version.mjs`');
+  });
+
+  test('install caches the shell and waits; only the player\'s "update" message activates it', async () => {
     const w = loadWorker();
-    w.store.set('fb-old', new Map());
-    w.store.set('someone-else', new Map());
     await w.run('install');
     const cache = w.store.get(w.api.VERSION);
     assert.ok(cache.has('https://bridge.example/web/app.js'));
     assert.ok(cache.has('https://bridge.example/engine/rules.js'));
+    assert.equal(w.calls.skipWaiting, 0, 'no automatic takeover (it could reload mid-hand)');
+    await w.run('message', { data: 'something else' });
+    assert.equal(w.calls.skipWaiting, 0);
+    await w.run('message', { data: 'skip-waiting' });
+    assert.equal(w.calls.skipWaiting, 1);
+  });
+
+  test('activate drops older versions of our cache only', async () => {
+    const w = loadWorker();
+    w.store.set('fb-old', new Map());
+    w.store.set('someone-else', new Map());
+    await w.run('install');
     await w.run('activate');
     assert.deepEqual([...w.store.keys()].sort(), [w.api.VERSION, 'someone-else'].sort());
   });
 
-  test('offline: the page and its modules come from the cache, so bots still play', async () => {
+  test('offline: pages (any ?room=…) and modules come from the cache, so bots still play', async () => {
     const w = loadWorker({ online: false });
     await w.run('install');
     const page = await w.run('fetch', { request: req('https://bridge.example/web/?room=ABCDE', { mode: 'navigate' }) });
     assert.equal(page.response, 'body:https://bridge.example/web/index.html');
     const mod = await w.run('fetch', { request: req('https://bridge.example/engine/bots.js') });
     assert.equal(mod.response, 'body:https://bridge.example/engine/bots.js');
+    assert.equal(w.fetched.length, 0);
+  });
+
+  test('a version serves only its own files: never another version\'s cache', async () => {
+    const w = loadWorker();
+    w.store.set('fb-old', new Map([['https://bridge.example/web/app.js', 'OLD']]));
+    const out = await w.run('fetch', { request: req('https://bridge.example/web/app.js') });
+    assert.notEqual(out.response, 'OLD');
+    assert.equal(out.response.body, 'net:https://bridge.example/web/app.js', 'not yet cached: from the network');
   });
 
   test('room-server and API requests are left to the network, untouched', async () => {
     const w = loadWorker();
+    await w.run('install');
     for (const r of [
       req('https://rooms.example.workers.dev/api/rooms', { method: 'POST' }),
       req('https://rooms.example.workers.dev/api/rooms/ABCDE'),
+      req('https://rooms.example.workers.dev/api/rooms/ABCDE/ws'),
       req('https://bridge.example/api/rooms/ABCDE'),
+      req('https://bridge.example/api/rooms/ABCDE/ws'),
+      req('https://bridge.example/api/rooms', { method: 'POST' }),
     ]) {
       const out = await w.run('fetch', { request: r });
       assert.equal(out.responded, false, `${r.method} ${r.url} not intercepted`);
@@ -167,14 +189,12 @@ describe('service worker', () => {
     assert.equal(w.fetched.length, 0);
   });
 
-  test('online: pages come from the network first; cached files are refreshed in the background', async () => {
-    const w = loadWorker();
-    await w.run('install');
-    const page = await w.run('fetch', { request: req('https://bridge.example/web/', { mode: 'navigate' }) });
-    assert.equal(page.response.body, 'net:https://bridge.example/web/');
-    const css = await w.run('fetch', { request: req('https://bridge.example/web/style.css') });
-    assert.equal(css.response, 'body:https://bridge.example/web/style.css', 'served from cache');
-    assert.ok(w.fetched.includes('https://bridge.example/web/style.css'), 'and refreshed');
+  test('the deployed room server is cross-origin, so the worker can never cache it', () => {
+    const cfg = readFileSync(join(WEB, 'config.js'), 'utf8');
+    const url = /DEPLOYED_ROOM_SERVER = '([^']+)'/.exec(cfg)[1];
+    assert.notEqual(new URL(url).origin, 'https://bridge.natwong.dev');
+    assert.equal(api.cacheable(req(`${url}/api/rooms/ABCDE`)), false);
+    assert.equal(api.cacheable(req(`${url}/anything`)), false);
   });
 });
 

@@ -1,14 +1,16 @@
-// Service worker: lets the app open and play against bots with no connection.
+// Service worker: lets the app open and play bots or hot-seat with no connection.
 //
 // What it caches: the app shell listed in ASSETS (this folder plus ../engine/), all same-origin.
-// What it never touches: anything cross-origin (the room server lives on another origin), any
-// /api/ path, and anything that isn't a GET. Those go straight to the network, so online play
-// always talks to the live server and never sees a stale answer.
+// What it never touches (network only): anything cross-origin, which covers ROOM_SERVER_URL on
+// workers.dev; any /api/ path, which covers the local room server and its WebSocket upgrades
+// (WebSockets never pass through a service worker anyway); and anything that isn't a GET.
 //
-// Strategy: pages are network-first (falling back to the cached page offline); other shell files
-// are served from the cache and refreshed in the background. Bump VERSION when ASSETS changes.
+// Versioning: VERSION is a hash of every ASSETS file (scripts/sw-version.mjs writes it, and a test
+// fails if it's stale). Each version serves only from its own cache, so a session never mixes old
+// and new files. A new version installs in the background and then waits. The page offers "Update
+// ready" in the menu, and only the player's tap activates it and reloads. Nothing reloads by itself.
 
-const VERSION = 'fb-2026-12-01';
+const VERSION = 'fb-768b35fca3';
 const ASSETS = [
   './',
   'index.html',
@@ -44,12 +46,12 @@ function cacheable(request) {
 }
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(VERSION)
-      .then((cache) => cache.addAll(ASSETS))
-      .then(() => self.skipWaiting()),
-  );
+  // No skipWaiting here: an update waits until the player chooses to reload.
+  event.waitUntil(caches.open(VERSION).then((cache) => cache.addAll(ASSETS)));
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'skip-waiting') self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
@@ -64,31 +66,13 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (!cacheable(request)) return; // network only
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((res) => {
-          if (res.ok) caches.open(VERSION).then((c) => c.put('index.html', res.clone()));
-          return res;
-        })
-        .catch(() => caches.match('index.html', { ignoreSearch: true })),
-    );
-    return;
-  }
+  // Pages (with or without ?room=…) are the cached index.html; everything else is looked up as is.
+  const key = request.mode === 'navigate' ? 'index.html' : request;
   event.respondWith(
-    caches.match(request, { ignoreSearch: true }).then((hit) => {
-      const refresh = fetch(request)
-        .then((res) => {
-          if (res.ok) caches.open(VERSION).then((c) => c.put(request, res.clone()));
-          return res;
-        })
-        .catch(() => hit);
-      if (hit) {
-        event.waitUntil(refresh.catch(() => {}));
-        return hit;
-      }
-      return refresh;
-    }),
+    caches
+      .open(VERSION)
+      .then((cache) => cache.match(key, { ignoreSearch: true }))
+      .then((hit) => hit || fetch(request)),
   );
 });
 

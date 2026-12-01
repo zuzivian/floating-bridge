@@ -84,7 +84,7 @@ To test from another address, such as a Vercel preview URL, add it there and mer
 
 The root `index.html` redirects to `web/`.
 
-The installable app needs nothing extra from Vercel. `web/sw.js` is a plain static file, and its scope is `/web/`. It caches only same-origin files, and never `/api/` or the Worker origin. After changing any file in its `ASSETS` list, bump `VERSION` in `web/sw.js`, so installed copies pick up the new shell. Invite links look like `https://bridge.natwong.dev/web/?room=K7PQM`.
+The installable app needs nothing extra from Vercel. `web/sw.js` is a plain static file, and its scope is `/web/`. It caches only same-origin files, and never `/api/` or the Worker origin. Its `VERSION` is a hash of every precached file. After changing anything under `web/` or `engine/`, run `node scripts/sw-version.mjs`; `npm test` fails until you do. Installed copies then download the new version in the background and show **Update ready** in the menu. They reload only when the player taps it, never mid-hand by themselves. Invite links look like `https://bridge.natwong.dev/web/?room=K7PQM`.
 
 ## Local development (no Cloudflare needed)
 
