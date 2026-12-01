@@ -4,16 +4,24 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Floating Bridge</title>
+  <meta name="theme-color" content="#262b45">
+  <link rel="preload" href="fonts/Inter-Regular.woff" as="font" type="font/woff" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="topbar">
-    <h1>Floating Bridge</h1>
-    <div class="topbar-actions">
-      <button id="btn-help" type="button" aria-haspopup="dialog">How to play</button>
-      <button id="btn-online" type="button">Play online</button>
+    <h1 class="sign"><span class="blk" aria-hidden="true">BLK 13</span> <span class="sign-name">Floating Bridge</span></h1>
+    <div class="actions">
+      <button id="btn-hint" type="button" aria-keyshortcuts="I">Hint</button>
+      <button id="btn-menu" type="button" aria-expanded="false" aria-controls="menu">Menu</button>
+    </div>
+    <div id="menu" class="menu" hidden>
       <button id="btn-new" type="button">New hand</button>
-      <button id="btn-settings" type="button" aria-expanded="false" aria-controls="settings">Rules</button>
+      <button id="btn-online" type="button">Play online</button>
+      <button id="btn-read-hand" type="button" aria-keyshortcuts="H">Read my hand <kbd aria-hidden="true">H</kbd></button>
+      <button id="btn-describe" type="button" aria-keyshortcuts="T">Describe table <kbd aria-hidden="true">T</kbd></button>
+      <button id="btn-settings" type="button" aria-expanded="false" aria-controls="settings">Rules and display</button>
+      <button id="btn-help" type="button" aria-haspopup="dialog">How to play <kbd aria-hidden="true">?</kbd></button>
     </div>
   </header>
 
@@ -73,33 +81,35 @@
 
   <div id="announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
-  <main class="table" id="table" aria-label="Card table">
-    <div class="seat seat-north" data-pos="2"></div>
-    <div class="seat seat-west" data-pos="1"></div>
-    <div class="seat seat-east" data-pos="3"></div>
+  <main class="layout">
+    <section class="table" id="table" aria-label="Card table">
+      <div class="seat seat-north" data-pos="2"></div>
+      <div class="seat seat-west" data-pos="1"></div>
+      <div class="seat seat-east" data-pos="3"></div>
 
-    <div class="centre">
-      <div class="trick" id="trick" role="group" aria-label="Cards played to this trick">
-        <div class="slot slot-north" data-pos="2"></div>
-        <div class="slot slot-west" data-pos="1"></div>
-        <div class="slot slot-east" data-pos="3"></div>
-        <div class="slot slot-south" data-pos="0"></div>
+      <div class="centre">
+        <div class="trick" id="trick" role="group" aria-label="Cards played to this trick">
+          <div class="slot slot-north" data-pos="2"></div>
+          <div class="slot slot-west" data-pos="1"></div>
+          <div class="slot slot-east" data-pos="3"></div>
+          <div class="slot slot-south" data-pos="0"></div>
+        </div>
+        <div class="panel" id="panel"></div>
+        <div class="status" id="status"></div>
       </div>
-      <div class="status" id="status"></div>
-      <div class="tools" role="toolbar" aria-label="Table tools">
-        <button type="button" id="btn-hint" aria-keyshortcuts="I">Hint</button>
-        <button type="button" id="btn-read-hand" aria-keyshortcuts="H">Read my hand</button>
-        <button type="button" id="btn-describe" aria-keyshortcuts="T">Describe table</button>
-      </div>
-    </div>
 
-    <div class="panel" id="panel"></div>
+      <div class="seat seat-south" data-pos="0"></div>
+      <div class="hand" id="hand" role="group" aria-label="Your hand" data-roving></div>
+    </section>
 
-    <div class="seat seat-south" data-pos="0"></div>
-    <div class="hand" id="hand" role="group" aria-label="Your hand" data-roving></div>
+    <aside class="board" id="board" aria-label="Contract"></aside>
+
+    <aside class="ledger" aria-label="Auction and score">
+      <details id="auction-box" hidden><summary id="auction-sum">Auction</summary><ol id="auction"></ol></details>
+      <details id="scores"><summary id="scores-sum">Score</summary><div id="scores-body"></div></details>
+      <p id="watching" class="muted" hidden></p>
+    </aside>
   </main>
-
-  <aside class="info" id="info"></aside>
 
   <dialog id="help-dialog" aria-labelledby="help-title">
     <article class="help">
@@ -131,7 +141,7 @@
 
       <h3>Several people, one device</h3>
       <ul>
-        <li>Under <strong>Rules</strong>, choose how many people are at this device (2–4). Bots play the other seats.</li>
+        <li>Under <strong>Menu → Rules and display</strong>, choose how many people are at this device (2–4). Bots play the other seats.</li>
         <li>Between turns the screen hides every hand and asks you to pass the device. Only tap "show my cards" when it names your seat, and look away while others play.</li>
       </ul>
 
@@ -146,7 +156,7 @@
       <ul>
         <li><strong>Hint</strong> (key <kbd>I</kbd>) shows what the computer would do in your place.</li>
         <li>Hover or focus a bid to see what it commits you to.</li>
-        <li>Under <strong>Rules</strong>, <em>four-colour suits</em> makes clubs green and diamonds blue, and <em>tap a card twice</em> guards against mis-taps.</li>
+        <li>Under <strong>Menu → Rules and display</strong>, <em>four-colour suits</em> makes clubs green and diamonds blue, and <em>tap a card twice</em> guards against mis-taps.</li>
       </ul>
 
       <h3>Keyboard and screen readers</h3>

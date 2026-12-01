@@ -20,6 +20,7 @@ import {
 import { botAction } from '../engine/bots.js';
 import { needsHandoff, nextViewer, humanSeats } from '../engine/hotseat.js';
 import { SUIT_SYMBOL, rankOf, suitOf, cardLabel, cardName, bidName, strainName, handPoints, RANKS } from '../engine/cards.js';
+import { contractProgress, statusItems, seatRole } from '../engine/summary.js';
 import { ROOM_SERVER_URL } from './config.js';
 
 const BOT_DELAY = 650;
@@ -543,44 +544,54 @@ function render() {
   renderHand(v);
   renderPanel(v);
   renderStatus(v);
-  renderInfo(v);
+  renderBoard(v);
+  renderLedger(v);
   document.querySelectorAll('[data-roving]').forEach(initRoving);
   if (ui.hint) document.querySelector(`[data-key="${CSS.escape(ui.hint)}"]`)?.classList.add('hinted');
   restoreFocus(focus);
   announceNewEvents(v);
 }
 
-function seatTags(v, p) {
-  const tags = [];
-  if (v && v.declarer === p && v.phase !== 'bidding') tags.push(el('span', { class: 'tag tag-decl' }, 'Declarer'));
-  if (v && v.partner === p && v.phase !== 'bidding') tags.push(el('span', { class: 'tag tag-partner' }, 'Partner'));
-  if (v && v.dealer === p) tags.push(el('span', { class: 'tag' }, 'Dealer'));
-  if (ui.roster?.[p]?.human && !ui.roster[p].connected) tags.push(el('span', { class: 'tag tag-away' }, 'Away'));
-  const isBot = ui.mode === 'local' ? p !== ui.me : ui.roster?.[p]?.bot;
-  if (isBot) tags.push(el('span', { class: 'tag tag-bot', title: 'Played by the computer' }, 'Bot'));
-  return tags;
+const BOT_GLYPH =
+  '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="2.5" y="4.5" width="11" height="9" rx="2.5"/><path d="M8 4.5V2"/><circle cx="8" cy="1.6" r="1"/><circle cx="5.8" cy="9" r="1.1"/><circle cx="10.2" cy="9" r="1.1"/></svg>';
+
+function isBotSeat(p) {
+  return ui.mode === 'local' ? !local.humans.includes(p) : !!ui.roster?.[p]?.bot;
 }
 
-function seatMeta(v, p) {
-  if (!v) return '';
-  const parts = [];
-  if (v.phase === 'play' || v.phase === 'done') parts.push(plural(v.tricksWon[p], 'trick'));
-  if (p !== ui.me) parts.push(plural(v.handCounts[p], 'card'));
-  return parts.join(' · ');
-}
-
+/** A seat shows each fact once: name, a bot glyph if a bot plays it, its role, dealer disc, tricks as pips. */
 function renderSeats(v) {
   for (const node of document.querySelectorAll('.seat')) {
     const p = seatAtPos(Number(node.dataset.pos));
     const lastBid = v?.phase === 'bidding' ? v.auction.findLast((a) => a.player === p) : null;
     const canSit = ui.mode === 'online' && ui.me === null && ui.roster && !ui.roster[p].human;
     const active = !!v && v.turn === p && v.phase !== 'done';
+    const role = seatRole(v, p);
+    const bot = isBotSeat(p);
+    const tricks = v && (v.phase === 'play' || v.phase === 'done') ? v.tricksWon[p] : null;
+    const cards = v && p !== ui.me ? v.handCounts[p] : null;
+    const glyph = bot ? el('span', { class: 'bot-glyph', title: 'Played by the computer' }) : '';
+    if (glyph) glyph.innerHTML = BOT_GLYPH;
     node.classList.toggle('active', active);
+    node.classList.toggle('is-me', p === ui.me);
     if (active) node.setAttribute('aria-current', 'true');
     else node.removeAttribute('aria-current');
+    const facts = [bot ? 'bot' : '', role, v?.dealer === p ? 'dealer' : '', tricks !== null ? plural(tricks, 'trick') : '', cards !== null ? plural(cards, 'card') : '']
+      .filter(Boolean)
+      .join(', ');
     node.replaceChildren(
-      el('div', { class: 'seat-name' }, nameOf(p), ...seatTags(v, p), active ? el('span', { class: 'sr-only' }, ', to act') : ''),
-      el('div', { class: 'seat-meta' }, seatMeta(v, p)),
+      cards ? el('div', { class: 'fan', 'aria-hidden': 'true', style: `--n:${cards}` }, Array.from({ length: Math.min(cards, 13) }, () => el('i'))) : '',
+      el(
+        'div',
+        { class: 'seat-name' },
+        el('span', { class: 'who' }, nameOf(p)),
+        glyph,
+        role ? el('span', { class: `role role-${role}`, 'aria-hidden': 'true' }, role === 'declarer' ? 'Declarer' : 'Partner') : '',
+        v?.dealer === p ? el('span', { class: 'dealer', title: 'Dealer', 'aria-hidden': 'true' }, 'D') : '',
+        ui.roster?.[p]?.human && !ui.roster[p].connected ? el('span', { class: 'tag tag-away' }, 'Away') : '',
+        el('span', { class: 'sr-only' }, `${facts ? `, ${facts}` : ''}${active ? ', to act' : ''}`),
+      ),
+      tricks ? el('div', { class: 'pips', 'aria-hidden': 'true' }, Array.from({ length: tricks }, () => el('i'))) : '',
       lastBid ? el('div', { class: 'seat-bid' }, bidLabel(lastBid.bid)) : '',
       canSit
         ? el('button', { type: 'button', class: 'sit', 'data-key': `sit:${p}`, onclick: () => online.send({ t: 'sit', seat: p, name: online.name }) }, 'Sit here')
@@ -732,48 +743,96 @@ function renderPanel(v) {
   }
 }
 
+/**
+ * One short line under the trick, only when it adds something the table doesn't already show.
+ * (Whose turn it is is shown by the lit seat plate, and the bid panel says "Your bid".)
+ */
 function renderStatus(v) {
   let text = '';
   const me = ui.me;
   if (!v) {
     text = me === null ? 'Pick an empty seat to play, or just watch.' : 'Waiting for someone to deal.';
-  } else if (v.phase === 'bidding') {
-    text = v.turn === me ? 'Your turn to bid.' : `${nameOf(v.turn)} is bidding…`;
-    if (v.highBid) text = `High bid: ${v.highBid.replace('NT', ' NT')} by ${nameOf(v.declarer)}. ${text}`;
   } else if (v.phase === 'partner') {
-    text = v.declarer === me ? 'You won the auction.' : `${nameOf(v.declarer)} is choosing a partner card…`;
-  } else if (v.phase === 'play') {
-    if (ui.showLastTrick && v.trick.length === 0) text = `${nameOf(v.tricks[v.tricks.length - 1].winner)} won the trick.`;
-    else text = v.turn === me ? 'Your turn — pick a card.' : `${nameOf(v.turn)} to play…`;
+    text = v.declarer === me ? '' : `${nameOf(v.declarer)} is choosing a partner card…`;
+  } else if (v.phase === 'play' && ui.showLastTrick && v.trick.length === 0 && v.tricks.length) {
+    text = `${nameOf(v.tricks[v.tricks.length - 1].winner)} won the trick.`;
   } else if (v.phase === 'done') {
     text = 'Hand over.';
   }
   if (ui.mode === 'online' && me === null && v) text = `Watching. ${text}`;
-  $('#status').replaceChildren(ui.message ? el('div', { class: 'message' }, ui.message) : '', el('div', {}, text));
+  $('#status').replaceChildren(ui.message ? el('div', { class: 'message' }, ui.message) : '', text ? el('div', {}, text) : '');
 }
 
-function infoRow(label, ...value) {
-  return el('div', { class: 'info-row' }, el('span', {}, label), el('strong', {}, ...value));
+/** The contract sign: high bid or contract, trumps, partner card, and a meter of tricks against the target. */
+function renderBoard(v) {
+  const items = statusItems(v);
+  const chips = items.map((it) => {
+    if (it.kind === 'highBid') return chip('High bid', bidLabel(it.bid), nameOf(it.by));
+    if (it.kind === 'contract') return chip('Contract', bidLabel(it.bid), nameOf(it.by));
+    if (it.kind === 'trumps') {
+      if (!it.suit) return chip('Trumps', 'None', 'no trump');
+      return chip('Trumps', el('span', { class: `suit ${it.suit === 'H' || it.suit === 'D' ? 'red' : ''}` }, SUIT_SYMBOL[it.suit], el('span', { class: 'sr-only' }, ` ${strainName(it.suit)}`)),
+        it.broken === null ? '' : it.broken ? 'broken' : 'not broken');
+    }
+    return chip('Partner card', cardText(it.card), it.who === null ? 'secret' : nameOf(it.who));
+  });
+  const m = contractProgress(v);
+  $('#board').replaceChildren(
+    chips.length ? el('div', { class: 'strip' }, chips) : el('div', { class: 'strip empty' }, el('p', { class: 'muted' }, v ? 'No bids yet.' : 'No hand dealt.')),
+    m ? meterEl(m) : '',
+  );
+  $('#board').hidden = false;
 }
 
-function renderInfo(v) {
-  const rows = [];
-  if (v?.contract) {
-    rows.push(infoRow('Contract', bidLabel(v.contract.bid), ' · ', nameOf(v.declarer)));
-    rows.push(infoRow('Trumps', v.trump ? SUIT_SYMBOL[v.trump] : 'None'));
-  }
-  if (v?.partnerCard) rows.push(infoRow('Partner card', cardLabel(v.partnerCard), ` (${v.partner === null ? 'secret' : nameOf(v.partner)})`));
-  if (v?.phase === 'play' && v.trump && v.config.trumpMustBeBroken) rows.push(infoRow('Trumps broken', v.trumpBroken ? 'Yes' : 'No'));
-  if (v?.contract && (v.phase === 'play' || v.phase === 'done')) rows.push(infoRow('Declarer side needs', plural(6 + v.contract.level, 'trick')));
-  if (v?.phase === 'bidding' && v.auction.length) {
-    rows.push(
-      el('div', { class: 'auction' }, el('span', {}, 'Auction'), el('ol', {}, v.auction.map((a) => el('li', {}, `${nameOf(a.player)}: `, bidLabel(a.bid))))),
+function chip(label, value, note) {
+  return el('div', { class: 'chip' }, el('span', { class: 'chip-label' }, label), el('strong', { class: 'chip-value' }, value), note ? el('span', { class: 'chip-note' }, note) : '');
+}
+
+function cardText(card) {
+  const r = rankOf(card) === 'T' ? '10' : rankOf(card);
+  return el('span', { class: `cardtext ${isRed(card) ? 'red' : ''} suit-${suitOf(card)}` }, el('span', { 'aria-hidden': 'true' }, r, SUIT_SYMBOL[suitOf(card)]), el('span', { class: 'sr-only' }, cardName(card)));
+}
+
+/** Two rows of slots: the declarer's side against its target, the defenders against theirs. */
+function meterEl(m) {
+  const row = (label, have, need, cls, unknownNote) =>
+    el(
+      'div',
+      { class: `meter-row ${cls}` },
+      el('span', { class: 'meter-label' }, label),
+      el('span', { class: 'slots', 'aria-hidden': 'true' }, Array.from({ length: need }, (_, i) => el('i', { class: have !== null && i < have ? 'on' : '' }))),
+      el('span', { class: 'meter-count' }, have === null ? unknownNote : `${have}/${need}`),
     );
-  }
+  const d = ui.view.declarer;
+  const declSide = m.partnerKnown ? m.side : m.declarer;
+  const sr = m.partnerKnown
+    ? `Declarer side has ${m.side} of ${m.need} tricks needed; defenders have ${m.defenders} of ${m.defendersNeed}.`
+    : `${subject(d)} ${d === ui.me ? 'have' : 'has'} ${plural(m.declarer, 'trick')}; the side needs ${m.need}. Partner still secret.`;
+  return el(
+    'div',
+    { class: 'meter' },
+    el('span', { class: 'sr-only' }, sr),
+    el('div', { 'aria-hidden': 'true' },
+      row(m.partnerKnown ? 'Declarer side' : `${nameOf(d)} + ?`, declSide, m.need, 'decl', ''),
+      row('Defenders', m.defenders, m.defendersNeed, 'def', '?'),
+    ),
+  );
+}
+
+/** Auction history and the running score, both collapsible, below (phone) or beside (desktop) the table. */
+function renderLedger(v) {
+  const auction = v?.auction || [];
+  $('#auction-box').hidden = !auction.length;
+  $('#auction-sum').textContent = `Auction · ${plural(auction.length, 'call')}`;
+  $('#auction').replaceChildren(...auction.map((a) => el('li', {}, el('span', {}, nameOf(a.player)), ' ', bidLabel(a.bid))));
   const scoring = (ui.mode === 'online' ? ui.config?.scoring : readConfig().scoring) || 'hands';
-  rows.push(infoRow(`${scoring === 'points' ? 'Points' : 'Hands won'} (${ui.handsPlayed} played)`, [0, 1, 2, 3].map((i) => `${nameOf(i)} ${ui.tally[i]}`).join(' · ')));
-  if (ui.mode === 'online' && ui.spectators) rows.push(infoRow('Watching', String(ui.spectators)));
-  $('#info').replaceChildren(...rows);
+  $('#scores-sum').textContent = `${scoring === 'points' ? 'Points' : 'Hands won'} · ${plural(ui.handsPlayed, 'hand')} played`;
+  const best = Math.max(...ui.tally);
+  $('#scores-body').replaceChildren(
+    el('ol', { class: 'scoreboard' }, [0, 1, 2, 3].map((i) => el('li', { class: best > 0 && ui.tally[i] === best ? 'lead' : '' }, el('span', {}, nameOf(i)), el('strong', {}, String(ui.tally[i]))))),
+  );
+  $('#watching').hidden = !(ui.mode === 'online' && ui.spectators);
+  $('#watching').textContent = ui.spectators ? `${ui.spectators} watching` : '';
 }
 
 function showResult() {
@@ -906,6 +965,29 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------- wiring ----------
+
+// The menu: a simple disclosure. Choosing an item closes it and puts focus back on "Menu"
+// (so a dialog opened from it returns focus there too).
+function setMenu(open, { focus = false } = {}) {
+  $('#menu').hidden = !open;
+  $('#btn-menu').setAttribute('aria-expanded', String(open));
+  if (open) $('#menu').querySelector('button:not([hidden])')?.focus();
+  else if (focus) $('#btn-menu').focus();
+}
+$('#btn-menu').addEventListener('click', () => setMenu($('#menu').hidden));
+$('#menu').addEventListener('click', (e) => e.target.closest('button') && setMenu(false, { focus: true }), true);
+$('#menu').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    e.stopPropagation();
+    setMenu(false, { focus: true });
+  }
+});
+document.addEventListener('click', (e) => {
+  if (!$('#menu').hidden && !e.target.closest('#menu, #btn-menu')) setMenu(false);
+});
+document.addEventListener('focusin', (e) => {
+  if (!$('#menu').hidden && !e.target.closest('#menu, #btn-menu')) setMenu(false);
+});
 
 $('#btn-new').addEventListener('click', startLocalHand);
 $('#btn-next').addEventListener('click', () => {
