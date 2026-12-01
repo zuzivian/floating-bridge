@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Original app icon for Floating Bridge: two cards on a terrazzo table under the void-deck night,
+       with the painted terracotta and sage bands. Drawn for this project. -->
+  <rect width="512" height="512" fill="#262b45"/>
+  <rect y="430" width="512" height="82" fill="#b4553b"/>
+  <rect y="430" width="512" height="22" fill="#7f9a86"/>
+  <path d="M0 430H512" stroke="#1c1f26" stroke-width="10"/>
+  <g id="art">
+    <ellipse cx="256" cy="300" rx="214" ry="150" fill="#1c1f26"/>
+    <ellipse cx="256" cy="284" rx="208" ry="144" fill="#d9d3c7" stroke="#1c1f26" stroke-width="14"/>
+    <g stroke="#8d877c" stroke-width="3" stroke-linejoin="round" opacity="0.9">
+      <polygon points="104,262 122,252 128,270 112,280" fill="#f4f1ea"/>
+      <polygon points="384,330 402,322 410,340 392,348" fill="#b4553b"/>
+      <polygon points="150,360 166,354 170,368 154,374" fill="#7f9a86"/>
+      <polygon points="392,224 406,216 414,230 400,238" fill="#e8c27a"/>
+    </g>
+    <!-- back card -->
+    <g transform="rotate(-14 210 260)">
+      <rect x="138" y="140" width="150" height="206" rx="24" fill="#1c1f26" transform="translate(0 10)"/>
+      <rect x="138" y="140" width="150" height="206" rx="24" fill="#fffdf8" stroke="#1c1f26" stroke-width="12"/>
+      <rect x="160" y="162" width="106" height="162" rx="12" fill="#b4553b" stroke="#1c1f26" stroke-width="6"/>
+      <path d="M160 200L206 162M160 250L256 162M160 300L266 194M176 324L266 244M226 324L266 290" stroke="#7f9a86" stroke-width="14"/>
+      <rect x="160" y="162" width="106" height="162" rx="12" fill="none" stroke="#1c1f26" stroke-width="6"/>
+    </g>
+    <!-- face card: a spade -->
+    <g transform="rotate(10 300 250)">
+      <rect x="228" y="140" width="150" height="206" rx="24" fill="#1c1f26" transform="translate(0 10)"/>
+      <rect x="228" y="140" width="150" height="206" rx="24" fill="#fffdf8" stroke="#1c1f26" stroke-width="12"/>
+      <path d="M303 186C290 214 252 232 252 266C252 288 270 300 288 296C294 294 298 290 300 286L292 318H314L306 286C308 290 312 294 318 296C336 300 354 288 354 266C354 232 316 214 303 186Z" fill="#1c1f26"/>
+    </g>
+  </g>
+</svg>

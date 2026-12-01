@@ -22,6 +22,7 @@ import { needsHandoff, nextViewer, humanSeats } from '../engine/hotseat.js';
 import { SUIT_SYMBOL, rankOf, suitOf, cardLabel, cardName, bidName, strainName, handPoints, RANKS } from '../engine/cards.js';
 import { contractProgress, statusItems, seatRole } from '../engine/summary.js';
 import { ROOM_SERVER_URL } from './config.js';
+import { shouldShowInstallHint } from './install.js';
 
 const BOT_DELAY = 650;
 const TRICK_PAUSE = 1300;
@@ -1094,6 +1095,28 @@ $('#btn-copy').addEventListener('click', async () => {
 });
 $('#btn-stand').addEventListener('click', () => online.send({ t: 'stand' }));
 $('#btn-leave').addEventListener('click', leaveRoom);
+
+// ---------- installable app: offline cache and the iOS "Add to Home Screen" hint ----------
+
+// Secure contexts only (https, or localhost in development). The worker never caches room-server calls.
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('sw.js').catch(() => {
+    /* offline play just won't be available */
+  });
+}
+
+$('#install-hint').hidden = !shouldShowInstallHint({
+  userAgent: navigator.userAgent,
+  platform: navigator.platform,
+  maxTouchPoints: navigator.maxTouchPoints,
+  standalone: navigator.standalone === true,
+  displayStandalone: matchMedia('(display-mode: standalone)').matches,
+  dismissed: store.get('fb-install-hint') === 'dismissed',
+});
+$('#btn-install-dismiss').addEventListener('click', () => {
+  store.set('fb-install-hint', 'dismissed');
+  $('#install-hint').hidden = true;
+});
 
 // Start: join a room from the URL, or play locally.
 const roomParam = (new URL(location.href).searchParams.get('room') || '').toUpperCase();

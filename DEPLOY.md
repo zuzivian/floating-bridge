@@ -82,7 +82,9 @@ To test from another address, such as a Vercel preview URL, add it there and mer
 - Build command: none
 - Output directory: `.`
 
-The root `index.html` redirects to `web/`. Invite links look like `https://bridge.natwong.dev/web/?room=K7PQM`.
+The root `index.html` redirects to `web/`.
+
+The installable app needs nothing extra from Vercel. `web/sw.js` is a plain static file, and its scope is `/web/`. It caches only same-origin files, and never `/api/` or the Worker origin. After changing any file in its `ASSETS` list, bump `VERSION` in `web/sw.js`, so installed copies pick up the new shell. Invite links look like `https://bridge.natwong.dev/web/?room=K7PQM`.
 
 ## Local development (no Cloudflare needed)
 
