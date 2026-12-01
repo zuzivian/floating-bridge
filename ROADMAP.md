@@ -1,0 +1,131 @@
+# Roadmap
+
+Direction from Nat (30 Nov 2026, relayed by Sinny):
+- **The web app ships now.**
+- **An iOS app comes later.**
+- **Online multiplayer stays a long-run requirement.**
+
+This document sets out the phases. It is a plan, not a commitment of accounts or spend: each phase notes what needs Nat's approval. The UI and art stay original throughout.
+
+Status key: ✅ done on `master` · 🟡 built, not yet live · ⬜ not started
+
+---
+
+## Phase 1: Web, now
+
+**Goal:** a static table at **bridge.natwong.dev**, playable by anyone with a browser, with nothing to install and no account.
+
+| Item | Status | Notes |
+| --- | --- | --- |
+| Rules engine: bidding, partner call, trick play, wash, scoring, house-rule settings | ✅ | `engine/`, 160 tests, including the 49-case rules catalogue |
+| Play against three bots | ✅ | Tournament-tuned bidding; play heuristics from research |
+| How-to-play, hints, keyboard and screen-reader play, four-colour suits | ✅ | WCAG AA contrast; live-region announcements |
+| Static hosting at bridge.natwong.dev | ⬜ | Sinny/ops-bus: Vercel serving the repo root, no build step (DEPLOY.md, "Static site") |
+| **Local hot-seat play** (2–4 people sharing one device) | ⬜ | Not built. Needs a "pass the device" screen between turns that hides the previous hand, a seat picker (which seats are human), and per-seat partner knowledge shown only to the player at the screen. About one PR, all client-side, reusing `playerView` for each seat in turn. |
+| Installable web app (manifest, icon, offline bots) | ⬜ | Optional here; it is the first step of Phase 3's recommendation. Original icon art needed. |
+
+**Done when:** the table loads from bridge.natwong.dev on desktop and phone, a hand against bots plays end to end, and hot-seat works for 2–4 people on one device.
+
+**Needs from Nat:** nothing new. The Vercel side is already approved and handled by ops-bus.
+
+---
+
+## Phase 2: Online multiplayer
+
+**Goal:** friends play together from their own devices using a room link. The server holds the only full state, and each device only ever sees its own hand.
+
+Most of this is already built (slice 3, PR #22) and goes live when Nat deploys the Cloudflare Worker by hand, following DEPLOY.md.
+
+| Item | Status | Notes |
+| --- | --- | --- |
+| Rooms by 5-character code and share link (`?room=CODE`) | 🟡 | Built and tested, including a two-browser end-to-end test |
+| Hidden hands enforced server-side (`playerView` per socket) | 🟡 | Leak test over full hands, mutation-checked |
+| Reconnect with a seat token; same seat, same hand | 🟡 | Exponential backoff; several tabs per seat |
+| Bot takes a dropped seat after 90 s; owner reclaims it on return | 🟡 | Covered in the help dialog too |
+| Spectators (no hands shown) | 🟡 | |
+| Abuse limits per connection: 20 msg/s, 4 KB per message, 24 connections per room, cleaned names, whitelisted config, Origin allow-list | 🟡 | |
+| Idle rooms deleted after 24 h | 🟡 | Durable Object alarm |
+| **First real deploy** of the Worker | ⬜ | Nat runs `npx wrangler@4 deploy`. The DO adapter has only run against a fake runtime, so this is its first run on workerd. |
+| Paste the Worker URL into `web/config.js` | ⬜ | A one-line PR once Nat sends the URL |
+| **Room-creation rate limit per IP** | ⬜ | Not built. `POST /api/rooms` is unthrottled today. Add a small per-IP budget, e.g. 10 rooms per hour. Free-tier-friendly options: a counter in a single limiter Durable Object, or Cloudflare's rate-limiting binding if it's available on the free plan (check first). |
+| Room-code guessing | ⬜ | 31^5 ≈ 28.6 M codes, and joining a stranger's room needs a free seat. Add a per-IP limit on failed joins with the same limiter. |
+| Name moderation | ⬜ | Names are capped at 20 characters with control characters stripped; there's no profanity filter or report/block. That's fine for friends-only rooms, but it's needed before any public lobby, and would matter for the App Store (see Phase 3). |
+| Sessions (e.g. four scored deals, ties shared) | ⬜ | Proposed in the rules catalogue (case 49); Nat's call. Today tables keep a running tally. |
+| Host controls | ⬜ | Deliberately left out (DECISIONS.md). Revisit only if griefing shows up. |
+
+**Done when:** a room created on bridge.natwong.dev can be joined from a second device, a full hand completes, and a dropped player rejoins mid-hand, all on the live Worker.
+
+**Needs from Nat:** the Cloudflare signup and deploy (already approved). No new accounts. The free plan refuses requests over its limits rather than billing.
+
+---
+
+## Phase 3: iOS app (downstream)
+
+**Goal:** Floating Bridge on iPhone, playing against bots offline and joining the same online rooms as the web.
+
+### Options compared
+
+| | A. Installable web app (PWA) | B. Capacitor wrapper of `web/` | C. Native SwiftUI |
+| --- | --- | --- | --- |
+| What it is | The current site, with a manifest and service worker. Added from Safari via Share → Add to Home Screen. | `web/` and `engine/` bundled inside a native shell (WKWebView), shipped through the App Store | A new native UI. Rules either run from the existing JS engine via JavaScriptCore or are ported to Swift. |
+| Code reuse | ~100% | ~95%: same files, plus a small native shell and plugins | UI rewritten. The engine is shared via JavaScriptCore, or duplicated if ported. |
+| Effort | Small: about one PR | Medium: shell, icons and splash, store assets, native push plugin, review cycle | Large: a full second client to maintain |
+| App Store listing | No | Yes | Yes |
+| Apple Developer Program | **Not needed** | Needed: **99 USD/year** | Needed: 99 USD/year |
+| Turn notifications | Web Push works on iOS 16.4+, but only for apps added to the Home Screen and only after a user taps to allow. Standard VAPID keys; Apple says no developer account is needed. | Native push via APNs, which needs an APNs key (a secret) on the server | Native APNs |
+| Review risk | None (no review) | Moderate: guideline 4.2 (minimum functionality) rejects apps that are "a repackaged website". Bundling the files locally, offline play against bots and native touches lower the risk, but it's a judgement call. | Low |
+| Accessibility | ARIA labels and live region carry over. VoiceOver reads the web view; needs testing on devices. | Same as A. Native extras such as haptics and Dynamic Type are possible via plugins. | Best: native VoiceOver, Dynamic Type, rotor. But all of our a11y work would need redoing. |
+| Offline play against bots | Yes, with a service worker cache | Yes, files bundled | Yes |
+| Same online rooms as web | Yes | Yes (needs the app's origin added to `ALLOWED_ORIGINS`) | Yes, via a Swift WebSocket client and the same protocol |
+
+### App Store requirements that would apply (options B and C)
+These are to be checked against Apple's current guidelines before starting. I have not verified them against Apple's own pages.
+- **Apple Developer Program membership** (99 USD/year; enrolling is Nat's decision and Nat's spend). Third-party guides say apps leave the store if membership lapses.
+- **Privacy:** a privacy policy URL and App Store privacy "nutrition label" answers. Today we collect no personal data: display names live only in a room, and seat tokens are random and anonymous. Keep it that way.
+- **User-generated content:** room display names count as UGC. Apple's rules for UGC apps typically expect a way to filter, report and block. Friends-only private rooms reduce this but may not remove it. This ties back to Phase 2's "name moderation".
+- **Age rating:** answer the content questionnaire honestly. There is no real money and no gambling mechanics.
+- **Sign in with Apple** is only required if we add third-party logins. We have no accounts, so it doesn't apply.
+- **Original assets:** an app icon, launch screen and screenshots made for this project, with no imitation of other card apps.
+
+### Push for turn notifications: do we need it?
+Play is real-time, and a bot takes a seat after 90 s, so "it's your turn" alerts mainly help a player who switched apps mid-hand. That's useful but not essential. If it's wanted:
+- Web Push (option A) needs VAPID keys stored as a Worker secret.
+- APNs (options B and C) needs an APNs auth key stored as a Worker secret.
+
+Either is a new secret, which needs Nat's approval. Every push must show a notification (Safari revokes permission otherwise), so the server would send only real "your turn" events.
+
+### Game Center vs our own rooms
+Game Center offers matchmaking, turn-based matches, leaderboards and achievements, but only for Apple players. Using it for multiplayer would split players between iOS and the web. **Keep our own rooms** so web and iOS players share tables. Game Center leaderboards or achievements could be added later as an iOS-only extra, but aren't needed.
+
+### Recommendation: start with **A (PWA)**, and move to **B (Capacitor)** only if an App Store listing is wanted
+1. **A first:**
+   - It costs nothing and needs no account.
+   - It reuses everything, including our accessibility work.
+   - It gives iPhone users a home-screen app with offline bots and optional Web Push.
+   - It's a small PR on top of Phase 1, so we learn whether people actually play on phones before paying for the store.
+2. **B when the store matters:**
+   - The same code, bundled, so it can work offline and has a better chance under guideline 4.2.
+   - Native push via APNs.
+   - All a11y and rules work carries over.
+3. **C is not recommended for now.** It duplicates the UI, throws away the accessibility work, and buys polish we don't need yet. Revisit only if web-view performance or VoiceOver on real devices proves inadequate.
+
+### What has to be true before starting Phase 3
+- [ ] Phase 1 is live at bridge.natwong.dev.
+- [ ] Phase 2 is live on the deployed Worker, and real two-device games have been played.
+- [ ] Original app icon and art exist.
+- [ ] **For A:** nothing else. It needs no accounts and no spend, so it can start once Phases 1–2 are live.
+- [ ] **For B:**
+  - Nat approves enrolling in the Apple Developer Program (99 USD/year).
+  - A privacy policy page exists.
+  - A decision has been made on name moderation and report/block.
+  - If push is wanted, Nat approves an APNs key as a Worker secret.
+  - The app's origin is added to `ALLOWED_ORIGINS`.
+- [ ] VoiceOver and Dynamic Type have been tested on at least one real iPhone. This can't be done from the build sandbox.
+
+---
+
+## Sources (Phase 3, read 30 Nov 2026 via web search; verify against Apple before acting)
+- Apple: [Sending web push notifications in web apps and browsers](https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers); [Apple Developer Program enrollment](https://developer.apple.com/programs/enroll/); [What's included](https://developer.apple.com/programs/whats-included/); [Enrollment help](https://developer.apple.com/help/account/membership/program-enrollment/)
+- Web Push on iOS, third-party summaries: [progressivewebapps.com](https://progressivewebapps.com/background/ios-web-push/), [OpenPWA](https://openpwa.net/reference/notifications/ios-safari-push/), [MagicBell](https://www.magicbell.com/blog/pwa-ios-limitations-safari-support-complete-guide)
+- Guideline 4.2 and web wrappers, vendor blogs with commercial interests and differing views: [Capgo](https://capgo.app/blog/how-to-pass-app-store-review-2026/), [MobiLoud](https://www.mobiloud.com/blog/app-store-review-guidelines-webview-wrapper/), [AcceptMyApp](https://acceptmy.app/guides/web-app-to-ios-app-store-requirements)
+- Not verified: the exact text of guideline 1.2 (UGC) and the privacy label requirements. Check [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/) before Phase 3.
