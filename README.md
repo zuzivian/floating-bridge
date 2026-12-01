@@ -12,7 +12,7 @@ Needs Node 22+. No install step, no dependencies.
 npm start          # http://localhost:8080/ — local play plus online rooms (in memory)
 ```
 
-Open <http://localhost:8080/>. Press **Play online** to create a room, then open the invite link in another browser
+Open <http://localhost:8080/>. To share one device between 2–4 people, pick **People at this device** under *Rules*. Press **Play online** to create a room, then open the invite link in another browser
 to play each other. (Opening `web/index.html` straight from disk won't work because browsers block ES modules on `file://`.)
 
 Production hosting of rooms (Cloudflare Workers + Durable Objects) is in [DEPLOY.md](DEPLOY.md).

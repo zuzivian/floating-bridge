@@ -18,6 +18,7 @@ import {
   addToTally,
 } from '../engine/rules.js';
 import { botAction } from '../engine/bots.js';
+import { needsHandoff, nextViewer, humanSeats } from '../engine/hotseat.js';
 import { SUIT_SYMBOL, rankOf, suitOf, cardLabel, cardName, bidName, strainName, handPoints, RANKS } from '../engine/cards.js';
 import { ROOM_SERVER_URL } from './config.js';
 
@@ -70,11 +71,14 @@ const ui = {
 };
 let lastTrickTimer = null;
 
-const baseSeat = () => ui.me ?? 0;
+const COMPASS = ['South', 'West', 'North', 'East'];
+// While the device is being handed over, nobody's hand is shown but the table keeps its orientation.
+const baseSeat = () => ui.me ?? ui.anchor ?? 0;
+const hotSeat = () => ui.mode === 'local' && local.humans.length > 1;
 const seatAtPos = (pos) => (baseSeat() + pos) % 4;
 
 function nameOf(seat) {
-  if (ui.mode === 'local') return LOCAL_NAMES[seat];
+  if (ui.mode === 'local') return hotSeat() ? COMPASS[seat] : LOCAL_NAMES[seat];
   if (seat === ui.me) return 'You';
   const r = ui.roster?.[seat];
   if (!r || !r.human) return `Bot ${seat + 1}`;
@@ -107,7 +111,7 @@ function setView(view) {
 
 // ---------- local mode ----------
 
-const local = { state: null, dealer: 3, timer: null };
+const local = { state: null, dealer: 3, timer: null, humans: [0], handoffTimer: null };
 
 function readConfig() {
   return {
@@ -127,11 +131,66 @@ function startLocalHand() {
   const seedText = $('#opt-seed').value.trim();
   const seed = seedText || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   local.state = newGame({ seed, dealer: local.dealer, config: readConfig() });
+  local.humans = humanSeats($('#opt-humans').value);
   ui.showLastTrick = false;
   ui.message = '';
   ui.view = null;
-  setView(playerView(local.state, 0));
+  if (hotSeat()) {
+    // Hand the device to whoever acts first (or the first human, if a bot opens the bidding).
+    ui.me = null;
+    ui.anchor = 0;
+    const first = nextViewer(local.state, local.humans, local.humans[0]);
+    beginHandoff(first, 0);
+  } else {
+    hideHandoff();
+    ui.me = 0;
+    setView(playerView(local.state, 0));
+  }
   render();
+  scheduleLocal();
+}
+
+// ---------- hot-seat: pass the device between people ----------
+
+/** While the hand-over screen is up, nothing behind it can be focused or read. */
+function setBackgroundInert(on) {
+  for (const n of document.body.children) if (n.id !== 'handoff' && n.id !== 'announcer') n.inert = on;
+}
+
+function hideHandoff() {
+  clearTimeout(local.handoffTimer);
+  ui.handoffTo = null;
+  $('#handoff').hidden = true;
+  setBackgroundInert(false);
+}
+
+/** Hide every hand now; after `delay` ms (to let a finished trick be seen) ask for the device to be passed. */
+function beginHandoff(seat, delay) {
+  clearTimeout(local.handoffTimer);
+  ui.anchor = ui.me ?? ui.anchor ?? seat;
+  ui.me = null;
+  ui.handoffTo = seat;
+  setView(playerView(local.state, null));
+  local.handoffTimer = setTimeout(() => {
+    $('#handoff-title').textContent = `Pass the device to ${COMPASS[seat]}`;
+    $('#handoff-msg').textContent = `Everyone else, look away. ${COMPASS[seat]}: your cards stay hidden until you tap below.`;
+    $('#btn-handoff').textContent = `I'm ${COMPASS[seat]}: show my cards`;
+    $('#handoff').hidden = false;
+    setBackgroundInert(true);
+    $('#btn-handoff').focus();
+    announce(`Pass the device to ${COMPASS[seat]}.`);
+  }, delay);
+}
+
+function takeSeat() {
+  const seat = ui.handoffTo;
+  if (seat === null || seat === undefined) return;
+  hideHandoff();
+  ui.me = seat;
+  ui.view = null; // a different player's view: don't treat it as a continuation
+  setView(playerView(local.state, seat));
+  render();
+  announce(`${COMPASS[seat]}, it's your turn. Your cards are showing.`);
   scheduleLocal();
 }
 
@@ -152,7 +211,11 @@ function localAct(action) {
     ui.message = e.message;
     announce(e.message);
   }
-  setView(playerView(local.state, 0));
+  const trickEnded = local.state.tricks.length > before.tricks.length;
+  if (!hotSeat()) setView(playerView(local.state, 0));
+  else if (local.state.phase === 'done') setView(playerView(local.state, null));
+  else if (needsHandoff(local.state, local.humans, ui.me)) beginHandoff(nextViewer(local.state, local.humans, ui.me), trickEnded ? TRICK_PAUSE : 0);
+  else if (ui.me !== null) setView(playerView(local.state, ui.me));
   if (local.state.phase === 'done' && before.phase !== 'done') {
     ui.handsPlayed++;
     addToTally(ui.tally, local.state);
@@ -168,9 +231,10 @@ function scheduleLocal() {
   if (ui.mode !== 'local' || s.phase === 'done') return;
   const trickJustEnded = s.trick.length === 0 && s.tricks.length > 0 && ui.showLastTrick;
   const delay = trickJustEnded ? TRICK_PAUSE : BOT_DELAY;
-  for (const p of [1, 2, 3]) {
+  for (const p of [0, 1, 2, 3]) {
+    if (local.humans.includes(p)) continue;
     const a = botAction(playerView(s, p));
-    if (a && (a.type === 'wash' || p === s.turn)) {
+    if (a && (a.type === 'wash' || p === s.turn || (s.phase === 'partner' && p === s.declarer))) {
       local.timer = setTimeout(() => localAct(a), delay);
       return;
     }
@@ -264,6 +328,8 @@ function setConn(text) {
 
 async function joinRoom(code, name) {
   clearTimeout(local.timer);
+  hideHandoff();
+  ui.anchor = null;
   online.code = code;
   online.name = name;
   online.leaving = false;
@@ -714,7 +780,13 @@ function showResult() {
   const r = v.result;
   const youWon = ui.me !== null && r.winners.includes(ui.me);
   const side = r.declarerSide.map(nameOf).join(' + ');
-  const title = ui.me === null ? `Contract ${r.made ? 'made' : 'defeated'}` : youWon ? 'You win this hand' : 'You lose this hand';
+  const title = hotSeat()
+    ? `${r.winners.map(nameOf).join(' and ')} win${r.winners.length === 1 ? 's' : ''} this hand`
+    : ui.me === null
+      ? `Contract ${r.made ? 'made' : 'defeated'}`
+      : youWon
+        ? 'You win this hand'
+        : 'You lose this hand';
   $('#result-body').replaceChildren(
     el('h2', { id: 'result-title' }, title),
     el('p', {}, `${side} bid `, bidLabel(r.bid), ` and needed ${r.needed} tricks. They took ${r.declarerTricks}: contract ${r.made ? 'made' : 'defeated'}.`),
@@ -878,6 +950,7 @@ function openHelp() {
   $('#help-dialog').showModal();
 }
 $('#btn-help').addEventListener('click', openHelp);
+$('#btn-handoff').addEventListener('click', takeSeat);
 $('#btn-read-hand').addEventListener('click', () => announce(describeHand(ui.view ? ui.view.hand : [])));
 $('#btn-describe').addEventListener('click', () => announce(describeTable()));
 $('#btn-hint').addEventListener('click', showHint);
