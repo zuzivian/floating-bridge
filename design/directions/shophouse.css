@@ -1,0 +1,183 @@
+/* Direction B: Five-foot way.
+   Daylight under the shophouse arcade: lime-washed pastel walls, louvred shutters, arched windows,
+   and an original encaustic-style tile on the table border and the card backs.
+   Palette: indigo ink, teal, coral, mustard, on cream. Layered over web/style.css for the proposal only. */
+
+:root {
+  --bg: #f3ebdd;
+  --ink: #26324f;
+  --muted: #5a6178;
+  --accent: #b84a31;          /* coral, darkened for text contrast */
+  --accent-2: #2c7a78;        /* teal */
+  --mint: #cfe3d6;
+  --salmon: #f2c4b3;
+  --butter: #f3dc9a;
+  --card: #fffaf0;
+  --card-edge: #e0d3bb;
+  --red: #b0302a;
+  --black: #26324f;
+  --panel: #fffaf0;
+  --radius: 10px;
+  font-family: 'Inter', system-ui, sans-serif;
+  color-scheme: light;
+}
+
+body {
+  color: var(--ink);
+  background:
+    linear-gradient(90deg, transparent 0 calc(100% - 14px), rgba(38, 50, 79, 0.045) calc(100% - 14px)) 0 0 / 180px 100%,
+    var(--bg);
+}
+
+.topbar { background: var(--mint); border-bottom: 4px solid var(--ink); flex-wrap: wrap; gap: 8px; }
+.topbar h1 {
+  font-family: 'Inter Display', 'Inter', sans-serif;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-size: 1.05rem;
+  color: var(--ink);
+}
+.topbar h1::before {
+  content: '';
+  display: inline-block;
+  width: 1.1em; height: 1.1em;
+  margin-right: 0.6em;
+  vertical-align: -0.2em;
+  background: url(art/tile.svg) center / 100% 100%;
+  border-radius: 2px;
+}
+button {
+  background: var(--card);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  border-radius: 6px;
+  font-weight: 600;
+}
+button:hover:not(:disabled) { background: #fff; }
+button:focus-visible { outline-color: var(--accent-2); }
+button.primary { background: var(--accent-2); color: #fff; border-color: #1f5c5a; }
+button.primary:hover:not(:disabled) { background: #246b69; }
+
+/* The table: plaster panel inside a tiled frame. */
+.table {
+  border: 16px solid transparent;
+  background:
+    radial-gradient(ellipse at 50% 30%, #dbece1, var(--mint) 70%) padding-box,
+    url(art/tile.svg) 0 0 / 32px 32px border-box;
+  outline: 2px solid var(--ink);
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 2px var(--ink), 0 14px 30px -18px rgba(38, 50, 79, 0.6);
+}
+
+/* Seats: arched window plates with shutter stripes. */
+.seat {
+  background: url(art/arch.svg) 0 0 / 24px 12px, var(--card);
+  border: 1.5px solid var(--ink);
+  border-radius: 999px 999px 8px 8px;
+  padding: 16px 18px 8px;
+  color: var(--ink);
+  justify-self: center;
+  min-width: 120px;
+}
+.seat.active { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent); }
+.seat-name { font-family: 'Inter Display', 'Inter', sans-serif; font-weight: 700; }
+.seat-meta { color: var(--muted); }
+.seat-bid .bid.red, .info .bid.red { color: var(--red); }
+/* Opponents' hidden hands: a little fan of tiled card backs. */
+.seat-north::before, .seat-west::before, .seat-east::before {
+  content: '';
+  display: block;
+  width: 30px; height: 42px;
+  margin: 0 auto 6px;
+  background: url(art/tile.svg) 0 0 / 15px 15px;
+  border: 2.5px solid var(--card);
+  outline: 1px solid var(--card-edge);
+  border-radius: 4px;
+  box-shadow: -8px 2px 0 -1px var(--salmon), 8px 2px 0 -1px var(--butter);
+  transform: rotate(-3deg);
+}
+.tag { background: var(--butter); color: var(--ink); }
+.tag-bot { background: #e6e1f2; color: var(--ink); }
+.tag-decl { background: var(--accent); color: #fff; }
+.tag-partner { background: var(--accent-2); color: #fff; }
+.status { color: var(--ink); font-weight: 600; }
+.message { color: var(--accent); }
+.tools button { background: transparent; border-color: rgba(38, 50, 79, 0.5); font-weight: 500; }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  border-radius: 6px;
+  box-shadow: 0 2px 0 rgba(38, 50, 79, 0.15), 0 4px 10px -4px rgba(38, 50, 79, 0.3);
+}
+.card .corner { font-family: 'Inter Display', 'Inter', sans-serif; font-weight: 800; }
+.card::after {
+  /* a small tile seed in the corner, like a maker's mark */
+  content: '';
+  position: absolute;
+  right: 5px; top: 5px;
+  width: 9px; height: 9px;
+  background: url(art/tile.svg) center / 100% 100%;
+  border-radius: 1px;
+  opacity: 0.85;
+}
+.hand.your-turn { outline: 2px dashed rgba(38, 50, 79, 0.35); }
+.hand.your-turn button.card:not([aria-disabled='true']) { box-shadow: 0 6px 12px -4px rgba(38, 50, 79, 0.45), 0 0 0 2px var(--accent-2); }
+.hand.in-play button.card[aria-disabled='true'] { background: #ece3d2; }
+.slot.won .card { box-shadow: 0 0 0 3px var(--accent); }
+
+.panel {
+  background: var(--panel);
+  border: 1.5px solid var(--ink);
+  border-top: 8px solid var(--accent-2);
+  border-radius: 4px;
+  color: var(--ink);
+}
+.panel h3 { font-family: 'Inter Display', 'Inter', sans-serif; text-transform: uppercase; letter-spacing: 0.14em; font-size: 0.85rem; }
+/* Bid columns in the pastel wall colours, one per strain. */
+.bid-btn { background: var(--card); border: 1px solid var(--ink); color: var(--ink); font-weight: 700; border-radius: 4px; }
+.bid-btn:nth-child(5n + 1) { background: #e3efe7; }
+.bid-btn:nth-child(5n + 2) { background: #fbe6dd; }
+.bid-btn:nth-child(5n + 3) { background: #fbe6dd; }
+.bid-btn:nth-child(5n + 4) { background: #e8ecf6; }
+.bid-btn:nth-child(5n) { background: #fbf0cc; }
+.bid-btn[aria-disabled='true'] { background: #e9e4da !important; color: #5f5d59; border-color: #c9c1b2; }
+.bid-btn[aria-disabled='true'] .bid.red { color: #7d4c47; }
+.panel-actions .wash { background: var(--butter); border-color: var(--ink); }
+.suit-tab[aria-selected='true'] { box-shadow: 0 0 0 3px var(--accent-2); }
+
+.info { color: var(--ink); }
+.info-row { border-bottom: 1px solid rgba(38, 50, 79, 0.15); }
+.info-row span, .auction > span { color: var(--muted); }
+
+dialog { background: var(--card); color: var(--ink); border: 1.5px solid var(--ink); }
+.help h3 { color: var(--accent-2); }
+.help .red { color: var(--red); }
+.settings { background: #fbf4e8; border-bottom-color: #e0d3bb; }
+.settings select, .settings input[type='text'] { background: #fff; color: var(--ink); border-color: var(--ink); }
+
+.handoff { background: url(art/tile.svg) 0 0 / 64px 64px; }
+.handoff-card {
+  background: var(--card);
+  border: 3px solid var(--ink);
+  border-radius: 999px 999px 10px 10px;
+  padding: 56px 28px 28px;
+  box-shadow: 0 0 0 10px var(--card), 0 0 0 13px var(--ink);
+  width: min(380px, calc(100vw - 64px));
+}
+.handoff-card h2 { font-family: 'Inter Display', 'Inter', sans-serif; font-weight: 800; font-size: 1.35rem; color: var(--ink); text-wrap: balance; }
+.handoff-card p { color: var(--muted); }
+
+body.four-colour .card.suit-C, body.four-colour .bid-btn .bid.strain-C, body.four-colour .seat-bid .bid.strain-C, body.four-colour .info .bid.strain-C { color: #1d6b3f; }
+body.four-colour .card.suit-D, body.four-colour .bid-btn .bid.strain-D, body.four-colour .seat-bid .bid.strain-D, body.four-colour .info .bid.strain-D { color: #1f4fa3; }
+
+@media (max-width: 600px) {
+  .topbar { padding: 10px 12px; }
+  .topbar h1 { width: 100%; }
+  .topbar-actions { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .topbar-actions button { font-size: 0.8rem; padding: 6px 4px; }
+  .table { margin: 10px 8px; padding: 10px 6px; border-width: 12px; }
+  .seat { padding: 12px 4px 6px; min-width: 0; width: 100%; }
+  .seat-name { font-size: 0.9rem; }
+}

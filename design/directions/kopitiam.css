@@ -1,0 +1,218 @@
+/* Direction A: Kopitiam, 2 a.m.
+   A round white-marble table under one warm bulb, a green-rimmed cup at the edge, and the bidding
+   done on an order chit. Night palette: kopi brown, jade rim, condensed-milk cream, tungsten amber.
+   Layered over web/style.css for the proposal only. */
+
+:root {
+  --bg: #17110d;
+  --ink: #f4ead8;
+  --muted: #c8b49a;
+  --accent: #f0b45a;          /* tungsten */
+  --accent-2: #7fc8a4;        /* jade, on dark */
+  --jade: #2f7d5b;
+  --kopi: #6b3f22;
+  --stone-ink: #2a211b;       /* text on marble */
+  --stone-muted: #5f5247;
+  --card: #fbf9f4;
+  --card-edge: #d8d0c2;
+  --red: #a3241c;
+  --black: #1d1915;
+  --panel: #f2ead9;
+  --radius: 6px;
+  font-family: 'Inter', system-ui, sans-serif;
+}
+
+body {
+  background:
+    radial-gradient(ellipse 70% 55% at 50% 0%, rgba(255, 196, 120, 0.22), transparent 70%),
+    radial-gradient(ellipse 120% 80% at 50% 120%, #0b0806, transparent 60%),
+    var(--bg);
+}
+
+/* Top bar: a shop signboard, cream letters on dark lacquer. */
+.topbar { border-bottom: 1px solid #3a2a1e; flex-wrap: wrap; gap: 8px; }
+.topbar h1 {
+  font-family: 'Inter Display', 'Inter', sans-serif;
+  font-weight: 800;
+  font-size: 1.25rem;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+}
+.topbar h1::before {
+  content: '';
+  display: inline-block;
+  width: 0.9em; height: 0.9em;
+  margin-right: 0.45em;
+  vertical-align: -0.1em;
+  border-radius: 50%;
+  border: 3px solid var(--jade);
+  background: radial-gradient(circle, #7b4a2a 52%, #fbf9f4 54%);
+}
+button {
+  background: #2a1f17;
+  border: 1px solid #4a3627;
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 6px 14px;
+}
+button:hover:not(:disabled) { background: #36281d; }
+button.primary { background: var(--accent); border-color: #c98a35; color: #2a1606; }
+
+/* The table: a round marble top with a dark steel edge. */
+.table {
+  background: url(art/marble.svg) center / 600px 600px, #eeeae3;
+  border-radius: 48px;
+  border: 10px solid #2b2520;
+  box-shadow:
+    0 0 0 1px #4b4038,
+    0 30px 60px -20px rgba(0, 0, 0, 0.8),
+    inset 0 0 80px rgba(80, 60, 40, 0.18);
+  color: var(--stone-ink);
+  position: relative;
+}
+.table::after {
+  /* the cup, parked at the corner of the table */
+  content: '';
+  position: absolute;
+  right: -14px; top: -18px;
+  width: 112px; height: 112px;
+  background: url(art/cup.svg) center / contain no-repeat;
+  pointer-events: none;
+  transform: rotate(-12deg);
+}
+.seat { border-radius: 8px; }
+.seat.active { border-color: var(--jade); background: rgba(47, 125, 91, 0.08); }
+.seat-name { color: var(--stone-ink); font-family: 'Inter Display', 'Inter', sans-serif; font-weight: 700; }
+.seat-meta { color: var(--stone-muted); font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; }
+.seat-bid { font-family: 'JetBrains Mono', monospace; font-weight: 700; color: var(--stone-ink); }
+.seat-bid .bid.red, .info .bid.red { color: var(--red); }
+.tag { background: #e2d8c6; color: #3b2f25; border: 1px solid #cbbda6; font-weight: 600; letter-spacing: 0.02em; }
+.tag-bot { background: transparent; color: var(--stone-muted); border-style: dashed; }
+.tag-decl { background: var(--kopi); color: #fbf3e6; border-color: var(--kopi); }
+.tag-partner { background: var(--jade); color: #f1fbf5; border-color: var(--jade); }
+.status { color: var(--stone-ink); font-weight: 500; }
+.message { color: #8a4b12; }
+.tools button { background: rgba(255, 255, 255, 0.55); color: var(--stone-ink); border-color: #b9ad9b; }
+.tools button:hover:not(:disabled) { background: #fff; }
+
+/* Cards: porcelain with a jade rim line, like the cups. */
+.card {
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  border-radius: 7px;
+  box-shadow: 0 1px 0 #fff inset, 0 3px 6px rgba(40, 25, 10, 0.28);
+}
+.card::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border: 1.5px solid var(--jade);
+  border-radius: 5px;
+  opacity: 0.55;
+  pointer-events: none;
+}
+.card .corner { font-family: 'Inter Display', 'Inter', sans-serif; font-weight: 800; top: 6px; left: 7px; }
+.card .pip { right: 7px; bottom: 6px; }
+.hand.your-turn { outline: none; border-radius: 14px; background: rgba(47, 125, 91, 0.07); }
+.hand.your-turn button.card:not([aria-disabled='true']) { box-shadow: 0 6px 12px rgba(40, 25, 10, 0.35), 0 0 0 2px var(--jade); }
+.hand.in-play button.card[aria-disabled='true'] { background: #e4ddd0; }
+.slot.won .card { box-shadow: 0 0 0 3px var(--accent), 0 3px 6px rgba(40, 25, 10, 0.28); }
+
+/* Bidding on an order chit: cream paper, perforated top, ruled lines, mono type. */
+.panel {
+  background:
+    radial-gradient(circle at 6px -2px, transparent 4px, var(--panel) 4.5px) top left / 12px 8px repeat-x,
+    repeating-linear-gradient(transparent 0 27px, rgba(107, 63, 34, 0.12) 27px 28px) 0 40px,
+    var(--panel);
+  color: var(--stone-ink);
+  border-radius: 2px 2px 6px 6px;
+  box-shadow: 0 10px 24px -8px rgba(40, 25, 10, 0.5);
+  padding-top: 16px;
+  transform: rotate(-0.6deg);
+}
+.panel h3 {
+  font-family: 'JetBrains Mono', monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-size: 0.8rem;
+  color: var(--kopi);
+  border-bottom: 1px dashed rgba(107, 63, 34, 0.45);
+  padding-bottom: 6px;
+}
+.bid-btn {
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 700;
+  background: transparent;
+  border: 1.5px solid #3b2f25;
+  border-radius: 4px;
+  color: var(--stone-ink);
+}
+.bid-btn:hover:not([aria-disabled='true']) { background: #fff8ea; }
+.bid-btn[aria-disabled='true'] {
+  background: transparent;
+  color: #6f6357;
+  border-color: #b3a691;
+  text-decoration: line-through;
+  text-decoration-color: rgba(107, 63, 34, 0.6);
+}
+.bid-btn[aria-disabled='true'] .bid.red { color: #8a5a55; }
+.panel-actions button { background: transparent; color: var(--stone-ink); border-color: #3b2f25; border-radius: 4px; }
+.panel-actions .wash { background: var(--kopi); color: #fbf3e6; border-color: var(--kopi); }
+.suit-tab { background: #fff; }
+.suit-tab[aria-selected='true'] { box-shadow: 0 0 0 3px var(--jade); }
+
+/* Below the table: the bill. */
+.info { font-family: 'Inter', sans-serif; }
+.info-row { border-bottom: 1px dashed #3a2a1e; }
+.info-row span, .auction > span { color: var(--muted); }
+.info strong { font-family: 'JetBrains Mono', monospace; font-weight: 600; }
+.seat-bid .bid.red { color: var(--red); }
+.info .bid.red { color: #ff9a85; }
+
+dialog { background: #241a13; border-color: #4a3627; }
+.handoff {
+  background:
+    radial-gradient(ellipse 60% 45% at 50% 35%, rgba(255, 196, 120, 0.2), transparent 70%),
+    #120d0a;
+}
+.handoff-card {
+  background: transparent;
+  border: none;
+  padding-top: 150px;
+  position: relative;
+}
+.handoff-card::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 50%;
+  width: 136px; height: 136px;
+  transform: translateX(-50%);
+  background: url(art/cup.svg) center / contain no-repeat;
+}
+.handoff-card h2 { font-family: 'Inter Display', 'Inter', sans-serif; font-weight: 800; font-size: 1.6rem; }
+.handoff-card p { color: var(--muted); }
+
+/* Optional table talk (Singlish), off by default. */
+.chatter {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 5px 10px;
+  border-radius: 12px 12px 12px 3px;
+  background: #2a1f17;
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-style: italic;
+}
+
+body.four-colour .card.suit-C, body.four-colour .bid-btn .bid.strain-C, body.four-colour .seat-bid .bid.strain-C { color: #1d6b3f; }
+body.four-colour .card.suit-D, body.four-colour .bid-btn .bid.strain-D, body.four-colour .seat-bid .bid.strain-D { color: #1f4fa3; }
+
+@media (max-width: 600px) {
+  .topbar { padding: 10px 12px; }
+  .topbar h1 { width: 100%; }
+  .topbar-actions { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .topbar-actions button { font-size: 0.8rem; padding: 6px 4px; }
+  .table { border-width: 6px; border-radius: 28px; }
+  .table::after { width: 64px; height: 64px; right: auto; left: -6px; top: auto; bottom: -10px; }
+  .panel { transform: none; }
+}

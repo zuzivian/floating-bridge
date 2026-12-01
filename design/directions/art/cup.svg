@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" viewBox="0 0 220 220">
+  <!-- Original drawing: a kopi cup and saucer seen from above, green rim, a little milk swirl. -->
+  <defs>
+    <radialGradient id="kopi" cx="45%" cy="40%" r="60%">
+      <stop offset="0" stop-color="#b07a4e"/>
+      <stop offset="0.55" stop-color="#7b4a2a"/>
+      <stop offset="1" stop-color="#4b2a17"/>
+    </radialGradient>
+    <radialGradient id="sh" cx="50%" cy="50%" r="50%">
+      <stop offset="0.75" stop-color="#000" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <circle cx="114" cy="116" r="104" fill="url(#sh)"/>
+  <circle cx="110" cy="110" r="96" fill="#f7f4ee"/>
+  <circle cx="110" cy="110" r="88" fill="none" stroke="#2f7d5b" stroke-width="3"/>
+  <circle cx="110" cy="110" r="62" fill="#000" opacity="0.12"/>
+  <circle cx="108" cy="108" r="60" fill="#fbf9f4"/>
+  <circle cx="108" cy="108" r="56" fill="none" stroke="#2f7d5b" stroke-width="7"/>
+  <circle cx="108" cy="108" r="47" fill="url(#kopi)"/>
+  <path d="M86 104c8-10 26-12 36-2 6 6 4 15-4 17-9 2-14-6-8-10" fill="none" stroke="#e8c9a3" stroke-width="3" stroke-linecap="round" opacity="0.7"/>
+  <path d="M164 80c14 4 22 14 22 28" fill="none" stroke="#fbf9f4" stroke-width="12" stroke-linecap="round"/>
+  <path d="M164 80c14 4 22 14 22 28" fill="none" stroke="#2f7d5b" stroke-width="2" stroke-linecap="round" opacity="0.5"/>
+</svg>

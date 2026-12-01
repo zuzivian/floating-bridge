@@ -1,0 +1,221 @@
+/* Direction C: Void deck, 7.40 p.m.
+   The ground floor of a housing block after dinner: a round terrazzo table, one fluorescent tube,
+   painted block-number signage in bold colour bands, and the lit windows of the blocks around.
+   Palette: dusk indigo, concrete, terracotta and sage bands, tube-light white. Layered over web/style.css. */
+
+:root {
+  --bg: #23283a;
+  --ink: #eef1f6;
+  --muted: #b7bccb;
+  --accent: #f2b04a;          /* sodium-lamp amber */
+  --accent-2: #8fc0a2;        /* sage */
+  --terra: #b4553b;
+  --sage: #7f9a86;
+  --stone-ink: #22252b;
+  --stone-muted: #4a4e57;
+  --card: #fdfdfb;
+  --card-edge: #d2d2cc;
+  --red: #b3261e;
+  --black: #1c1f24;
+  --panel: #2f3444;
+  --radius: 4px;
+  font-family: 'Inter', system-ui, sans-serif;
+}
+
+body {
+  background:
+    linear-gradient(#1a1f33, transparent 420px),
+    url(art/blocks.svg) center top / cover no-repeat fixed,
+    var(--bg);
+}
+body::before {
+  /* dim the blocks so the table reads first */
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: linear-gradient(rgba(20, 23, 34, 0.35), rgba(20, 23, 34, 0.85) 60%);
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* Painted signage: heavy display type over colour bands. */
+.topbar {
+  background: #e9e6df;
+  color: var(--stone-ink);
+  border-bottom: none;
+  box-shadow: inset 0 -6px 0 var(--sage), inset 0 -14px 0 var(--terra);
+  padding-bottom: 22px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.topbar h1 {
+  font-family: 'Inter Display', 'Inter', sans-serif;
+  font-weight: 900;
+  font-size: 1.35rem;
+  letter-spacing: -0.01em;
+  color: var(--stone-ink);
+}
+.topbar h1::before {
+  content: 'BLK 13';
+  display: inline-block;
+  margin-right: 0.55em;
+  padding: 2px 7px 1px;
+  font-size: 0.72em;
+  letter-spacing: 0.04em;
+  color: #fff;
+  background: var(--terra);
+  border-radius: 3px;
+  vertical-align: 0.12em;
+}
+.topbar button { background: transparent; color: var(--stone-ink); border: 2px solid var(--stone-ink); border-radius: 3px; font-weight: 700; }
+.topbar button:hover:not(:disabled) { background: #fff; }
+button { border-radius: 3px; background: #3a4052; border-color: #555c71; }
+button.primary { background: var(--accent); color: #2b1a04; border-color: #c48a2e; font-weight: 700; }
+
+/* The round terrazzo table, lit by a tube from above. */
+.table {
+  background:
+    radial-gradient(ellipse 80% 60% at 50% 0%, rgba(233, 244, 255, 0.35), transparent 70%),
+    url(art/terrazzo.svg) 0 0 / 240px 240px,
+    #c9c4ba;
+  border-radius: 120px;
+  border: 8px solid #8e8a83;
+  box-shadow: 0 0 0 2px #5e5b56, 0 40px 60px -30px rgba(0, 0, 0, 0.9);
+  color: var(--stone-ink);
+  position: relative;
+  padding: 28px 40px;
+}
+.table::before {
+  /* the tube light */
+  content: '';
+  position: absolute;
+  top: -34px; left: 50%;
+  width: 180px; height: 6px;
+  transform: translateX(-50%);
+  border-radius: 3px;
+  background: #f4fbff;
+  box-shadow: 0 0 18px 6px rgba(220, 240, 255, 0.55);
+}
+.seat-name { font-family: 'Inter Display', 'Inter', sans-serif; font-weight: 800; color: var(--stone-ink); }
+.seat-meta { color: var(--stone-muted); font-weight: 500; }
+.seat-bid { font-weight: 800; color: var(--stone-ink); }
+.seat-bid .bid.red { color: var(--red); }
+.seat.active { border-color: transparent; box-shadow: inset 0 -4px 0 var(--terra); background: rgba(255, 255, 255, 0.35); }
+.tag { background: var(--stone-ink); color: #fff; border-radius: 3px; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.62rem; }
+.tag-bot { background: #5b6170; }
+.tag-decl { background: var(--terra); color: #fff; }
+.tag-partner { background: #3f6b52; color: #fff; }
+.status { color: var(--stone-ink); font-weight: 700; background: rgba(233, 230, 223, 0.8); border-radius: 4px; padding: 4px 10px; }
+.seat-name, .seat-meta { text-shadow: 0 0 6px #e9e6df, 0 0 2px #e9e6df; }
+.message { color: #8c3a22; }
+.tools button { background: rgba(255, 255, 255, 0.6); color: var(--stone-ink); border: 1.5px solid var(--stone-ink); font-weight: 600; }
+
+/* Cards: plain, crisp, slightly squarer. */
+.card {
+  border-radius: 5px;
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.1), 0 6px 10px -6px rgba(0, 0, 0, 0.55);
+}
+.card .corner { font-family: 'Inter Display', 'Inter', sans-serif; font-weight: 900; }
+.card::after {
+  /* a painted band across the foot, as on the block walls */
+  content: '';
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 5px;
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(var(--terra) 0 60%, var(--sage) 60%);
+  opacity: 0.85;
+}
+.seat-north::before, .seat-west::before, .seat-east::before {
+  /* hidden hands: backs in the block colours */
+  content: '';
+  display: block;
+  width: 26px; height: 38px;
+  margin: 0 auto 6px;
+  border-radius: 3px;
+  border: 2px solid #fff;
+  background: repeating-linear-gradient(135deg, var(--terra) 0 5px, var(--sage) 5px 10px, #e9e6df 10px 12px);
+  box-shadow: 6px 1px 0 -1px #fff, 6px 1px 0 0 #8e8a83;
+}
+.hand.your-turn { outline: none; background: rgba(255, 255, 255, 0.25); border-radius: 12px; }
+.hand.your-turn button.card:not([aria-disabled='true']) { box-shadow: 0 8px 12px -6px rgba(0, 0, 0, 0.6), 0 0 0 2px var(--terra); }
+.hand.in-play button.card[aria-disabled='true'] { background: #e2e1dc; }
+.slot.won .card { box-shadow: 0 0 0 3px var(--accent); }
+
+/* Bidding: the notice board by the lift lobby. */
+.panel {
+  background: #e9e6df;
+  color: var(--stone-ink);
+  border-radius: 4px;
+  border: 2px solid var(--stone-ink);
+  box-shadow: 4px 4px 0 var(--stone-ink);
+}
+.panel h3 {
+  font-family: 'Inter Display', 'Inter', sans-serif;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 0.85rem;
+  display: inline-block;
+  background: var(--terra);
+  color: #fff;
+  padding: 2px 8px;
+  border-radius: 2px;
+}
+.bid-btn { background: #fff; border: 1.5px solid var(--stone-ink); color: var(--stone-ink); font-weight: 800; border-radius: 3px; }
+.bid-btn:hover:not([aria-disabled='true']) { background: #fff6e2; }
+.bid-btn[aria-disabled='true'] { background: #d3d0c8; color: #5a5853; border-color: #aaa69e; }
+.bid-btn[aria-disabled='true'] .bid.red { color: #7c4a45; }
+.panel-actions button { background: #fff; color: var(--stone-ink); border: 1.5px solid var(--stone-ink); font-weight: 700; }
+.panel-actions .wash { background: var(--sage); color: #10231a; }
+.suit-tab[aria-selected='true'] { box-shadow: 0 0 0 3px var(--terra); }
+
+.info { background: rgba(20, 23, 34, 0.7); border-radius: 6px; padding: 8px 16px; }
+.info-row { border-bottom-color: #3b4153; }
+.info .bid.red { color: #ff9585; }
+
+dialog { background: #2b3040; border-color: #555c71; }
+.handoff {
+  background:
+    linear-gradient(rgba(20, 23, 34, 0.15), rgba(20, 23, 34, 0.9) 75%),
+    url(art/blocks.svg) center bottom / auto 70% no-repeat,
+    #1a1f33;
+  align-items: end;
+  padding-bottom: 12vh;
+}
+.handoff-card {
+  background: #e9e6df;
+  color: var(--stone-ink);
+  border: none;
+  border-radius: 4px;
+  box-shadow: inset 0 -6px 0 var(--sage), inset 0 -14px 0 var(--terra), 0 20px 40px rgba(0, 0, 0, 0.5);
+  padding: 22px 22px 32px;
+}
+.handoff-card h2 { font-family: 'Inter Display', 'Inter', sans-serif; font-weight: 900; font-size: 1.5rem; }
+.handoff-card p { color: var(--stone-muted); }
+
+.chatter {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 4px 9px;
+  background: #fff;
+  color: var(--stone-ink);
+  border: 1.5px solid var(--stone-ink);
+  border-radius: 10px 10px 10px 2px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+body.four-colour .card.suit-C, body.four-colour .bid-btn .bid.strain-C, body.four-colour .seat-bid .bid.strain-C { color: #1d6b3f; }
+body.four-colour .card.suit-D, body.four-colour .bid-btn .bid.strain-D, body.four-colour .seat-bid .bid.strain-D { color: #1f4fa3; }
+
+@media (max-width: 600px) {
+  .topbar { padding: 10px 12px 20px; }
+  .topbar h1 { width: 100%; }
+  .topbar-actions { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .topbar-actions button { font-size: 0.78rem; padding: 6px 2px; }
+  .table { border-radius: 48px; padding: 16px 8px; margin: 40px 8px 8px; border-width: 6px; }
+  .table::before { top: -26px; width: 120px; }
+}
