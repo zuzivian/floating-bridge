@@ -1,10 +1,31 @@
 # Deploying the room server (Cloudflare)
 
-The online rooms run as one Cloudflare Worker with a Durable Object per room. Nat deploys it by hand. No Cloudflare secrets go into GitHub, and the free plan can't bill: if a limit is hit, requests fail until 00:00 UTC.
+The online rooms run as one Cloudflare Worker with a Durable Object per room. **It deploys automatically: every merge to `master` is built and deployed by Cloudflare Workers Builds** (see "Automatic deploys" below), and a manual `npx wrangler@4 deploy` remains as a fallback. No Cloudflare secrets go into GitHub. The free plan can't bill: if a limit is hit, requests fail until 00:00 UTC.
 
 The static table (`web/`) is hosted separately on Vercel at bridge.natwong.dev. See "Static site" below.
 
-## First deploy (about 10 minutes)
+## Automatic deploys (Workers Builds)
+
+Nat connected this repository to Cloudflare **Workers Builds** on 30 Nov 2026. On every push to `master`:
+
+1. Cloudflare checks out the commit and runs the build command, **`npm test`**.
+2. If the tests pass, it runs the deploy command, **`npx wrangler deploy`**, using `wrangler.toml`.
+
+What this means in practice:
+- **Merging is deploying.** A PR's server changes go live within minutes of the merge. There's no separate step.
+- **A failing `npm test` blocks the deploy.** The previous version stays live, and the failed build shows in the Cloudflare dashboard (Workers & Pages → floating-bridge-rooms → Deployments).
+- **New Durable Object classes and migrations are applied automatically.** For example, #30's `LimiterDO` and its `v2` migration went live with the first automatic build after it merged.
+- **Credentials stay in Cloudflare.** The build runs with the Workers Builds connection, so nothing sensitive is stored in GitHub.
+
+## Manual deploy (fallback)
+
+Use this when Workers Builds is unavailable, or to deploy something other than `master`. It needs `npx wrangler@4 login` on your machine first (step 3 below).
+
+```sh
+git checkout master && git pull && npm test && npx wrangler@4 deploy
+```
+
+## First deploy (done 30 Nov 2026; kept for reference)
 
 1. **Create the account.** Sign up at <https://dash.cloudflare.com/sign-up> on the **Free** plan and verify your email. No card should be needed. Open **Workers & Pages** once and accept or choose your `*.workers.dev` subdomain.
 2. **Get the code.** You need Node 22+.
@@ -32,7 +53,7 @@ The Worker refuses a client (HTTP 429, with `Retry-After`) when it either:
 - creates more than **10 rooms in an hour**, or
 - looks up more than **20 unknown room codes in an hour**; after that, every lookup is refused until the hour ends.
 
-Counters live in a second Durable Object class, `LimiterDO`. It is SQLite-backed, which the free plan allows, and keyed by a SHA-256 hash of the client address, so raw IPs are never stored. Counters are deleted when their hour ends. **After this change merges, Nat must run `npx wrangler@4 deploy` again.** That picks up `LimiterDO` and applies the `v2` migration in `wrangler.toml`; until then the live Worker has no limits. The client address is hashed with a fixed, non-secret prefix: this is enough not to store raw IPs, but it isn't a secret salt. The limits are set in `server/limiter.js`.
+Counters live in a second Durable Object class, `LimiterDO`. It is SQLite-backed, which the free plan allows, and keyed by a SHA-256 hash of the client address, so raw IPs are never stored. Counters are deleted when their hour ends. `LimiterDO` and its `v2` migration in `wrangler.toml` are deployed automatically with `master`, so there's no manual step. The client address is hashed with a fixed, non-secret prefix: this is enough not to store raw IPs, but it isn't a secret salt. The limits are set in `server/limiter.js`.
 
 ## Allowed origins
 
@@ -42,13 +63,14 @@ Only pages served from the origins listed in `wrangler.toml` can create or join 
 ALLOWED_ORIGINS = "https://bridge.natwong.dev,http://localhost:8080"
 ```
 
-To test from another address, such as a Vercel preview URL, add it there and run `npx wrangler@4 deploy` again.
+To test from another address, such as a Vercel preview URL, add it there and merge the change: the automatic deploy applies it. Or use a manual deploy for a quick test.
 
 ## Later
 
 | Task | Command |
 | --- | --- |
-| Update after new code is merged | `git pull && npx wrangler@4 deploy` |
+| Update after new code is merged | Nothing to do: Workers Builds deploys `master`. Manual fallback: `git pull && npm test && npx wrangler@4 deploy` |
+| See build and deploy history | Cloudflare dashboard → Workers & Pages → floating-bridge-rooms → Deployments |
 | Watch live logs | `npx wrangler@4 tail` |
 | Take it down completely | `npx wrangler@4 delete` |
 

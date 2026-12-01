@@ -21,7 +21,7 @@ Status key: ✅ done on `master` · 🟡 built, not yet live · ⬜ not started
 | Play against three bots | ✅ | Tournament-tuned bidding; play heuristics from research |
 | How-to-play, hints, keyboard and screen-reader play, four-colour suits | ✅ | WCAG AA contrast; live-region announcements |
 | Static hosting at bridge.natwong.dev | ⬜ | Sinny/ops-bus: Vercel serving the repo root, no build step (DEPLOY.md, "Static site") |
-| **Local hot-seat play** (2–4 people sharing one device) | ⬜ | Not built. Needs a "pass the device" screen between turns that hides the previous hand, a seat picker (which seats are human), and per-seat partner knowledge shown only to the player at the screen. About one PR, all client-side, reusing `playerView` for each seat in turn. |
+| **Local hot-seat play** (2–4 people sharing one device) | ✅ | PR #29. Earlier plan: Needs a "pass the device" screen between turns that hides the previous hand, a seat picker (which seats are human), and per-seat partner knowledge shown only to the player at the screen. About one PR, all client-side, reusing `playerView` for each seat in turn. |
 | Installable web app (manifest, icon, offline bots) | ⬜ | Optional here; it is the first step of Phase 3's recommendation. Original icon art needed. |
 
 **Done when:** the table loads from bridge.natwong.dev on desktop and phone, a hand against bots plays end to end, and hot-seat works for 2–4 people on one device.
@@ -45,10 +45,12 @@ Most of this is already built (slice 3, PR #22) and goes live when Nat deploys t
 | Spectators (no hands shown) | 🟡 | |
 | Abuse limits per connection: 20 msg/s, 4 KB per message, 24 connections per room, cleaned names, whitelisted config, Origin allow-list | 🟡 | |
 | Idle rooms deleted after 24 h | 🟡 | Durable Object alarm |
-| **First real deploy** of the Worker | ⬜ | Nat runs `npx wrangler@4 deploy`. The DO adapter has only run against a fake runtime, so this is its first run on workerd. |
-| Paste the Worker URL into `web/config.js` | ⬜ | A one-line PR once Nat sends the URL |
-| **Room-creation rate limit per IP** | ⬜ | Not built. `POST /api/rooms` is unthrottled today. Add a small per-IP budget, e.g. 10 rooms per hour. Free-tier-friendly options: a counter in a single limiter Durable Object, or Cloudflare's rate-limiting binding if it's available on the free plan (check first). |
-| Room-code guessing | ⬜ | 31^5 ≈ 28.6 M codes, and joining a stranger's room needs a free seat. Add a per-IP limit on failed joins with the same limiter. |
+| **First real deploy** of the Worker | ✅ | Nat deployed it on 30 Nov 2026, to `floating-bridge-rooms.sgbridge.workers.dev` |
+| **Automatic deploys** | ✅ | Cloudflare Workers Builds deploys every merge to `master`. `npm test` must pass first, or the deploy is blocked. A manual `npx wrangler@4 deploy` is kept as a fallback (DEPLOY.md). |
+| Worker URL in `web/config.js` | ✅ | PR #31. localhost keeps the local server. |
+| **Room-creation rate limit per IP** | ✅ | PR #30: 10 per client per hour, via a free-plan `LimiterDO`. Deployed automatically with `master`. |
+| Room-code guessing | ✅ | PR #30: 20 unknown codes per client per hour; then every lookup is refused until the hour ends. |
+| **Live smoke test** | ⬜ | Run the curl commands and the two-browser check from PR #31 against the live Worker. This sandbox can't reach workers.dev. |
 | Name moderation | ⬜ | Names are capped at 20 characters with control characters stripped; there's no profanity filter or report/block. That's fine for friends-only rooms, but it's needed before any public lobby, and would matter for the App Store (see Phase 3). |
 | Sessions (e.g. four scored deals, ties shared) | ⬜ | Proposed in the rules catalogue (case 49); Nat's call. Today tables keep a running tally. |
 | Host controls | ⬜ | Deliberately left out (DECISIONS.md). Revisit only if griefing shows up. |
