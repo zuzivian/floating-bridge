@@ -337,3 +337,25 @@ body.four-colour .card.suit-C, body.four-colour .bid-btn .bid.strain-C { color: 
 body.four-colour .card.suit-D, body.four-colour .bid-btn .bid.strain-D { color: #1f4fa3; }
 body.four-colour .seat-bid .bid.strain-C, body.four-colour .info .bid.strain-C { color: #7fd69a; }
 body.four-colour .seat-bid .bid.strain-D, body.four-colour .info .bid.strain-D { color: #9dbcff; }
+
+/* ---------- hot-seat hand-over screen ---------- */
+
+.handoff {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: #0b141b; /* opaque: nothing underneath may show through */
+}
+.handoff-card {
+  max-width: 420px;
+  text-align: center;
+  background: var(--panel);
+  border: 1px solid #3d6a80;
+  border-radius: 14px;
+  padding: 20px;
+}
+.handoff-card h2 { margin-top: 0; }
+.handoff-card button { font-size: 1.05rem; padding: 10px 16px; min-height: 44px; }

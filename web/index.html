@@ -47,6 +47,14 @@
       </select>
     </label>
     <label><input type="checkbox" id="opt-reveal"> Reveal the partner when defenders need one more trick</label>
+    <label>People at this device
+      <select id="opt-humans">
+        <option value="1">1: you against three bots</option>
+        <option value="2">2: South and North; bots play West and East</option>
+        <option value="3">3: South, West and North; a bot plays East</option>
+        <option value="4">4: everyone, no bots</option>
+      </select>
+    </label>
     <label>Scoring
       <select id="opt-scoring">
         <option value="hands">Hands won</option>
@@ -121,6 +129,12 @@
       <h3>House rules at this table</h3>
       <ul id="help-house-rules"></ul>
 
+      <h3>Several people, one device</h3>
+      <ul>
+        <li>Under <strong>Rules</strong>, choose how many people are at this device (2–4). Bots play the other seats.</li>
+        <li>Between turns the screen hides every hand and asks you to pass the device. Only tap "show my cards" when it names your seat, and look away while others play.</li>
+      </ul>
+
       <h3>Playing online</h3>
       <ul>
         <li>There are no time limits. Empty seats are played by bots.</li>
@@ -144,6 +158,14 @@
       <form method="dialog"><button class="primary">Got it</button></form>
     </article>
   </dialog>
+
+  <div id="handoff" class="handoff" role="dialog" aria-modal="true" aria-labelledby="handoff-title" hidden>
+    <div class="handoff-card">
+      <h2 id="handoff-title">Pass the device</h2>
+      <p id="handoff-msg"></p>
+      <button type="button" id="btn-handoff" class="primary">Show my cards</button>
+    </div>
+  </div>
 
   <dialog id="result-dialog" aria-labelledby="result-title">
     <div id="result-body"></div>
