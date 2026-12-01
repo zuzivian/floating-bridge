@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import vm from 'node:vm';
 
-import { shouldShowInstallHint } from '../web/install.js';
+import { shouldShowInstallHint, shouldKeepAwake } from '../web/install.js';
 import { shellVersion } from '../scripts/sw-version.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -224,5 +224,19 @@ describe('install hint', () => {
     assert.equal(shouldShowInstallHint({ userAgent: macSafari, platform: 'MacIntel', maxTouchPoints: 0 }), false);
     assert.equal(shouldShowInstallHint({ userAgent: android }), false);
     assert.equal(shouldShowInstallHint({ userAgent: iPhoneChrome }), false);
+  });
+});
+
+describe('screen wake lock', () => {
+  test('kept awake while a hand is in play, and on the hot-seat hand-over screen', () => {
+    for (const phase of ['bidding', 'partner', 'play']) assert.equal(shouldKeepAwake({ phase, visible: true }), true, phase);
+    assert.equal(shouldKeepAwake({ phase: null, handoff: true, visible: true }), true);
+  });
+
+  test('released between hands, before any deal, and whenever the app is hidden', () => {
+    assert.equal(shouldKeepAwake({ phase: 'done', visible: true }), false);
+    assert.equal(shouldKeepAwake({ phase: null, visible: true }), false);
+    assert.equal(shouldKeepAwake({ phase: 'play', visible: false }), false);
+    assert.equal(shouldKeepAwake({ phase: null, handoff: true, visible: false }), false);
   });
 });

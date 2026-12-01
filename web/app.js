@@ -22,7 +22,7 @@ import { needsHandoff, nextViewer, humanSeats } from '../engine/hotseat.js';
 import { SUIT_SYMBOL, rankOf, suitOf, cardLabel, cardName, bidName, strainName, handPoints, RANKS } from '../engine/cards.js';
 import { contractProgress, statusItems, seatRole } from '../engine/summary.js';
 import { ROOM_SERVER_URL } from './config.js';
-import { shouldShowInstallHint } from './install.js';
+import { shouldShowInstallHint, shouldKeepAwake } from './install.js';
 
 const BOT_DELAY = 650;
 const TRICK_PAUSE = 1300;
@@ -73,6 +73,7 @@ const ui = {
 };
 let lastTrickTimer = null;
 const updates = { waiting: null, reloading: false, announced: false }; // a service-worker update waiting for the player's OK
+const wake = { lock: null, pending: false }; // screen wake lock, held while a hand is in play
 
 const COMPASS = ['South', 'West', 'North', 'East'];
 // While the device is being handed over, nobody's hand is shown but the table keeps its orientation.
@@ -554,6 +555,7 @@ function render() {
   renderBoard(v);
   renderLedger(v);
   renderUpdate();
+  syncWakeLock();
   document.querySelectorAll('[data-roving]').forEach(initRoving);
   if (ui.hint) document.querySelector(`[data-key="${CSS.escape(ui.hint)}"]`)?.classList.add('hinted');
   restoreFocus(focus);
@@ -1170,6 +1172,28 @@ $('#btn-install-dismiss').addEventListener('click', () => {
   $('#btn-menu').focus();
 });
 renderUpdate();
+
+/** Hold or release the screen wake lock to match shouldKeepAwake(). Silently does nothing without the API. */
+function syncWakeLock() {
+  if (!('wakeLock' in navigator)) return;
+  const want = shouldKeepAwake({ phase: ui.view?.phase ?? null, handoff: ui.handoffTo != null, visible: document.visibilityState === 'visible' });
+  if (want && !wake.lock && !wake.pending) {
+    wake.pending = true;
+    navigator.wakeLock
+      .request('screen')
+      .then((lock) => {
+        wake.lock = lock;
+        lock.addEventListener('release', () => (wake.lock = null));
+        if (!shouldKeepAwake({ phase: ui.view?.phase ?? null, handoff: ui.handoffTo != null, visible: document.visibilityState === 'visible' })) lock.release();
+      })
+      .catch(() => {})
+      .finally(() => (wake.pending = false));
+  } else if (!want && wake.lock) {
+    wake.lock.release().catch(() => {});
+  }
+}
+// The browser drops the lock when the app is hidden; take it back on return if a hand is still on.
+document.addEventListener('visibilitychange', syncWakeLock);
 
 // Online play while offline: say so plainly, and reconnect as soon as the connection is back.
 addEventListener('offline', () => ui.mode === 'online' && setConn("You're offline. We'll reconnect when you're back."));
