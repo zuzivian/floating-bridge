@@ -54,3 +54,7 @@ One line per real tradeoff. Newest at the bottom.
   - With large text on short screens, vertical scrolling is allowed but sideways overflow never is. `scripts/layout-check.cjs` checks this across 8 sizes × 3 text sizes.
   - Tap targets are at least 44 px. There's no double-tap zoom, tap flash or callout on game controls.
   - The screen wake lock is held only while a hand or the hot-seat hand-over is on screen.
+- 2026-12-01 · iOS research, from Minny via Fleet Ops (web sources, not a device test):
+  - Before iOS 18.4, the wake lock in Home Screen apps resolves but doesn't stop dimming (WebKit 254545). Nothing to work around: on those versions it's a harmless no-op.
+  - Dynamic Type covers sizes up to 200%. Layout check: no sideways overflow at any size; vertical scrolling is allowed at 200%.
+  - The rotation-desync bug (WebKit 322083) gets a 50 ms viewport-tag nudge, in the installed app only.

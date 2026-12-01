@@ -2,7 +2,7 @@
 //   node scripts/layout-check.cjs [--report]
 // For each viewport, in the middle of a hand: the trick and the whole hand must be on screen without
 // scrolling (at the default text size; with larger text, only screens 800 px or taller), nothing may overflow sideways, buttons must be at least 44 px tall (Apple's minimum tap
-// target), and each card in your hand must show at least 24 px to tap. Also run at 125% and 150% text
+// target), and each card in your hand must show at least 24 px to tap. Also run at 125%, 150% and 200% text
 // size, which is how iOS Dynamic Type reaches the page (see the font-size rule in style.css).
 const { chromium } = require('playwright');
 const { spawn } = require('node:child_process');
@@ -19,7 +19,7 @@ const VIEWPORTS = [
   ['iPad landscape', 1180, 820],
   ['desktop', 1280, 860],
 ];
-const TEXT = [1, 1.25, 1.5];
+const TEXT = [1, 1.25, 1.5, 2];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function toMidTrick(page) {
@@ -90,8 +90,9 @@ async function toMidTrick(page) {
         });
         const fails = [];
         // Everything must fit at the default text size. With larger text, short screens may scroll
-        // (iOS does the same in its own apps), but nothing may overflow sideways or shrink below tap size.
-        const mustFit = scale === 1 || height >= 800;
+        // (iOS does the same in its own apps), as may any screen at the 200% accessibility size, but nothing
+        // may overflow sideways or shrink below tap size.
+        const mustFit = scale === 1 || (height >= 800 && scale <= 1.5);
         if (mustFit && m.handBottom > m.vh) fails.push(`hand ends at ${m.handBottom} > ${m.vh}`);
         if (mustFit && m.trickTop < 0) fails.push(`trick starts at ${m.trickTop} (scrolled off the top)`);
         if (m.overflowX > 0) fails.push(`${m.overflowX}px sideways overflow`);

@@ -1195,6 +1195,20 @@ function syncWakeLock() {
 // The browser drops the lock when the app is hidden; take it back on return if a hand is still on.
 document.addEventListener('visibilitychange', syncWakeLock);
 
+// iOS Home Screen apps can keep a stale layout after rotating, about 80 pt short, with the wrong safe-area
+// insets (WebKit bug 322083). Nudging the viewport tag makes Safari lay the page out again. This runs only
+// in the installed app, and only for 50 ms after a rotation.
+if (navigator.standalone === true) {
+  const viewport = document.querySelector('meta[name="viewport"]');
+  const original = viewport.content;
+  const relayout = () => {
+    viewport.content = `${original}, maximum-scale=1.0001`;
+    setTimeout(() => (viewport.content = original), 50);
+  };
+  if (screen.orientation) screen.orientation.addEventListener('change', relayout);
+  else addEventListener('orientationchange', relayout);
+}
+
 // Online play while offline: say so plainly, and reconnect as soon as the connection is back.
 addEventListener('offline', () => ui.mode === 'online' && setConn("You're offline. We'll reconnect when you're back."));
 // (#conn-status and #online-error are live regions, so these messages are read out as they appear.)
