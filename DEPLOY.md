@@ -36,7 +36,7 @@ The Worker refuses a client (HTTP 429, with `Retry-After`) when it either:
 - creates more than **10 rooms in an hour**, or
 - looks up more than **20 unknown room codes in an hour**; after that, every lookup is refused until the hour ends.
 
-Counters live in a second Durable Object class, `LimiterDO`. It is SQLite-backed, which the free plan allows, and keyed by a SHA-256 hash of the client address, so raw IPs are never stored. Counters are deleted when their hour ends. The first deploy (or the first redeploy after this change) creates it automatically, through the `v2` migration in `wrangler.toml`. The limits are set in `server/limiter.js`.
+Counters live in a second Durable Object class, `LimiterDO`. It is SQLite-backed, which the free plan allows, and keyed by a SHA-256 hash of the client address, so raw IPs are never stored. Counters are deleted when their hour ends. **After this change merges, Nat must run `npx wrangler@4 deploy` again.** That picks up `LimiterDO` and applies the `v2` migration in `wrangler.toml`; until then the live Worker has no limits. The client address is hashed with a fixed, non-secret prefix: this is enough not to store raw IPs, but it isn't a secret salt. The limits are set in `server/limiter.js`.
 
 ## Allowed origins
 
