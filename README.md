@@ -59,4 +59,4 @@ docs/     multiplayer-design.md
 legacy/   the original 2019 Expo prototype, kept for reference
 ```
 
-See [DECISIONS.md](DECISIONS.md) for rule interpretations and tradeoffs.
+See [DECISIONS.md](DECISIONS.md) for rule interpretations and tradeoffs. The plan from here (web now, online rooms, iOS later) is in [ROADMAP.md](ROADMAP.md).
