@@ -1,6 +1,6 @@
 // Cloudflare Worker + Durable Object adapter for online rooms.
 // One Durable Object per room code. Uses the WebSocket Hibernation API so idle
-// rooms cost nothing while sockets stay open. Deployed by hand: see DEPLOY.md.
+// rooms cost nothing while sockets stay open. Deployed automatically on merge to master (Workers Builds): see DEPLOY.md.
 //
 // Routes:
 //   POST /api/rooms              → { code }   create a room
