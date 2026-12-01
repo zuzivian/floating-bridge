@@ -9,6 +9,7 @@ import { extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { Room, newRoomCode, CODE_RE, MAX_MESSAGE_BYTES } from './room.js';
+import { Limiter, tooManyMessage } from './limiter.js';
 import { acceptWebSocket } from './websocket.js';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -23,6 +24,16 @@ const types = {
 
 export function startServer({ port = 8080, now = Date.now } = {}) {
   const rooms = new Map(); // code -> { room, timer }
+  const limiters = new Map(); // client address -> Limiter (in memory; same rules as the Worker)
+  const limiterFor = (req) => {
+    const key = req.socket.remoteAddress || 'unknown';
+    if (!limiters.has(key)) limiters.set(key, new Limiter());
+    return limiters.get(key);
+  };
+  const tooMany = (res, bucket, v) => {
+    res.writeHead(429, { 'content-type': 'application/json', 'retry-after': String(v.retryAfterSec) });
+    res.end(JSON.stringify({ error: tooManyMessage(bucket, v.retryAfterSec) }));
+  };
   let nextConnId = 1;
 
   const arm = (code) => {
@@ -47,6 +58,8 @@ export function startServer({ port = 8080, now = Date.now } = {}) {
     let path = decodeURIComponent(url.pathname);
 
     if (req.method === 'POST' && path === '/api/rooms') {
+      const v = limiterFor(req).hit('create', now());
+      if (!v.allowed) return tooMany(res, 'create', v);
       let code;
       do code = newRoomCode();
       while (rooms.has(code));
@@ -58,6 +71,10 @@ export function startServer({ port = 8080, now = Date.now } = {}) {
     }
     const m = /^\/api\/rooms\/([A-Z0-9]{5})$/.exec(path);
     if (req.method === 'GET' && m) {
+      const lim = limiterFor(req);
+      const v = lim.peek('failedJoin', now());
+      if (!v.allowed) return tooMany(res, 'failedJoin', v);
+      if (!rooms.has(m[1])) lim.hit('failedJoin', now());
       res.writeHead(rooms.has(m[1]) ? 200 : 404, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ exists: rooms.has(m[1]) }));
       return;
@@ -85,8 +102,14 @@ export function startServer({ port = 8080, now = Date.now } = {}) {
 
   server.on('upgrade', (req, socket) => {
     const m = /^\/api\/rooms\/([A-Z0-9]{5})\/ws$/.exec(new URL(req.url, 'http://x').pathname);
+    const lim = limiterFor(req);
+    if (!lim.peek('failedJoin', now()).allowed) {
+      socket.end('HTTP/1.1 429 Too Many Requests\r\n\r\n');
+      return;
+    }
     const entry = m && CODE_RE.test(m[1]) && rooms.get(m[1]);
     if (!entry) {
+      lim.hit('failedJoin', now());
       socket.end('HTTP/1.1 404 Not Found\r\n\r\n');
       return;
     }

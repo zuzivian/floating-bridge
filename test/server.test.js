@@ -2,7 +2,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { startServer } from '../server/local.js';
-import worker, { RoomDO } from '../server/worker.js';
+import worker, { RoomDO, LimiterDO } from '../server/worker.js';
 
 // ---------- local Node server over real sockets ----------
 
@@ -204,8 +204,17 @@ describe('Durable Object adapter (fake runtime)', () => {
 
   test('worker routes and origin allow-list', async () => {
     const calls = [];
+    const limiters = new Map();
     const env = {
       ALLOWED_ORIGINS: 'https://bridge.natwong.dev',
+      LIMITER: {
+        idFromName: (n) => n,
+        get: (id) => {
+          if (!limiters.has(id)) limiters.set(id, new LimiterDO(new FakeState()));
+          const dobj = limiters.get(id);
+          return { fetch: (url, init) => dobj.fetch(new Request(url, init)) };
+        },
+      },
       ROOMS: {
         idFromName: (n) => n,
         get: (id) => ({

@@ -1,0 +1,71 @@
+// Per-client abuse limits for the room server: how many rooms one network address may create,
+// and how many failed room-code lookups (guesses) it may make, per fixed one-hour window.
+// Pure and time-injected so the Cloudflare and Node servers share it and tests can drive it.
+
+export const LIMITS = Object.freeze({
+  create: Object.freeze({ max: 10, windowMs: 60 * 60 * 1000 }),
+  failedJoin: Object.freeze({ max: 20, windowMs: 60 * 60 * 1000 }),
+});
+
+export class Limiter {
+  /** @param {object} data serialisable counters: { [bucket]: { start, count } } */
+  constructor(data = {}, limits = LIMITS) {
+    this.data = data;
+    this.limits = limits;
+  }
+
+  window(bucket, now) {
+    const lim = this.limits[bucket];
+    if (!lim) throw new Error(`Unknown limit bucket: ${bucket}`);
+    let w = this.data[bucket];
+    if (!w || now - w.start >= lim.windowMs) {
+      w = { start: now, count: 0 };
+      this.data[bucket] = w;
+    }
+    return { w, lim };
+  }
+
+  /** Is this client currently under the limit? Does not count anything. */
+  peek(bucket, now) {
+    const { w, lim } = this.window(bucket, now);
+    return this.verdict(w, lim, now);
+  }
+
+  /** Count one event if allowed; refused events are not counted. */
+  hit(bucket, now) {
+    const { w, lim } = this.window(bucket, now);
+    const v = this.verdict(w, lim, now);
+    if (v.allowed) w.count += 1;
+    return v;
+  }
+
+  verdict(w, lim, now) {
+    const allowed = w.count < lim.max;
+    return { allowed, retryAfterSec: allowed ? 0 : Math.max(1, Math.ceil((w.start + lim.windowMs - now) / 1000)) };
+  }
+
+  /** When every window has expired, so the stored counters can be deleted. */
+  expiresAt() {
+    let t = 0;
+    for (const [bucket, w] of Object.entries(this.data)) t = Math.max(t, w.start + this.limits[bucket].windowMs);
+    return t || null;
+  }
+
+  toJSON() {
+    return this.data;
+  }
+}
+
+/** A stable, non-reversible key for a client address, so raw IPs are never stored. */
+export async function clientKey(ip) {
+  const bytes = new TextEncoder().encode(`floating-bridge:${ip || 'unknown'}`);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+}
+
+export function tooManyMessage(bucket, retryAfterSec) {
+  const mins = Math.max(1, Math.ceil(retryAfterSec / 60));
+  return bucket === 'create'
+    ? `Too many rooms created from this network. Try again in about ${mins} minute${mins === 1 ? '' : 's'}.`
+    : `Too many unknown room codes from this network. Try again in about ${mins} minute${mins === 1 ? '' : 's'}.`;
+}
