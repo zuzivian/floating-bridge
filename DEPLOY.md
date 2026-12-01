@@ -24,11 +24,7 @@ The static table (`web/`) is hosted separately on Vercel at bridge.natwong.dev. 
    ```sh
    curl -X POST https://floating-bridge-rooms.<your-subdomain>.workers.dev/api/rooms
    ```
-6. **Paste the URL.** Put it in `web/config.js`:
-   ```js
-   export const ROOM_SERVER_URL = 'https://floating-bridge-rooms.<your-subdomain>.workers.dev';
-   ```
-   Either commit that line yourself or send the URL to Sinny. That's the only place it lives.
+6. **Set the URL.** It lives in one place, `DEPLOYED_ROOM_SERVER` in `web/config.js`, and is set to `https://floating-bridge-rooms.sgbridge.workers.dev` (deployed 30 Nov 2026). Pages served from localhost keep using the local Node server.
 
 ## Allowed origins
 
