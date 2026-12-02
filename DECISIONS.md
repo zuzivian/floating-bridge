@@ -48,3 +48,13 @@ One line per real tradeoff. Newest at the bottom.
 - 2026-12-01 · PWA (Phase 3 option A): hand-written service worker, no Workbox. Each version serves only from its own cache, so there are never mixed files. Cross-origin, `/api/` and non-GET requests always go to the network. `VERSION` is a hash of the shell, enforced by a test. Updates wait, are offered in the menu only between hands, and activate on the player's tap (`SKIP_WAITING`), so nothing ever reloads mid-hand.
 - 2026-12-01 · Fonts, revisited: no WOFF2 encoder or subsetter was available offline, so two small in-repo scripts do the job (no dependencies). `scripts/subset-font.mjs` empties unused glyph outlines, keeping glyph IDs so the layout tables stay valid. It keeps the outputs of the browser's default GSUB features and trims the cmap to Latin-1, a few common Latin Extended-A letters, punctuation, arrows and suits; other characters fall back to the system font. `scripts/make-woff.mjs` writes WOFF2 using the null transform that CFF fonts use. All three weights stay, because all three are used. Total size went from 720 KB to 238 KB, against a 250 KB budget that a test enforces. `scripts/check-font-subset.cjs` shows the renders are pixel-identical to the originals.
 - 2026-12-01 · iPhone launch screens are pre-rendered PNGs for seven portrait sizes, about 1.3 MB in total. iOS fetches them only when the app is added to the home screen, so they aren't precached. iPads show the background colour instead. No Web Push yet: it needs VAPID keys as a Worker secret, which waits for Nat.
+- 2026-12-01 · iOS polish:
+  - Text follows iOS Dynamic Type (`font: -apple-system-body`), so all rem-sized text scales; card faces stay fixed.
+  - Phones held sideways get a two-column layout, with the sign and score beside the table, so the trick and hand fit without scrolling.
+  - With large text on short screens, vertical scrolling is allowed but sideways overflow never is. `scripts/layout-check.cjs` checks this across 8 sizes × 3 text sizes.
+  - Tap targets are at least 44 px. There's no double-tap zoom, tap flash or callout on game controls.
+  - The screen wake lock is held only while a hand or the hot-seat hand-over is on screen.
+- 2026-12-01 · iOS research, from Minny via Fleet Ops (web sources, not a device test):
+  - Before iOS 18.4, the wake lock in Home Screen apps resolves but doesn't stop dimming (WebKit 254545). Nothing to work around: on those versions it's a harmless no-op.
+  - Dynamic Type covers sizes up to 200%. Layout check: no sideways overflow at any size; vertical scrolling is allowed at 200%.
+  - The rotation-desync bug (WebKit 322083) gets a 50 ms viewport-tag nudge, in the installed app only.

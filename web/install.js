@@ -14,3 +14,14 @@ export function shouldShowInstallHint(env) {
   const otherBrowser = /CriOS|FxiOS|EdgiOS|OPiOS|GSA\//.test(ua);
   return !otherBrowser;
 }
+
+/**
+ * Keep the screen awake while a hand is being played, or while the hot-seat screen waits for the next
+ * player, so the phone doesn't dim mid-hand. Never while the app is in the background or between hands.
+ * @param {{ phase?: string|null, handoff?: boolean, visible: boolean }} s
+ */
+export function shouldKeepAwake(s) {
+  if (!s.visible) return false;
+  if (s.handoff) return true;
+  return !!s.phase && s.phase !== 'done';
+}

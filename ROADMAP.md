@@ -20,7 +20,7 @@ Status key: ✅ done on `master` · 🟡 built, not yet live · ⬜ not started
 | Rules engine: bidding, partner call, trick play, wash, scoring, house-rule settings | ✅ | `engine/`, 160 tests, including the 49-case rules catalogue |
 | Play against three bots | ✅ | Tournament-tuned bidding; play heuristics from research |
 | How-to-play, hints, keyboard and screen-reader play, four-colour suits | ✅ | WCAG AA contrast; live-region announcements |
-| Static hosting at bridge.natwong.dev | ⬜ | Sinny/ops-bus: Vercel serving the repo root, no build step (DEPLOY.md, "Static site") |
+| Static hosting at bridge.natwong.dev | ✅ | Live: Vercel serves the repo root with no build step (DEPLOY.md, "Static site") and deploys `master` |
 | **Local hot-seat play** (2–4 people sharing one device) | ✅ | PR #29. Earlier plan: Needs a "pass the device" screen between turns that hides the previous hand, a seat picker (which seats are human), and per-seat partner knowledge shown only to the player at the screen. About one PR, all client-side, reusing `playerView` for each seat in turn. |
 | Installable web app (manifest, icon, offline bots) | ✅ | PR #36: manifest, original icon set, iPhone launch screens, and a service worker so bots and hot-seat play offline. It never caches room-server or API calls, and updates are offered in the menu between hands and wait for a tap. There's also an iOS "Add to Home Screen" hint in the menu. Chromium reports it installable. Still worth doing: a check on a real iPhone. |
 
@@ -34,17 +34,17 @@ Status key: ✅ done on `master` · 🟡 built, not yet live · ⬜ not started
 
 **Goal:** friends play together from their own devices using a room link. The server holds the only full state, and each device only ever sees its own hand.
 
-Most of this is already built (slice 3, PR #22) and goes live when Nat deploys the Cloudflare Worker by hand, following DEPLOY.md.
+Live since 30 Nov 2026: the Worker deploys from `master` (DEPLOY.md), and Nat's two-browser smoke test passed.
 
 | Item | Status | Notes |
 | --- | --- | --- |
-| Rooms by 5-character code and share link (`?room=CODE`) | 🟡 | Built and tested, including a two-browser end-to-end test |
-| Hidden hands enforced server-side (`playerView` per socket) | 🟡 | Leak test over full hands, mutation-checked |
-| Reconnect with a seat token; same seat, same hand | 🟡 | Exponential backoff; several tabs per seat |
-| Bot takes a dropped seat after 90 s; owner reclaims it on return | 🟡 | Covered in the help dialog too |
-| Spectators (no hands shown) | 🟡 | |
-| Abuse limits per connection: 20 msg/s, 4 KB per message, 24 connections per room, cleaned names, whitelisted config, Origin allow-list | 🟡 | |
-| Idle rooms deleted after 24 h | 🟡 | Durable Object alarm |
+| Rooms by 5-character code and share link (`?room=CODE`) | ✅ | Built and tested, including a two-browser end-to-end test |
+| Hidden hands enforced server-side (`playerView` per socket) | ✅ | Leak test over full hands, mutation-checked |
+| Reconnect with a seat token; same seat, same hand | ✅ | Exponential backoff; several tabs per seat |
+| Bot takes a dropped seat after 90 s; owner reclaims it on return | ✅ | Covered in the help dialog too |
+| Spectators (no hands shown) | ✅ | |
+| Abuse limits per connection: 20 msg/s, 4 KB per message, 24 connections per room, cleaned names, whitelisted config, Origin allow-list | ✅ | |
+| Idle rooms deleted after 24 h | ✅ | Durable Object alarm |
 | **First real deploy** of the Worker | ✅ | Nat deployed it on 30 Nov 2026, to `floating-bridge-rooms.sgbridge.workers.dev` |
 | **Automatic deploys** | ✅ | Cloudflare Workers Builds deploys every merge to `master`. `npm test` must pass first, or the deploy is blocked. A manual `npx wrangler@4 deploy` is kept as a fallback (DEPLOY.md). |
 | Worker URL in `web/config.js` | ✅ | PR #31. localhost keeps the local server. |
@@ -113,10 +113,10 @@ Game Center offers matchmaking, turn-based matches, leaderboards and achievement
 3. **C is not recommended for now.** It duplicates the UI, throws away the accessibility work, and buys polish we don't need yet. Revisit only if web-view performance or VoiceOver on real devices proves inadequate.
 
 ### What has to be true before starting Phase 3
-- [ ] Phase 1 is live at bridge.natwong.dev.
+- [x] Phase 1 is live at bridge.natwong.dev.
 - [x] Phase 2 is live on the deployed Worker, and real two-device games have been played.
 - [x] Original app icon and art exist (`web/art/icon.svg`, `web/icons/`).
-- [ ] **For A:** nothing else. It needs no accounts and no spend, so it can start once Phases 1–2 are live.
+- [x] **For A:** nothing else. It needs no accounts and no spend. Built in PR #36; iOS polish followed it (landscape and short screens, Dynamic Type, touch handling, screen wake lock).
 - [ ] **For B:**
   - Nat approves enrolling in the Apple Developer Program (99 USD/year).
   - A privacy policy page exists.
