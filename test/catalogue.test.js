@@ -1,7 +1,7 @@
 // The 49-case rules test catalogue (ops-bus research/bridge/test-catalogue.md, 29 Nov 2026),
 // one test per case, numbered as in the catalogue. Where this engine's defaults differ from the
 // catalogue's *proposed* defaults, the case is tested under the matching setting and the
-// difference is named; cases for features we don't have are marked todo. Behaviour is unchanged.
+// difference is named; cases for features we don't have are marked todo (none are left). Behaviour is unchanged.
 //
 // Seats: 0 = South, 1 = West, 2 = North, 3 = East (clockwise: S → W → N → E).
 import { test, describe } from 'node:test';
@@ -20,6 +20,7 @@ import {
   RulesError,
 } from '../engine/rules.js';
 import { handPoints, fullDeck } from '../engine/cards.js';
+import { newMatch, recordHand, matchOver, matchWinners } from '../engine/match.js';
 
 const S = 0;
 const W = 1;
@@ -361,7 +362,22 @@ describe('catalogue: scoring and session', () => {
     assert.deepEqual(score('7NT', 5).points, [0, 128, 0, 128]);
   });
 
-  test.todo('49. sessions of four scored deals, washes excluded, highest total wins, ties shared — NOT IMPLEMENTED: tables keep a running tally with no session end');
+  test('49. sessions of four scored deals, washes excluded, highest total wins, ties shared', () => {
+    // A wash redeals inside the same game, so a session only ever counts hands that reached a result.
+    let s = newGame({ seed: 'cat-49', dealer: N, config: { washRule: 'optional', washThreshold: 4 } });
+    const washer = [0, 1, 2, 3].find((p) => canWash(playerView(s, p), p));
+    if (washer !== undefined) {
+      const dealBefore = s.dealNumber;
+      s = applyAction(s, { type: 'wash', player: washer });
+      assert.equal(s.dealNumber, dealBefore + 1);
+      assert.equal(s.result, null, 'a washed deal has no result to count');
+    }
+    let m = newMatch(4);
+    const fake = (winners) => ({ phase: 'done', config: { scoring: 'hands' }, result: { winners, points: [0, 0, 0, 0] } });
+    for (const w of [[S, N], [W, E], [S, W], [N, E]]) m = recordHand(m, fake(w));
+    assert.equal(matchOver(m), true, 'four scored deals end the session');
+    assert.deepEqual(matchWinners(m), [S, W, N, E], 'ties are shared');
+  });
 
   test('sanity: the fixtures use 52 distinct cards', () => {
     assert.deepEqual(new Set(HANDS.flat()), new Set(fullDeck()));

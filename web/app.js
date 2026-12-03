@@ -15,12 +15,12 @@ import {
   callableCards,
   ALL_BIDS,
   RulesError,
-  addToTally,
 } from '../engine/rules.js';
 import { botAction } from '../engine/bots.js';
 import { needsHandoff, nextViewer, humanSeats } from '../engine/hotseat.js';
 import { SUIT_SYMBOL, rankOf, suitOf, cardLabel, cardName, bidName, strainName, handPoints, RANKS } from '../engine/cards.js';
 import { contractProgress, statusItems, seatRole } from '../engine/summary.js';
+import { newMatch, recordHand, matchOver, matchWinners, standings, cleanMatchLength } from '../engine/match.js';
 import { ROOM_SERVER_URL } from './config.js';
 import { shouldShowInstallHint, shouldKeepAwake } from './install.js';
 
@@ -126,15 +126,31 @@ function readConfig() {
     noTrumpLeader: $('#opt-ntlead').value,
     revealWhenDefendersNeedOne: $('#opt-reveal').checked,
     scoring: $('#opt-scoring').value,
+    matchLength: cleanMatchLength($('#opt-match').value),
   };
+}
+
+/** Local play: start a new match on the first hand, or once the last one finished. */
+function ensureLocalMatch() {
+  if (!local.match || matchOver(local.match)) local.match = newMatch(readConfig().matchLength);
+  syncMatch(local.match);
+}
+
+/** The match as the UI shows it, from local play or from the room server. */
+function syncMatch(m) {
+  ui.match = { length: m.length, hands: m.hands, tally: [...m.tally], over: m.over ?? matchOver(m), winners: m.winners ?? matchWinners(m) };
+  ui.tally = ui.match.tally;
+  ui.handsPlayed = ui.match.hands;
 }
 
 function startLocalHand() {
   clearTimeout(local.timer);
+  ensureLocalMatch();
   local.dealer = (local.dealer + 1) % 4;
   const seedText = $('#opt-seed').value.trim();
   const seed = seedText || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  local.state = newGame({ seed, dealer: local.dealer, config: readConfig() });
+  const { matchLength, ...rules } = readConfig(); // the match length is a table setting, not a rule
+  local.state = newGame({ seed, dealer: local.dealer, config: rules });
   local.humans = humanSeats($('#opt-humans').value);
   ui.showLastTrick = false;
   ui.message = '';
@@ -221,8 +237,8 @@ function localAct(action) {
   else if (needsHandoff(local.state, local.humans, ui.me)) beginHandoff(nextViewer(local.state, local.humans, ui.me), trickEnded ? TRICK_PAUSE : 0);
   else if (ui.me !== null) setView(playerView(local.state, ui.me));
   if (local.state.phase === 'done' && before.phase !== 'done') {
-    ui.handsPlayed++;
-    addToTally(ui.tally, local.state);
+    local.match = recordHand(local.match, local.state);
+    syncMatch(local.match);
     setTimeout(showResult, TRICK_PAUSE);
   }
   render();
@@ -322,8 +338,12 @@ const online = {
     const wasDone = ui.view?.phase === 'done';
     ui.me = m.you;
     ui.roster = m.roster;
-    ui.tally = m.tally;
-    ui.handsPlayed = m.handNo;
+    if (m.match) syncMatch({ ...m.match, tally: m.tally });
+    else {
+      ui.match = null;
+      ui.tally = m.tally;
+      ui.handsPlayed = m.handNo;
+    }
     ui.spectators = m.spectators;
     ui.config = m.config;
     ui.message = '';
@@ -350,6 +370,7 @@ async function joinRoom(code, name) {
   ui.me = null;
   ui.roster = null;
   ui.tally = [0, 0, 0, 0];
+  ui.match = null;
   ui.message = '';
   const url = new URL(location.href);
   url.searchParams.set('room', code);
@@ -373,6 +394,7 @@ function leaveRoom() {
   ui.roster = null;
   ui.tally = [0, 0, 0, 0];
   ui.handsPlayed = 0;
+  local.match = null; // back to the table: a fresh local match
   startLocalHand();
 }
 
@@ -836,7 +858,7 @@ function renderLedger(v) {
   $('#auction-sum').textContent = `Auction · ${plural(auction.length, 'call')}`;
   $('#auction').replaceChildren(...auction.map((a) => el('li', {}, el('span', {}, nameOf(a.player)), ' ', bidLabel(a.bid))));
   const scoring = (ui.mode === 'online' ? ui.config?.scoring : readConfig().scoring) || 'hands';
-  $('#scores-sum').textContent = `${scoring === 'points' ? 'Points' : 'Hands won'} · ${plural(ui.handsPlayed, 'hand')} played`;
+  $('#scores-sum').textContent = `${scoring === 'points' ? 'Points' : 'Hands won'} · ${matchLabel()}`;
   const best = Math.max(...ui.tally);
   $('#scores-body').replaceChildren(
     el('ol', { class: 'scoreboard' }, [0, 1, 2, 3].map((i) => el('li', { class: best > 0 && ui.tally[i] === best ? 'lead' : '' }, el('span', {}, nameOf(i)), el('strong', {}, String(ui.tally[i]))))),
@@ -845,33 +867,107 @@ function renderLedger(v) {
   $('#watching').textContent = ui.spectators ? `${ui.spectators} watching` : '';
 }
 
+/** "Hand 2 of 4", "Match over", or "3 hands played" for a running tally. */
+function matchLabel() {
+  const m = ui.match;
+  if (!m) return `${plural(ui.handsPlayed, 'hand')} played`;
+  if (m.length === 0) return `${plural(m.hands, 'hand')} played`;
+  if (m.over) return `match over (${m.length} hands)`;
+  return `hand ${Math.min(m.hands + (ui.view && ui.view.phase !== 'done' ? 1 : 0), m.length)} of ${m.length}`;
+}
+
+/** Names in a sentence: "North and you", never "North and You". */
+const joinNames = (seats) => {
+  const n = seats.map((p, i) => (p === ui.me && i > 0 ? 'you' : nameOf(p)));
+  return n.length <= 2 ? n.join(' and ') : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
+};
+
+/** The end-of-hand dialog: who won, how the tricks fell against the target, the partner reveal, and the match. */
 function showResult() {
   const v = ui.view;
   if (!v || v.phase !== 'done') return;
   const r = v.result;
-  const youWon = ui.me !== null && r.winners.includes(ui.me);
-  const side = r.declarerSide.map(nameOf).join(' + ');
-  const title = hotSeat()
-    ? `${r.winners.map(nameOf).join(' and ')} win${r.winners.length === 1 ? 's' : ''} this hand`
-    : ui.me === null
+  const m = ui.match;
+  const points = v.config.scoring === 'points';
+  const me = ui.me;
+  const youWon = me !== null && r.winners.includes(me);
+  const over = !!m && m.over;
+  const watching = hotSeat() || me === null;
+  // When the match ends, the card leads with the match result; the last hand becomes the subtitle.
+  const matchWin = over && me !== null && m.winners.includes(me);
+  const tone = watching ? 'neutral' : (over ? matchWin : youWon) ? 'win' : 'lose';
+  const handTitle = hotSeat()
+    ? `${joinNames(r.winners)} win${r.winners.length === 1 ? 's' : ''}!`
+    : me === null
       ? `Contract ${r.made ? 'made' : 'defeated'}`
       : youWon
-        ? 'You win this hand'
-        : 'You lose this hand';
-  $('#result-body').replaceChildren(
-    el('h2', { id: 'result-title' }, title),
-    el('p', {}, `${side} bid `, bidLabel(r.bid), ` and needed ${r.needed} tricks. They took ${r.declarerTricks}: contract ${r.made ? 'made' : 'defeated'}.`),
-    el('p', { class: 'muted' }, `Partner card was ${cardLabel(v.partnerCard)} (${nameOf(v.partner)}).`),
-    v.config.scoring === 'points'
-      ? el('p', {}, r.made
-          ? `${side} score ${r.points[r.declarerSide[0]]} point${r.points[r.declarerSide[0]] === 1 ? '' : 's'} each.`
-          : `Each defender scores ${r.points[r.defenders[0]]} point${r.points[r.defenders[0]] === 1 ? '' : 's'} (${r.needed - r.declarerTricks} short).`)
-      : '',
+        ? 'You win the hand!'
+        : 'You lose the hand';
+  const title = !over
+    ? handTitle
+    : m.winners.length === 4
+      ? 'The match is a four-way tie!'
+      : watching || !matchWin
+        ? `${joinNames(m.winners)} ${m.winners.length === 1 ? 'wins' : 'share'} the match`
+        : m.winners.length === 1
+          ? 'You win the match!'
+          : `You share the match with ${joinNames(m.winners.filter((p) => p !== me))}!`;
+  const sideNames = joinNames(r.declarerSide);
+  const handSub = r.made
+    ? `${sideNames} bid ${bidName(r.bid)} and made it: ${r.declarerTricks} of ${r.needed} tricks.`
+    : `${sideNames} bid ${bidName(r.bid)} and fell ${r.needed - r.declarerTricks} short: ${r.declarerTricks} of ${r.needed} tricks.`;
+  const sub = over ? `Last hand: ${handSub}` : handSub;
+
+  // Thirteen slots: the declarer side's tricks fill from the left, the defenders' from the right;
+  // the target line sits after the trick the declarer side needed.
+  const slots = el(
+    'div',
+    { class: 'result-tricks', 'aria-hidden': 'true', style: `--need:${r.needed}` },
+    Array.from({ length: 13 }, (_, i) => el('i', { class: `${i < r.declarerTricks ? 'decl' : 'def'}${i === r.needed - 1 ? ' target' : ''}` })),
   );
+  const gain = (p) => (points ? r.points[p] : r.winners.includes(p) ? 1 : 0);
+  const unit = points ? 'point' : 'hand';
+  const scored = r.winners.length ? `${joinNames(r.winners)}: +${plural(gain(r.winners[0]), unit)} each` : '';
+
+  const rows = m ? standings(m) : [0, 1, 2, 3].map((seat) => ({ seat, score: ui.tally[seat], rank: 0 }));
+  const table = el(
+    'ol',
+    { class: 'result-standings', 'aria-label': over ? 'Final standings' : 'Standings' },
+    rows.map((row) =>
+      el(
+        'li',
+        { class: `${over && row.rank === 1 ? 'champ' : ''}${row.seat === me ? ' me' : ''}` },
+        el('span', { class: 'rank', 'aria-hidden': 'true' }, over ? String(row.rank) : ''),
+        el('span', { class: 'who' }, nameOf(row.seat)),
+        gain(row.seat) ? el('span', { class: 'delta' }, `+${gain(row.seat)}`) : el('span', { class: 'delta' }),
+        el('strong', {}, String(row.score)),
+      ),
+    ),
+  );
+  $('#result-dialog').className = `result result-${tone}${over ? ' result-over' : ''}`;
+  $('#result-body').replaceChildren(
+    el(
+      'header',
+      { class: 'result-banner' },
+      el('span', { class: 'result-kicker' }, m && m.length ? (over ? `Hand ${m.length} of ${m.length}` : `Hand ${m.hands} of ${m.length}`) : `Hand ${ui.handsPlayed}`),
+      el('h2', { id: 'result-title' }, title),
+      el('p', { id: 'result-sub' }, sub),
+    ),
+    slots,
+    el(
+      'dl',
+      { class: 'result-facts' },
+      el('div', {}, el('dt', {}, 'Contract'), el('dd', {}, bidLabel(r.bid), ` by ${nameOf(v.declarer)}`)),
+      el('div', {}, el('dt', {}, 'Partner'), el('dd', {}, cardText(v.partnerCard), v.partner === v.declarer ? ' (played alone)' : v.partner === me ? ' was you' : ` was ${nameOf(v.partner)}`)),
+      scored ? el('div', {}, el('dt', {}, 'Scored'), el('dd', {}, scored)) : '',
+    ),
+    el('h3', { class: 'result-h' }, over ? 'Final standings' : m && m.length === 0 ? 'Running tally' : 'Match so far'),
+    table,
+  );
+  $('#btn-next').textContent = over ? 'New match' : 'Next hand';
   $('#btn-next').hidden = ui.mode === 'online' && ui.me === null;
   if (!$('#result-dialog').open) $('#result-dialog').showModal();
 }
-
 
 // ---------- preferences, plain-language help, board description, hints ----------
 
@@ -1037,6 +1133,9 @@ function openHelp() {
     el('li', {}, cfg.scoring === 'points'
       ? 'Scoring: a made contract earns each of the declaring side 1, 2, 4, 8, 16, 32 or 64 points for bids of 1 to 7. A defeated one earns each defender points on the same scale for each trick short (1 short = 1, 2 short = 2, 3 short = 4…).'
       : 'Scoring: each player on the winning side gets one hand won.'),
+    el('li', {}, (ui.mode === 'online' ? ui.match?.length : cfg.matchLength) === 0
+      ? 'Matches: no end; the table keeps a running tally.'
+      : `Matches: ${ui.mode === 'online' ? ui.match?.length ?? 4 : cfg.matchLength} scored hands (washes don't count). The highest total wins, and ties share the win.`),
   );
   $('#help-dialog').querySelector('[data-rule="trump"]').hidden = !cfg.trumpMustBeBroken;
   $('#help-dialog').querySelector('[data-rule="ntlead"]').textContent =
