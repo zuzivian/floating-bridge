@@ -447,7 +447,7 @@ export class Room {
       config: d.config,
       handNo: d.handNo,
       tally: d.match.tally,
-      match: { length: d.match.length, hands: d.match.hands, over: matchOver(d.match), winners: matchWinners(d.match) },
+      match: { length: d.match.length, hands: d.match.hands, over: matchOver(d.match), winners: matchWinners(d.match), history: d.match.history || [] },
       ratingChange: d.lastRating && d.lastRating.hand === d.handNo ? d.lastRating.deltas : null,
       pushOn: you !== null && !!d.seats[you]?.push, // whether your seat has notifications on (never the subscription itself)
       view: d.game ? playerView(d.game, you) : null,

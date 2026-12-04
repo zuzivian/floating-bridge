@@ -4,6 +4,9 @@
 
 import { addToTally } from './rules.js';
 
+// The match's hands, newest last, for the "This match" list. A running tally keeps only the latest.
+export const HISTORY_MAX = 20;
+
 export const MATCH_LENGTHS = [0, 4, 8]; // 0 = no end: a running tally, as before matches existed
 export const DEFAULT_MATCH_LENGTH = 4;
 
@@ -13,7 +16,7 @@ export function cleanMatchLength(n) {
 }
 
 export function newMatch(length = DEFAULT_MATCH_LENGTH) {
-  return { length: cleanMatchLength(length), hands: 0, tally: [0, 0, 0, 0] };
+  return { length: cleanMatchLength(length), hands: 0, tally: [0, 0, 0, 0], history: [] };
 }
 
 export const matchOver = (m) => m.length > 0 && m.hands >= m.length;
@@ -24,7 +27,20 @@ export function recordHand(match, game) {
   if (matchOver(match)) return match;
   const tally = [...match.tally];
   addToTally(tally, game);
-  return { ...match, hands: match.hands + 1, tally };
+  const before = match.tally;
+  const r = game.result;
+  const entry = {
+    hand: match.hands + 1,
+    bid: r.bid,
+    declarer: game.declarer,
+    partner: game.partner === game.declarer ? null : game.partner, // null: played alone
+    made: r.made,
+    tricks: r.declarerTricks,
+    needed: r.needed,
+    gains: tally.map((t, i) => t - before[i]),
+  };
+  const history = [...(match.history || []), entry].slice(-HISTORY_MAX);
+  return { ...match, hands: match.hands + 1, tally, history };
 }
 
 /** Seats in order of score, with standard competition ranks (1, 1, 3, 4): ties share a rank. */

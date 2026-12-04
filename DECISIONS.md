@@ -95,3 +95,4 @@ One line per real tradeoff. Newest at the bottom.
   - Weak hands showed no measurable change either way. A weak hand's result mostly depends on the other three players.
   - CONTRACT_EDGE in the ratings stays as fitted: levels 1 to 3 hardly moved, and level 4 and above are now rarer.
 - 2026-12-04 · The end-of-hand recap is collapsed by default, so the result card stays short. It's a pure function (`handRecap`) of the finished view, which is public by then. A global leaderboard is skipped: it would publish user-chosen names, so it needs the Report flow first.
+- 2026-12-04 · Match history lives in the match object (`engine/match.js`, `history`), so local and online play share one pure, tested code path. It keeps the last 20 hands, which covers 4- and 8-hand matches and caps a running tally. Each entry stores seats, not names: names are drawn at display time, so Hide name and renames apply to past hands too. Rooms saved before this start with an empty history.
