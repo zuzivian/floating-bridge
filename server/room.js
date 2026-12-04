@@ -9,6 +9,9 @@
 import { newGame, applyAction, playerView, RulesError, DEFAULT_CONFIG } from '../engine/rules.js';
 import { newMatch, recordHand, matchOver, matchWinners, cleanMatchLength } from '../engine/match.js';
 import { botAction } from '../engine/bots.js';
+import { cleanName } from '../engine/names.js';
+
+export { cleanName };
 import { isRated } from '../engine/rating.js';
 import { PLAYER_ID_RE, publicRating } from './ratings.js';
 
@@ -32,14 +35,6 @@ function randomBytes(n) {
 export const newToken = () => [...randomBytes(16)].map((x) => x.toString(16).padStart(2, '0')).join('');
 export const newRoomCode = () => [...randomBytes(5)].map((x) => CODE_ALPHABET[x % CODE_ALPHABET.length]).join('');
 const newSeed = () => newToken();
-
-export function cleanName(name) {
-  const n = String(name ?? '')
-    .replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
-    .trim()
-    .slice(0, 20);
-  return n || 'Player';
-}
 
 function cleanConfig(cfg = {}) {
   const out = {};

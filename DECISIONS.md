@@ -61,6 +61,11 @@ One line per real tradeoff. Newest at the bottom.
 - 2026-12-03 · Matches (case 49), approved by Nat: 4 scored hands by default (8 or a running tally in Rules). Washes never count, the highest total wins, and ties share first place with standard competition ranks. The length changes only between matches. Old saved rooms carry their tally on as an open-ended match.
 - 2026-12-03 · End-of-hand card, at Nat's request ("nicer win/lose dialogs"). It shows the outcome, the 13 tricks against the target, the contract, partner and score, and the match standings with this hand's gains. When a match ends, it leads with the match result.
 - 2026-12-03 · Ratings plan (Nat's choices): an anonymous random player ID per device, with ratings held by the room server. Only online hands with at least two humans count.
+- 2026-12-04 · Name moderation:
+  - A blocked name is shown as "Player" rather than refused, so joining never fails because of a name. The page warns first.
+  - The blocklist is small and hand-tuned, not a library or service. Words that occur inside real names (shit in Yoshitaka, porn in Pornchai, sohai in Sohail, wank in Swankie) count only as whole words; only unambiguous compounds like bullshit and wanker match anywhere. A test of names from the audience must pass. "Dick" isn't blocked because it's a real name (Dick Lee). The cost: the whole word alone is blocked even when it is a name, e.g. "Kanina".
+  - "Hide name" is per device and keyed by the name string, with no player IDs. Hiding doesn't reach the other player or the server, so it can't be used to harass.
+  - Report is left until there's a place to send reports, which is needed for the App Store.
 - 2026-12-04 · Ratings, the model: Elo on the mean rating of each side, with a fixed edge for the contract so harder contracts pay more.
   - The edge is fitted to bot self-play (`scripts/calibrate-ratings.mjs`). Equal sides make 1-level contracts 92% of the time, 3-level 72% and 5-level 13%. A bare 1-level make earns about +2 and a 5-level make about +14 (K 20); going down in a big contract costs little.
   - The margin multiplies the change by 0.25 per extra trick, capped at ×2.
