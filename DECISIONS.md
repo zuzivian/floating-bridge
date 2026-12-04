@@ -60,6 +60,6 @@ One line per real tradeoff. Newest at the bottom.
   - The rotation-desync bug (WebKit 322083) gets a 50 ms viewport-tag nudge, in the installed app only.
 - 2026-12-04 · Name moderation:
   - A blocked name is shown as "Player" rather than refused, so joining never fails because of a name. The page warns first.
-  - The blocklist is small and hand-tuned, not a library or service. Short words count only as whole words to avoid the Scunthorpe problem. "Dick" isn't blocked because it's a real name (Dick Lee).
+  - The blocklist is small and hand-tuned, not a library or service. Words that occur inside real names (shit in Yoshitaka, porn in Pornchai, sohai in Sohail, wank in Swankie) count only as whole words; only unambiguous compounds like bullshit and wanker match anywhere. A test of names from the audience must pass. "Dick" isn't blocked because it's a real name (Dick Lee). The cost: the whole word alone is blocked even when it is a name, e.g. "Kanina".
   - "Hide name" is per device and keyed by the name string, with no player IDs. Hiding doesn't reach the other player or the server, so it can't be used to harass.
   - Report is left until there's a place to send reports, which is needed for the App Store.

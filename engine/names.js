@@ -20,16 +20,18 @@ export const FALLBACK_NAME = 'Player';
 // one without is matched with every run cut to one, so "fuuuck" still matches "fuck" while
 // "nigger" never shrinks into "niger".
 const ANYWHERE = [
-  'fuck', 'fck', 'cunt', 'motherf', 'bitch', 'whore', 'slut', 'shit', 'asshole', 'bastard', 'pussy', 'dildo', 'wank', 'porn',
+  'fuck', 'fck', 'cunt', 'motherf', 'bitch', 'whore', 'bullshit', 'shithead', 'asshole', 'bastard', 'pussy', 'dildo', 'wanker', 'porno',
   'nigger', 'nigga', 'faggot', 'retard', 'rapist', 'hitler', 'tranny', 'paedo', 'paedophile', 'pedophile',
   // Singlish, Hokkien, Cantonese and Malay
-  'chibai', 'cheebye', 'lanjiao', 'lanjiu', 'kanina', 'kanineh', 'pukimak', 'sohai', 'diulei', 'nabei',
+  'chibai', 'cheebye', 'lanjiao', 'lanjiu', 'kanineh', 'pukimak', 'diulei',
 ];
 
-// Short words that also sit inside innocent words and names (Dickens, peacock, Fukuda, Nazir,
-// therapist), so they count only as a whole word or as the whole name.
+// Words that also sit inside innocent words and names (Dickens, peacock, Fukuda, Nazir, therapist,
+// Yoshitaka, Pornchai), so they count only as a whole word or as the whole name.
 const WORD = ['ass', 'cb', 'knn', 'kns', 'nnsb', 'fag', 'fuk', 'cock', 'tits', 'cum', 'jizz', 'sex', 'kkk', 'stfu',
-  'rape', 'nazi', 'pedo', 'spic', 'kike', 'chink', 'niga', 'puki', 'babi', 'penis', 'vagina'];
+  'rape', 'nazi', 'pedo', 'spic', 'kike', 'chink', 'niga', 'puki', 'babi', 'penis', 'vagina',
+  // Also inside real names: Yoshitaka, Pornchai, Swankie, Sohail, Slutsky, Nabeil.
+  'shit', 'shits', 'shitty', 'porn', 'wank', 'sohai', 'slut', 'sluts', 'kanina', 'nabei'];
 
 // Whole words that contain an ANYWHERE term but are fine.
 const ALLOWED = ['scunthorpe', 'shitake', 'shiitake', 'kshitij', 'cockburn', 'therapist', 'therapists'];
@@ -39,7 +41,7 @@ const LOOKALIKE = { 0: 'o', 1: 'i', 2: 'z', 3: 'e', 4: 'a', 5: 's', 6: 'g', 7: '
 // Invisible and direction-changing characters: zero-width spaces and joiners, bidi embeddings,
 // overrides and isolates, the BOM, soft hyphen, and tag characters. They let one name look like
 // another (or flip the text around it), so they are dropped along with control characters.
-const INVISIBLE = /[\u0000-\u001f\u007f-\u009f­؜ᅟᅠ᠎​-‏‪-‮⁠-⁯ㅤ︀-️﻿ﾠ]|\udb40[\udc00-\udc7f]/g;
+const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0]|\udb40[\udc00-\udc7f]/g;
 
 const collapse = (s) => s.replace(/(.)\1+/g, '$1');
 const collapseTo2 = (s) => s.replace(/(.)\1{2,}/g, '$1$1');
