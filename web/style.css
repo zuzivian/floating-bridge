@@ -805,3 +805,23 @@ body.four-colour .card.suit-D, body.four-colour .bid.strain-D, body.four-colour 
   .hand.your-turn button.card.selected { transform: none; }
   button:active:not(:disabled) { transform: none; }
 }
+
+/* ---------- result card: "How the hand went" ---------- */
+.result-recap { margin-top: 12px; border: var(--line) solid var(--ink); border-radius: 12px; background: var(--paper); }
+.result-recap > summary { cursor: pointer; padding: 10px 12px; font-weight: 700; min-height: 44px; box-sizing: border-box; }
+.result-recap > summary .muted { font-weight: 400; }
+.recap-tricks { list-style: none; margin: 0; padding: 0 8px 8px; display: grid; gap: 4px; max-height: 50vh; overflow-y: auto; }
+.recap-tricks li {
+  display: grid; grid-template-columns: 1.6em 1fr auto; gap: 2px 8px; align-items: baseline;
+  padding: 4px 6px; border-radius: 8px; border-left: 6px solid #cfd8d2;
+}
+.recap-tricks li.recap-declarer { border-left-color: var(--amber, #f2b04a); }
+.recap-n { font-weight: 700; text-align: right; }
+.recap-plays { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.recap-play { white-space: nowrap; }
+.recap-play.won { font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+.recap-who { font-size: 0.85em; }
+.recap-winner { font-weight: 700; white-space: nowrap; }
+.recap-notes { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+.recap-note { font-size: 0.8em; padding: 0 6px; border: 2px solid var(--ink); border-radius: 999px; }
+.recap-note.note-decided { background: var(--ink); color: var(--paper); }

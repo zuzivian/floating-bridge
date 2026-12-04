@@ -89,3 +89,9 @@ One line per real tradeoff. Newest at the bottom.
   - At most one notification per turn; the topic header collapses unread ones.
   - Every push shows a notification, which Safari requires.
   - Opting in stretches the bot takeover from 90 seconds to 5 minutes. A notification is pointless if a bot has already played. Others may wait up to 5 minutes, which is the trade for not losing your seat.
+- 2026-12-04 · Bot tuning: two switches, both on, measured with a new paired A/B (`scripts/bot-ab.mjs`). It plays every deal with four baseline bots, then again with the new bot in one seat, so the cards are identical. The older tourney mostly cancels out under floating partners: baseline against baseline came out at exactly 40,000 to 40,000.
+  - `bidCaution`: each level above 3 needs half a trick more. 5-level contracts went from 30 to 6 per 4,000 hands, and their make rate from 13% to 50%. Level 4 went from 55% to 59%. Win rate +0.10 ±0.09 points.
+  - `smartDiscard`: when it can't follow, a bot keeps K-x and Q-x-x guards and its aces and kings, and empties a short suit it can ruff. Win rate +0.01 ±0.09 points, so it's neutral; it's kept because it stops bots throwing away honours a person would keep.
+  - Weak hands showed no measurable change either way. A weak hand's result mostly depends on the other three players.
+  - CONTRACT_EDGE in the ratings stays as fitted: levels 1 to 3 hardly moved, and level 4 and above are now rarer.
+- 2026-12-04 · The end-of-hand recap is collapsed by default, so the result card stays short. It's a pure function (`handRecap`) of the finished view, which is public by then. A global leaderboard is skipped: it would publish user-chosen names, so it needs the Report flow first.

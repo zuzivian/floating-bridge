@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 import { newGame, applyAction, playerView } from '../engine/rules.js';
 import { botAction } from '../engine/bots.js';
-import { contractProgress, statusItems, seatRole } from '../engine/summary.js';
+import { contractProgress, statusItems, seatRole, handRecap } from '../engine/summary.js';
 
 /** Let bots play from the start until `stop(state)` is true. */
 function playUntil(stop, { seed = 'summary-1', config = { washRule: 'off' } } = {}) {
@@ -112,4 +112,59 @@ describe('seatRole', () => {
     const outsider = [0, 1, 2, 3].find((p) => p !== s.declarer && p !== s.partner);
     assert.equal(seatRole(playerView(s, outsider), s.partner), s.partnerRevealed ? 'partner' : null);
   });
+});
+
+describe('handRecap', () => {
+  const finished = (seed) => {
+    let s = newGame({ seed, dealer: 0, config: { washRule: 'off' } });
+    for (let g = 0; s.phase !== 'done' && g < 2000; g++) {
+      for (const p of [0, 1, 2, 3]) {
+        const a = botAction(playerView(s, p));
+        if (a) {
+          s = applyAction(s, a);
+          break;
+        }
+      }
+    }
+    return playerView(s, 0);
+  };
+
+  test('null until the hand is over', () => {
+    assert.equal(handRecap(null), null);
+    assert.equal(handRecap(playerView(newGame({ seed: 1 }), 0)), null);
+  });
+
+  for (const seed of ['r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7', 'r8']) {
+    test(`a played hand (${seed}): 13 tricks, each note where it belongs`, () => {
+      const v = finished(seed);
+      const rc = handRecap(v);
+      assert.equal(rc.tricks.length, 13);
+      const r = v.result;
+      // Recount independently: the deciding trick is where either side first reaches its target.
+      let d = 0;
+      let f = 0;
+      let decided = null;
+      v.tricks.forEach((t, i) => {
+        if (r.declarerSide.includes(t.winner)) d++;
+        else f++;
+        if (decided === null && (d >= r.needed || f >= r.defendersNeeded)) decided = i + 1;
+      });
+      assert.equal(rc.decidedAt, decided);
+      const decidedNotes = rc.tricks.flatMap((t) => t.notes.filter((x) => x.kind === 'decided').map((x) => ({ ...x, n: t.n })));
+      assert.deepEqual(decidedNotes, [{ kind: 'decided', made: r.made, n: decided }]);
+      // The partner note sits on the trick with the called card, unless the declarer played alone.
+      const pIdx = v.tricks.findIndex((t) => t.cards.some((p) => p.card === v.partnerCard));
+      const partnerNotes = rc.tricks.filter((t) => t.notes.some((x) => x.kind === 'partner'));
+      if (r.declarerSide.length === 2) assert.deepEqual(partnerNotes.map((t) => t.n), [pIdx + 1]);
+      else assert.equal(partnerNotes.length, 0);
+      // At most one "trumps in", on the first trick holding a trump.
+      const tIdx = v.trump ? v.tricks.findIndex((t) => t.cards.some((p) => p.card.endsWith(v.trump))) : -1;
+      const trumpNotes = rc.tricks.filter((t) => t.notes.some((x) => x.kind === 'trumpsIn')).map((t) => t.n);
+      assert.deepEqual(trumpNotes, tIdx === -1 ? [] : [tIdx + 1]);
+      // Sides and the longest run agree with the winners.
+      for (const t of rc.tricks) assert.equal(t.side, r.declarerSide.includes(t.winner) ? 'declarer' : 'defenders');
+      const { side, from, to } = rc.bestRun;
+      for (let n = from; n <= to; n++) assert.equal(rc.tricks[n - 1].side, side);
+    });
+  }
 });

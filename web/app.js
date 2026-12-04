@@ -19,7 +19,7 @@ import {
 import { botAction } from '../engine/bots.js';
 import { needsHandoff, nextViewer, humanSeats } from '../engine/hotseat.js';
 import { SUIT_SYMBOL, rankOf, suitOf, cardLabel, cardName, bidName, strainName, handPoints, RANKS } from '../engine/cards.js';
-import { contractProgress, statusItems, seatRole } from '../engine/summary.js';
+import { contractProgress, statusItems, seatRole, handRecap } from '../engine/summary.js';
 import { newMatch, recordHand, matchOver, matchWinners, standings, cleanMatchLength } from '../engine/match.js';
 import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { PROVISIONAL_GAMES } from '../engine/rating.js';
@@ -1049,6 +1049,49 @@ function ratingFact() {
   );
 }
 
+/** "How the hand went": every trick, who led, who won, and the moments that mattered. Collapsed. */
+function recapEl(v) {
+  const rc = handRecap(v);
+  if (!rc) return '';
+  const short = (p) => (p === ui.me ? 'You' : nameOf(p));
+  const noteText = (x, t) =>
+    x.kind === 'partner'
+      ? `${short(x.player)} showed as partner`
+      : x.kind === 'trumpsIn'
+        ? `first trump, by ${short(x.player)}`
+        : x.made
+          ? 'contract made'
+          : 'contract beaten';
+  const run = rc.bestRun;
+  const runText = run && run.to - run.from >= 2 ? ` · ${run.side === 'declarer' ? 'declarers' : 'defenders'} took tricks ${run.from}–${run.to}` : '';
+  return el(
+    'details',
+    { class: 'result-recap' },
+    el('summary', {}, 'How the hand went', el('span', { class: 'muted' }, ` · settled on trick ${rc.decidedAt}${runText}`)),
+    el(
+      'ol',
+      { class: 'recap-tricks' },
+      rc.tricks.map((t) =>
+        el(
+          'li',
+          { class: `recap-${t.side}` },
+          el('span', { class: 'recap-n', 'aria-hidden': 'true' }, String(t.n)),
+          el('span', { class: 'sr-only' }, `Trick ${t.n}: `),
+          el(
+            'span',
+            { class: 'recap-plays' },
+            t.plays.map((p, i) =>
+              el('span', { class: `recap-play${p.player === t.winner ? ' won' : ''}` }, el('span', { class: 'recap-who' }, short(p.player)), ' ', cardText(p.card), i < 3 ? el('span', { class: 'sr-only' }, ', ') : ''),
+            ),
+          ),
+          el('span', { class: 'recap-winner' }, el('span', { class: 'sr-only' }, ', won by '), short(t.winner)),
+          t.notes.length ? el('span', { class: 'recap-notes' }, t.notes.map((x) => el('span', { class: `recap-note note-${x.kind}` }, noteText(x, t)))) : '',
+        ),
+      ),
+    ),
+  );
+}
+
 function showResult() {
   const v = ui.view;
   if (!v || v.phase !== 'done') return;
@@ -1130,6 +1173,7 @@ function showResult() {
     ),
     el('h3', { class: 'result-h' }, over ? 'Final standings' : m && m.length === 0 ? 'Running tally' : 'Match so far'),
     table,
+    recapEl(v),
   );
   $('#btn-next').textContent = over ? 'New match' : 'Next hand';
   $('#btn-next').hidden = ui.mode === 'online' && ui.me === null;
