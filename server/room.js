@@ -6,7 +6,8 @@
 //   connect / attach / disconnect / message / tick / nextAlarm / toJSON
 // All time-dependent methods take `now` (ms) so the logic is testable.
 
-import { newGame, applyAction, playerView, addToTally, RulesError, DEFAULT_CONFIG } from '../engine/rules.js';
+import { newGame, applyAction, playerView, RulesError, DEFAULT_CONFIG } from '../engine/rules.js';
+import { newMatch, recordHand, matchOver, matchWinners, cleanMatchLength } from '../engine/match.js';
 import { botAction } from '../engine/bots.js';
 import { cleanName } from '../engine/names.js';
 
@@ -63,13 +64,18 @@ export class Room {
       game: null,
       dealer: 3,
       handNo: 0,
-      tally: [0, 0, 0, 0],
+      match: newMatch(),
       botDueAt: null,
       seq: 0,
     });
   }
 
   static fromJSON(data) {
+    // Rooms stored before matches existed kept a bare running tally: carry it on as an open-ended match.
+    if (!data.match) {
+      data.match = { length: 0, hands: data.handNo || 0, tally: data.tally || [0, 0, 0, 0] };
+      delete data.tally;
+    }
     return new Room(data);
   }
 
@@ -178,6 +184,8 @@ export class Room {
         if (seat === null) return reply({ t: 'error', message: 'Sit down to start a hand' });
         if (d.game && d.game.phase !== 'done') return reply({ t: 'error', message: 'A hand is in progress' });
         d.config = { ...d.config, ...cleanConfig(msg.config) };
+        // A finished match (or the first hand) starts a new one, at the length asked for.
+        if (matchOver(d.match) || d.match.hands === 0) d.match = newMatch(cleanMatchLength(msg.config?.matchLength ?? d.match.length));
         d.dealer = (d.dealer + 1) % 4;
         d.handNo += 1;
         d.game = newGame({ seed: newSeed(), dealer: d.dealer, config: d.config });
@@ -223,7 +231,7 @@ export class Room {
     const before = d.game;
     d.game = applyAction(d.game, action);
     if (d.game.phase === 'done' && before.phase !== 'done') {
-      addToTally(d.tally, d.game);
+      d.match = recordHand(d.match, d.game);
     }
     const trickDone = d.game.tricks.length > before.tricks.length;
     d.botDueAt = now + (trickDone ? TRICK_PAUSE_MS : BOT_DELAY_MS);
@@ -303,7 +311,8 @@ export class Room {
       spectators,
       config: d.config,
       handNo: d.handNo,
-      tally: d.tally,
+      tally: d.match.tally,
+      match: { length: d.match.length, hands: d.match.hands, over: matchOver(d.match), winners: matchWinners(d.match) },
       view: d.game ? playerView(d.game, you) : null,
     };
   }

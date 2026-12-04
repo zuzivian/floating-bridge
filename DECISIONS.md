@@ -58,6 +58,9 @@ One line per real tradeoff. Newest at the bottom.
   - Before iOS 18.4, the wake lock in Home Screen apps resolves but doesn't stop dimming (WebKit 254545). Nothing to work around: on those versions it's a harmless no-op.
   - Dynamic Type covers sizes up to 200%. Layout check: no sideways overflow at any size; vertical scrolling is allowed at 200%.
   - The rotation-desync bug (WebKit 322083) gets a 50 ms viewport-tag nudge, in the installed app only.
+- 2026-12-03 · Matches (case 49), approved by Nat: 4 scored hands by default (8 or a running tally in Rules). Washes never count, the highest total wins, and ties share first place with standard competition ranks. The length changes only between matches. Old saved rooms carry their tally on as an open-ended match.
+- 2026-12-03 · End-of-hand card, at Nat's request ("nicer win/lose dialogs"). It shows the outcome, the 13 tricks against the target, the contract, partner and score, and the match standings with this hand's gains. When a match ends, it leads with the match result.
+- 2026-12-03 · Ratings plan (Nat's choices): an anonymous random player ID per device, with ratings held by the room server. Only online hands with at least two humans count.
 - 2026-12-04 · Name moderation:
   - A blocked name is shown as "Player" rather than refused, so joining never fails because of a name. The page warns first.
   - The blocklist is small and hand-tuned, not a library or service. Words that occur inside real names (shit in Yoshitaka, porn in Pornchai, sohai in Sohail, wank in Swankie) count only as whole words; only unambiguous compounds like bullshit and wanker match anywhere. A test of names from the audience must pass. "Dick" isn't blocked because it's a real name (Dick Lee). The cost: the whole word alone is blocked even when it is a name, e.g. "Kanina".
