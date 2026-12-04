@@ -89,9 +89,16 @@
         <option value="points">Points (1, 2, 4 … 64 by bid level)</option>
       </select>
     </label>
+    <label>Match length
+      <select id="opt-match">
+        <option value="4">4 hands (highest total wins, ties shared)</option>
+        <option value="8">8 hands</option>
+        <option value="0">No end: a running tally</option>
+      </select>
+    </label>
     <label><input type="checkbox" id="opt-self"> Declarer may call own card (play alone)</label>
     <label id="seed-row">Seed <input type="text" id="opt-seed" placeholder="random" size="12"></label>
-    <p class="hint">Rule changes apply from the next hand.</p>
+    <p class="hint">Rule changes apply from the next hand; match length from the next match.</p>
     <fieldset class="prefs">
       <legend>Display (just for you)</legend>
       <label><input type="checkbox" id="opt-four-colour"> Four-colour suits (clubs green, diamonds blue)</label>
@@ -197,9 +204,9 @@
     </div>
   </div>
 
-  <dialog id="result-dialog" aria-labelledby="result-title">
+  <dialog id="result-dialog" class="result" aria-labelledby="result-title" aria-describedby="result-sub">
     <div id="result-body"></div>
-    <form method="dialog"><button id="btn-next">Next hand</button></form>
+    <form method="dialog" class="result-actions"><button id="btn-next" class="primary" autofocus>Next hand</button></form>
   </dialog>
 
   <dialog id="online-dialog" aria-labelledby="online-title">
