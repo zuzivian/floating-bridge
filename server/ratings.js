@@ -3,20 +3,26 @@
 // the local server uses an in-memory map.
 //
 // Players are anonymous: each device makes a random 128-bit player ID and keeps it. The ID is a
-// secret (whoever holds it owns the rating), so it never leaves the server and is stored only as a
-// SHA-256 hash. Nothing else is kept: no names, no rooms, no history, only { rating, games }.
+// secret (whoever holds it owns the rating), so the room hashes it the moment it arrives
+// (playerKey) and only the hash is kept anywhere: in the room's seats, in rating jobs and here.
+// Nothing else is stored: no names, no rooms, no history, only { rating, games } per key.
 
 import { START_RATING, applyRatings } from '../engine/rating.js';
+import { sha256 } from './sha256.js';
 
 export const PLAYER_ID_RE = /^[0-9a-f]{32}$/;
+export const PLAYER_KEY_RE = /^p:[0-9a-f]{32}$/;
 
-async function keyFor(pid) {
-  const bytes = new TextEncoder().encode(`fb-player:${pid}`);
-  const hash = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes));
-  return `p:${[...hash.slice(0, 16)].map((x) => x.toString(16).padStart(2, '0')).join('')}`;
+const hex = (bytes) => [...bytes].map((x) => x.toString(16).padStart(2, '0')).join('');
+
+/** The stored key for a player ID: "p:" + the first 16 bytes of SHA-256("fb-player:" + id). Null if the ID is malformed. */
+export function playerKey(pid) {
+  if (typeof pid !== 'string' || !PLAYER_ID_RE.test(pid)) return null;
+  return `p:${hex(sha256(new TextEncoder().encode(`fb-player:${pid}`)).slice(0, 16))}`;
 }
 
 const fresh = () => ({ rating: START_RATING, games: 0 });
+const cleanKey = (k) => (typeof k === 'string' && PLAYER_KEY_RE.test(k) ? k : null);
 
 /** Public form of a record: what rooms show next to a name. */
 export const publicRating = (r) => ({ rating: Math.round(r.rating), games: r.games });
@@ -27,32 +33,30 @@ export class RatingStore {
     this.storage = storage;
   }
 
-  /** Records for these player IDs (fresh ones for IDs never seen). Returns { pid: {rating, games} }. */
-  async lookup(pids) {
-    const ids = [...new Set(pids.filter((p) => PLAYER_ID_RE.test(p)))];
-    const keys = await Promise.all(ids.map(keyFor));
-    const got = keys.length ? await this.storage.get(keys) : new Map();
-    return Object.fromEntries(ids.map((p, i) => [p, got.get(keys[i]) ?? fresh()]));
+  /** Records for these player keys (fresh ones for keys never seen). Returns { key: {rating, games} }. */
+  async lookup(keys) {
+    const ks = [...new Set(keys.map(cleanKey).filter(Boolean))];
+    const got = ks.length ? await this.storage.get(ks) : new Map();
+    return Object.fromEntries(ks.map((k) => [k, got.get(k) ?? fresh()]));
   }
 
   /**
    * Rate one finished hand.
-   *   seats:  four player IDs, or null for a seat with no rated player (bot, or an old client)
+   *   seats:  four player keys, or null for a seat with no rated player (bot, or an old client)
    *   result: the hand's result (rules.scoreHand)
-   * Returns { pid: { rating, games, delta } } for each rated seat.
+   * Returns { key: { rating, games, delta } } for each rated seat.
    */
   async rate(seats, result) {
-    const clean = seats.map((p) => (typeof p === 'string' && PLAYER_ID_RE.test(p) ? p : null));
+    const clean = seats.map(cleanKey);
     const before = await this.lookup(clean.filter(Boolean));
-    const after = applyRatings(clean.map((p) => (p ? before[p] : null)), result);
+    const after = applyRatings(clean.map((k) => (k ? before[k] : null)), result);
     const writes = {};
     const out = {};
-    for (let i = 0; i < 4; i++) {
-      const p = clean[i];
-      if (!p) continue;
-      writes[await keyFor(p)] = after[i];
-      out[p] = { ...after[i], delta: after[i].rating - before[p].rating };
-    }
+    clean.forEach((k, i) => {
+      if (!k) return;
+      writes[k] = after[i];
+      out[k] = { ...after[i], delta: after[i].rating - before[k].rating };
+    });
     await this.storage.put(writes);
     return out;
   }
@@ -81,7 +85,7 @@ export async function runRatingJobs(room, store, now) {
   for (const job of room.takeRatingJobs()) {
     try {
       if (job.kind === 'rate') room.setRatings(await store.rate(job.seats, job.result), job.hand, now);
-      else room.setRatings(await store.lookup(job.pids), null, now);
+      else room.setRatings(await store.lookup(job.keys), null, now);
     } catch (e) {
       console.warn('ratings:', e?.message || e);
     }
