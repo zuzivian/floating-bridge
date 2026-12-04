@@ -3,7 +3,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { Room } from '../server/room.js';
-import { RatingStore, memoryStorage, runRatingJobs } from '../server/ratings.js';
+import { RatingStore, memoryStorage, runRatingJobs, playerKey } from '../server/ratings.js';
 import { RatingsDO } from '../server/worker.js';
 import { legalPlays } from '../engine/rules.js';
 import { START_RATING } from '../engine/rating.js';
@@ -11,6 +11,7 @@ import { START_RATING } from '../engine/rating.js';
 let clock = 7_000_000;
 const T = () => clock;
 const PIDS = ['a'.repeat(32), 'b'.repeat(32), 'c'.repeat(32), 'd'.repeat(32)];
+const KEYS = PIDS.map(playerKey);
 
 function client(room, id, pid) {
   const c = {
@@ -98,8 +99,8 @@ describe('ratings in rooms', () => {
     cs[0].say({ t: 'start' });
     cs[2].say({ t: 'stand' });
     await finishHand(room, store, cs);
-    const rec = await store.lookup([PIDS[2]]);
-    assert.equal(rec[PIDS[2]].games, 1);
+    const rec = await store.lookup([KEYS[2]]);
+    assert.equal(rec[KEYS[2]].games, 1);
     assert.notEqual(cs[0].last().ratingChange[2], null);
   });
 
@@ -119,8 +120,9 @@ describe('rating store', () => {
     const storage = memoryStorage();
     const store = new RatingStore(storage);
     const result = { bid: '2S', declarerSide: [0, 2], defenders: [1, 3], needed: 8, declarerTricks: 9, made: true };
-    const out = await store.rate([PIDS[0], PIDS[1], PIDS[2], null], result);
-    assert.ok(out[PIDS[0]].delta > 0 && out[PIDS[1]].delta < 0);
+    const out = await store.rate([KEYS[0], KEYS[1], KEYS[2], null], result);
+    assert.ok(out[KEYS[0]].delta > 0 && out[KEYS[1]].delta < 0);
+    assert.deepEqual(await store.rate([PIDS[0], 'junk', null, null], result), {}, 'raw IDs and junk are not keys');
     assert.equal(storage.size(), 3);
     for (const k of storage.keys()) {
       assert.match(k, /^p:[0-9a-f]{32}$/);
@@ -132,13 +134,57 @@ describe('rating store', () => {
     const m = new Map();
     const dobj = new RatingsDO({ storage: { get: async (ks) => new Map(ks.filter((k) => m.has(k)).map((k) => [k, m.get(k)])), put: async (o) => Object.entries(o).forEach(([k, v]) => m.set(k, v)) } });
     const post = (path, body) => dobj.fetch(new Request(`https://ratings${path}`, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }));
-    const look = await (await post('/lookup', { pids: [PIDS[0]] })).json();
-    assert.deepEqual(look[PIDS[0]], { rating: START_RATING, games: 0 });
+    const look = await (await post('/lookup', { keys: [KEYS[0]] })).json();
+    assert.deepEqual(look[KEYS[0]], { rating: START_RATING, games: 0 });
     const result = { bid: '1N', declarerSide: [0], defenders: [1, 2, 3], needed: 7, declarerTricks: 5, made: false };
-    const rated = await (await post('/rate', { seats: [PIDS[0], PIDS[1], null, null], result })).json();
-    assert.ok(rated[PIDS[0]].delta < 0);
-    assert.equal((await post('/rate', { seats: [PIDS[0]], result })).status, 400);
+    const rated = await (await post('/rate', { seats: [KEYS[0], KEYS[1], null, null], result })).json();
+    assert.ok(rated[KEYS[0]].delta < 0);
+    assert.equal((await post('/rate', { seats: [KEYS[0]], result })).status, 400);
     assert.equal((await post('/nope', {})).status, 400);
     assert.equal((await post('/lookup', '{')).status, 400);
+  });
+});
+
+describe('player keys', () => {
+  test('the sync SHA-256 matches crypto.subtle, including multi-block and empty inputs', async () => {
+    const { sha256 } = await import('../server/sha256.js');
+    for (const text of ['', 'abc', 'fb-player:' + 'a'.repeat(32), 'x'.repeat(55), 'x'.repeat(56), 'x'.repeat(64), 'y'.repeat(1000)]) {
+      const bytes = new TextEncoder().encode(text);
+      const want = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+      assert.deepEqual([...sha256(bytes)], [...want], `length ${text.length}`);
+    }
+  });
+
+  test('playerKey keeps the storage key format of the first release, so stored ratings stay valid', async () => {
+    const pid = 'a'.repeat(32);
+    const want = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`fb-player:${pid}`)));
+    assert.equal(playerKey(pid), `p:${[...want.slice(0, 16)].map((x) => x.toString(16).padStart(2, '0')).join('')}`);
+    assert.equal(playerKey('nope'), null);
+  });
+
+  test('the room never holds the raw ID: not in seats, rated seats, jobs or saved data', async () => {
+    const { room, store, cs } = await table(2);
+    cs[0].say({ t: 'start' });
+    const saved = JSON.stringify(room.toJSON());
+    for (const p of PIDS) assert.ok(!saved.includes(p), 'raw ID in saved room');
+    assert.equal(room.toJSON().seats[0].pkey, KEYS[0]);
+    assert.deepEqual(room.toJSON().ratedSeats.slice(0, 2), KEYS.slice(0, 2));
+    await finishHand(room, store, cs);
+    assert.ok(!JSON.stringify(room.toJSON()).includes(PIDS[0]));
+  });
+
+  test('a room saved with raw IDs is migrated to keys on load, and ratings carry on', async () => {
+    const { room } = await table(2);
+    const old = JSON.parse(JSON.stringify(room.toJSON()));
+    old.seats.forEach((s, i) => {
+      if (!s) return;
+      delete s.pkey;
+      s.pid = PIDS[i];
+    });
+    old.ratedSeats = [PIDS[0], PIDS[1], null, null];
+    const back = Room.fromJSON(old).toJSON();
+    assert.equal(back.seats[0].pkey, KEYS[0]);
+    assert.equal('pid' in back.seats[0], false);
+    assert.deepEqual(back.ratedSeats, [KEYS[0], KEYS[1], null, null]);
   });
 });

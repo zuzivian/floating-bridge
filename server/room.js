@@ -13,7 +13,7 @@ import { cleanName } from '../engine/names.js';
 
 export { cleanName };
 import { isRated } from '../engine/rating.js';
-import { PLAYER_ID_RE, publicRating } from './ratings.js';
+import { playerKey, PLAYER_ID_RE, publicRating } from './ratings.js';
 
 export const BOT_DELAY_MS = 800;
 export const TRICK_PAUSE_MS = 1500;
@@ -63,7 +63,7 @@ export class Room {
       code,
       createdAt: now,
       lastActivity: now,
-      seats: [null, null, null, null], // { token, name, disconnectedAt, pid, rating }
+      seats: [null, null, null, null], // { token, name, disconnectedAt, pkey, rating }
       config: { ...DEFAULT_CONFIG, ...cleanConfig(config) },
       game: null,
       dealer: 3,
@@ -80,6 +80,14 @@ export class Room {
       data.match = { length: 0, hands: data.handNo || 0, tally: data.tally || [0, 0, 0, 0] };
       delete data.tally;
     }
+    // Rooms saved by the first ratings release kept the raw player ID in each seat: hash it now.
+    for (const seat of data.seats || []) {
+      if (seat && 'pid' in seat) {
+        seat.pkey = seat.pkey ?? playerKey(seat.pid);
+        delete seat.pid;
+      }
+    }
+    if (Array.isArray(data.ratedSeats)) data.ratedSeats = data.ratedSeats.map((p) => (p && PLAYER_ID_RE.test(p) ? playerKey(p) : p));
     return new Room(data);
   }
 
@@ -173,7 +181,7 @@ export class Room {
         if (!Number.isInteger(i) || i < 0 || i > 3) return reply({ t: 'error', message: 'Bad seat' });
         if (seat !== null) return reply({ t: 'error', message: 'You are already seated' });
         if (d.seats[i]) return reply({ t: 'error', message: 'Seat taken' });
-        d.seats[i] = { token: c.token, name: cleanName(msg.name ?? c.name), disconnectedAt: null, pid: this.freePid(c.pid), rating: null };
+        d.seats[i] = { token: c.token, name: cleanName(msg.name ?? c.name), disconnectedAt: null, pkey: this.freeKey(c.pkey), rating: null };
         this.lookupRating(d.seats[i]);
         break;
       }
@@ -195,7 +203,7 @@ export class Room {
         d.handNo += 1;
         d.game = newGame({ seed: newSeed(), dealer: d.dealer, config: d.config });
         // Who is rated for this hand is fixed when it is dealt, so standing up mid-hand doesn't dodge a loss.
-        d.ratedSeats = d.seats.map((s) => s?.pid ?? null);
+        d.ratedSeats = d.seats.map((s) => s?.pkey ?? null);
         d.botDueAt = now + BOT_DELAY_MS;
         break;
       }
@@ -225,14 +233,14 @@ export class Room {
     const token = typeof msg.token === 'string' && TOKEN_RE.test(msg.token) ? msg.token : newToken();
     c.token = token;
     c.name = cleanName(msg.name);
-    c.pid = typeof msg.pid === 'string' && PLAYER_ID_RE.test(msg.pid) ? msg.pid : null;
+    c.pkey = playerKey(msg.pid); // only the hash is kept, even in memory
     c.bind?.(token);
     const seat = this.seatOf(token);
     if (seat !== null) {
       const s = this.data.seats[seat];
       s.disconnectedAt = null; // reclaim
-      if (!s.pid && c.pid) {
-        s.pid = this.freePid(c.pid);
+      if (!s.pkey && c.pkey) {
+        s.pkey = this.freeKey(c.pkey);
         this.lookupRating(s);
       }
     }
@@ -257,15 +265,15 @@ export class Room {
   // ---------- ratings ----------
 
   /** A player ID may hold only one seat at a time (two tabs on one device would rate against itself). */
-  freePid(pid) {
-    return pid && !this.data.seats.some((s) => s?.pid === pid) ? pid : null;
+  freeKey(key) {
+    return key && !this.data.seats.some((s) => s?.pkey === key) ? key : null;
   }
 
   lookupRating(seat) {
-    if (seat?.pid) this.ratingJobs.push({ kind: 'lookup', pids: [seat.pid] });
+    if (seat?.pkey) this.ratingJobs.push({ kind: 'lookup', keys: [seat.pkey] });
   }
 
-  /** Rating work queued since the last call: { kind: 'lookup', pids } or { kind: 'rate', hand, seats, result }. */
+  /** Rating work queued since the last call: { kind: 'lookup', keys } or { kind: 'rate', hand, seats, result }. */
   takeRatingJobs() {
     const jobs = this.ratingJobs;
     this.ratingJobs = [];
@@ -273,22 +281,22 @@ export class Room {
   }
 
   /**
-   * Ratings back from the store: { pid: { rating, games, delta? } }. Seats holding those IDs show the
+   * Ratings back from the store: { key: { rating, games, delta? } }. Seats holding those IDs show the
    * new numbers; for a rated hand (`hand` set), each seat's change is kept for the result card.
    */
-  setRatings(byPid, hand, now) {
+  setRatings(byKey, hand, now) {
     const d = this.data;
     let changed = false;
     const deltas = [null, null, null, null];
     d.seats.forEach((s, i) => {
-      const r = s?.pid && byPid[s.pid];
+      const r = s?.pkey && byKey[s.pkey];
       if (!r) return;
       s.rating = publicRating(r);
       changed = true;
     });
     if (hand != null) {
       (d.ratedSeats || []).forEach((p, i) => {
-        if (p && byPid[p]) deltas[i] = Math.round(byPid[p].delta);
+        if (p && byKey[p]) deltas[i] = Math.round(byKey[p].delta);
       });
       d.lastRating = { hand, deltas };
       changed = true;

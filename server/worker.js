@@ -142,7 +142,7 @@ export class RoomDO {
       if (!res.ok) throw new Error(`ratings ${op}: ${res.status}`);
       return res.json();
     };
-    return { lookup: (pids) => call('lookup', { pids }), rate: (seats, result) => call('rate', { seats, result }) };
+    return { lookup: (keys) => call('lookup', { keys }), rate: (seats, result) => call('rate', { seats, result }) };
   }
 
   async save() {
@@ -262,7 +262,7 @@ export class LimiterDO {
 /**
  * Player ratings for the whole service: one instance (idFromName('global')), so each update is a
  * single-threaded read-modify-write and two rooms can't race on one player. Holds only hashed player
- * IDs and { rating, games }. Same constructor(state, env) style as RoomDO.
+ * keys and { rating, games }; rooms send keys, never raw IDs. Same constructor(state, env) style as RoomDO.
  */
 export class RatingsDO {
   constructor(state) {
@@ -278,7 +278,7 @@ export class RatingsDO {
       return new Response('Bad JSON', { status: 400 });
     }
     let out;
-    if (url.pathname === '/lookup' && Array.isArray(body?.pids)) out = await this.store.lookup(body.pids.slice(0, 4));
+    if (url.pathname === '/lookup' && Array.isArray(body?.keys)) out = await this.store.lookup(body.keys.slice(0, 4));
     else if (url.pathname === '/rate' && Array.isArray(body?.seats) && body.seats.length === 4 && body.result) out = await this.store.rate(body.seats, body.result);
     else return new Response('Bad request', { status: 400 });
     return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json' } });

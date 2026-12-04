@@ -10,8 +10,30 @@ The ratings PR adds a third Durable Object class, **`RatingsDO`**, with a `RATIN
 - **Merging it to `master` deploys it, migration included.** Workers Builds applies migrations automatically, as it did for `LimiterDO` in `v2`.
 - The migration is additive: no class is renamed or deleted, and rooms in progress are untouched.
 - It's SQLite-backed, which the free plan allows, and stays within its limits: one read and one write per rated hand.
-- To roll back, revert the PR. A class added by a migration stays defined in Cloudflare, so its stored ratings stay until a later `deleted_classes` migration removes them.
 - The room server works without the binding: ratings are skipped when `RATINGS` is missing.
+- It went live with #40 (Workers Builds, 4 Dec 2026, version `e21d81da`).
+
+### Rolling ratings back
+
+**Don't `git revert` #40 as a whole.** That would remove the `RatingsDO` export and the `v3` entry from `wrangler.toml` while the class already exists in Cloudflare. Expect wrangler to refuse the deploy, and Workers Builds to fail. Pick one of these instead:
+
+1. **Turn ratings off and keep the data (reversible, recommended).**
+   - In `wrangler.toml`, delete only the `RATINGS` block under `[[durable_objects.bindings]]`.
+   - Keep the `RatingsDO` class in `server/worker.js` and keep every `[[migrations]]` entry.
+   - Merge to `master`. Rooms then skip ratings: no chips, no changes. Stored ratings stay untouched, and putting the block back turns ratings on again.
+2. **Remove ratings and delete their data (irreversible).**
+   - Keep `v1` to `v3` as they are and add a new migration:
+     ```toml
+     [[migrations]]
+     tag = "v4"
+     deleted_classes = ["RatingsDO"]
+     ```
+   - Remove the `RATINGS` binding, and remove the `RatingsDO` class from `server/worker.js` (and `server/ratings.js` if nothing else uses it).
+   - Deploying this deletes every stored rating. Tags must keep increasing, so a later return of ratings would be `v5` with `new_sqlite_classes`.
+
+Either way, the page copes: without ratings in the room state it shows no chip and no rating line.
+
+What's stored, should anyone ask: one record per player key, `{ rating, games }`. A key is a truncated SHA-256 of a random device ID, so there are no names, rooms or history. The rooms themselves hold only the key too, never the raw ID.
 
 ## Automatic deploys (Workers Builds)
 

@@ -78,3 +78,4 @@ One line per real tradeoff. Newest at the bottom.
   - Who is rated is fixed when the hand is dealt, so standing up mid-hand doesn't dodge a loss.
   - A lost rating call is logged and dropped: ratings never block play.
   - There's no cross-device sync: clearing site data or a new phone starts again at 1200. Accounts would fix that, but they're out of scope.
+- 2026-12-04 · Rooms hash the player ID on arrival with a small synchronous SHA-256 (`server/sha256.js`), because rooms are synchronous and can't await Web Crypto. Seats, rating jobs and saved rooms hold only the key. The key format is unchanged, so stored ratings carry over, and rooms saved with raw IDs are hashed on load.
