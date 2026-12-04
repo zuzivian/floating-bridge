@@ -53,7 +53,7 @@ Live since 30 Nov 2026: the Worker deploys from `master` (DEPLOY.md), and Nat's 
 | **Live smoke test** | ✅ | Passed on 30 Nov 2026: Nat played online on bridge.natwong.dev across two browsers. Phase 2 is live. |
 | Name moderation | ⬜ | Approved by Nat (3 Dec). Next slice: a name filter plus a per-device block, needed before any public lobby and for the App Store. |
 | Sessions (matches) | ✅ | Matches of 4 or 8 scored hands, or a running tally; washes don't count, the highest total wins, and ties share (case 49). Local and online, with a redesigned end-of-hand card. |
-| **Player ratings** | ⬜ | Approved by Nat (3 Dec): Elo-style, rewarding bigger contracts and wider margins. An anonymous player ID per device and a rating on the room server, with no accounts. Only online hands with at least two humans count; bots have fixed ratings. |
+| **Player ratings** | 🟡 PR open | Approved by Nat (3 Dec): Elo-style, rewarding bigger contracts and wider margins. An anonymous player ID per device and a rating on the room server, with no accounts. Only online hands with at least two humans count; bots have fixed ratings. `engine/rating.js` holds the maths; a new `RatingsDO` stores the ratings (**Worker schema change: migration v3**). |
 | Host controls | ⬜ | Deliberately left out (DECISIONS.md). Revisit only if griefing shows up. |
 
 **Done when:** a room created on bridge.natwong.dev can be joined from a second device, a full hand completes, and a dropped player rejoins mid-hand, all on the live Worker.

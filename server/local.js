@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { Room, newRoomCode, CODE_RE, MAX_MESSAGE_BYTES } from './room.js';
 import { Limiter, tooManyMessage } from './limiter.js';
 import { acceptWebSocket } from './websocket.js';
+import { RatingStore, memoryStorage, runRatingJobs } from './ratings.js';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const types = {
@@ -26,7 +27,8 @@ const types = {
   '.md': 'text/plain; charset=utf-8',
 };
 
-export function startServer({ port = 8080, now = Date.now } = {}) {
+export function startServer({ port = 8080, now = Date.now, ratings = new RatingStore(memoryStorage()) } = {}) {
+  // Ratings live in memory here (lost on restart); the Worker keeps them in a Durable Object.
   const rooms = new Map(); // code -> { room, timer }
   const limiters = new Map(); // client address -> Limiter (in memory; same rules as the Worker)
   const limiterFor = (req) => {
@@ -52,6 +54,7 @@ export function startServer({ port = 8080, now = Date.now } = {}) {
         rooms.delete(code);
         return;
       }
+      runRatingJobs(entry.room, ratings, now());
       arm(code);
     }, Math.max(0, at - now()));
     entry.timer.unref?.();
@@ -124,6 +127,7 @@ export function startServer({ port = 8080, now = Date.now } = {}) {
     if (!ok) return ws.close(1013);
     ws.onmessage = (text) => {
       entry.room.message(id, text, now());
+      runRatingJobs(entry.room, ratings, now());
       arm(m[1]);
     };
     ws.onclose = () => {
@@ -133,7 +137,7 @@ export function startServer({ port = 8080, now = Date.now } = {}) {
   });
 
   return new Promise((resolveListen) => {
-    server.listen(port, () => resolveListen({ server, rooms, port: server.address().port }));
+    server.listen(port, () => resolveListen({ server, rooms, ratings, port: server.address().port }));
   });
 }
 
