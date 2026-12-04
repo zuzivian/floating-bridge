@@ -64,11 +64,20 @@ export function evaluateHand(hand) {
 }
 
 export function chooseBid(view) {
-  const { strain, maxLevel } = evaluateHand(view.hand);
+  const { strain, maxLevel, tricks } = evaluateHand(view.hand);
   const options = legalBids(view).filter((b) => parseBid(b).strain === strain);
-  const pick = options.find((b) => parseBid(b).level <= maxLevel);
+  const pick = options.find((b) => {
+    const level = parseBid(b).level;
+    if (level > maxLevel) return false;
+    // High contracts fail far more often than the trick count suggests (bots made only 13% of
+    // 5-level contracts before this), so each level above 3 must be covered by extra tricks.
+    return !TUNING.bidCaution || tricks + PARTNER_TRICKS - 6 - BID_CAUTION * Math.max(0, level - 3) >= level;
+  });
   return pick || null;
 }
+
+/** Extra tricks the hand must show for each level above 3 (see TUNING.bidCaution). */
+export const BID_CAUTION = 0.5;
 
 export function choosePartnerCard(view) {
   const own = new Set(view.hand);
@@ -121,7 +130,40 @@ export const TUNING = {
   drawTrumps: true, // declarer side leads trumps while opponents may still hold some
   singletonLead: true, // a defender with trumps leads a side-suit singleton, hoping to ruff it later
   topOfSequence: true, // lead the top of touching honours (K-Q, Q-J …) instead of a low card
+  bidCaution: true, // levels above 3 need extra tricks (BID_CAUTION each)
+  smartDiscard: true, // when not following suit, keep honour guards and shorten a suit to ruff in
 };
+
+/**
+ * The card to throw when this trick can't (or needn't) be won. Weak hands do this most, so it
+ * matters: never bare a guarded king or queen, prefer the shortest side suit (a void lets us ruff
+ * later when we still hold trumps), and otherwise the lowest card.
+ */
+function chooseDiscard(view, legal) {
+  const trump = view.trump;
+  const nonTrump = legal.filter((c) => suitOf(c) !== trump);
+  const pool = nonTrump.length ? nonTrump : legal;
+  if (!TUNING.smartDiscard) return lowest(pool);
+  const following = view.trick.length > 0 && legal.every((c) => suitOf(c) === suitOf(view.trick[0].card));
+  if (following) return lowest(pool); // must follow: just play low
+  const suits = bySuit(view.hand);
+  const holdsTrumps = !!trump && suits[trump].length > 0;
+  const cost = (card) => {
+    const s = suitOf(card);
+    const cards = suits[s]; // high to low
+    const rank = card[0];
+    let c = rankValue(card); // throwing a high card costs more
+    // A king needs one guard, a queen two: don't throw a guard away (or the honour itself).
+    const needsGuard = cards.some((x) => (x[0] === 'K' && cards.length === 2) || (x[0] === 'Q' && cards.length === 3));
+    if (needsGuard) c += 20;
+    if (rank === 'A' || rank === 'K') c += 30;
+    // Shorter suits first; a suit we can empty is best of all when we can ruff it afterwards.
+    c += cards.length * 2;
+    if (holdsTrumps && cards.length === 1) c -= 6;
+    return c;
+  };
+  return pool.reduce((a, b) => (cost(b) < cost(a) ? b : a));
+}
 
 const onDeclarerSide = (view) => view.you === view.declarer || view.partner === view.you || view.hand.includes(view.partnerCard);
 
@@ -141,7 +183,7 @@ export function choosePlay(view, legal) {
   const trump = view.trump;
   const played = playedCards(view);
   const nonTrump = legal.filter((c) => suitOf(c) !== trump);
-  const discard = () => lowest(nonTrump.length ? nonTrump : legal);
+  const discard = () => chooseDiscard(view, legal);
 
   if (view.trick.length === 0) {
     // Leading: cash a master in a side suit, else draw trumps if long in them, else lead low from longest suit.

@@ -62,3 +62,52 @@ export function seatRole(view, seat) {
   if (view.partner === seat) return 'partner';
   return null;
 }
+
+/**
+ * The hand, trick by trick, for the end-of-hand recap. Reads a finished view (everything is public
+ * by then). Returns null before the hand is over. Otherwise:
+ *   tricks:  [{ n, leader, plays: [{ player, card }], winner, side: 'declarer' | 'defenders', notes }]
+ *            notes are small facts about that trick, in order:
+ *              { kind: 'partner', player }   the called card was played: the partner showed
+ *              { kind: 'trumpsIn', player }  the first trump of the hand (someone ruffed or led one)
+ *              { kind: 'decided', made }     the trick that settled the contract
+ *   decidedAt: the number of the trick that settled it
+ *   bestRun:   the longest run of tricks in a row won by one side, { side, from, to }
+ */
+export function handRecap(view) {
+  if (!view || view.phase !== 'done' || !view.result) return null;
+  const r = view.result;
+  const declSide = new Set(r.declarerSide);
+  let decl = 0;
+  let def = 0;
+  let decidedAt = null;
+  let trumpsSeen = false;
+  const tricks = view.tricks.map((t, i) => {
+    const n = i + 1;
+    const side = declSide.has(t.winner) ? 'declarer' : 'defenders';
+    if (side === 'declarer') decl++;
+    else def++;
+    const notes = [];
+    const pc = t.cards.find((p) => p.card === view.partnerCard);
+    if (pc && r.declarerSide.length === 2) notes.push({ kind: 'partner', player: pc.player });
+    if (view.trump && !trumpsSeen) {
+      const first = t.cards.find((p) => p.card[p.card.length - 1] === view.trump);
+      if (first) {
+        trumpsSeen = true;
+        notes.push({ kind: 'trumpsIn', player: first.player });
+      }
+    }
+    if (decidedAt === null && (decl >= r.needed || def >= r.defendersNeeded)) {
+      decidedAt = n;
+      notes.push({ kind: 'decided', made: decl >= r.needed });
+    }
+    return { n, leader: t.leader, plays: t.cards, winner: t.winner, side, notes };
+  });
+  let best = null;
+  let run = null;
+  for (const t of tricks) {
+    run = run && run.side === t.side ? { ...run, to: t.n } : { side: t.side, from: t.n, to: t.n };
+    if (!best || run.to - run.from > best.to - best.from) best = run;
+  }
+  return { tricks, decidedAt, bestRun: best };
+}

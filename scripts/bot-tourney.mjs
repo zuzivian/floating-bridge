@@ -30,4 +30,4 @@ for (let seed = 0; seed < N; seed++) {
     for (const p of s.result.winners) layout[p] === NEW ? newWins++ : oldWins++;
   }
 }
-console.log(`${hands} hands · new bots took ${((100 * newWins) / (newWins + oldWins)).toFixed(1)}% of wins · contracts made ${((100 * made) / hands).toFixed(1)}%`);
+console.log(`${hands} hands · new bots took ${((100 * newWins) / (newWins + oldWins)).toFixed(2)}% of wins (${newWins} vs ${oldWins}) · contracts made ${((100 * made) / hands).toFixed(1)}%`);
