@@ -833,7 +833,7 @@ function meterEl(m) {
       { class: `meter-row ${cls}` },
       el('span', { class: 'meter-label' }, label),
       el('span', { class: 'slots', 'aria-hidden': 'true' }, Array.from({ length: need }, (_, i) => el('i', { class: have !== null && i < have ? 'on' : '' }))),
-      el('span', { class: 'meter-count' }, have === null ? unknownNote : `${have}/${need}`),
+      el('span', { class: 'meter-count' }, have === null ? unknownNote : `${have} · need ${need}`),
     );
   const d = ui.view.declarer;
   const declSide = m.partnerKnown ? m.side : m.declarer;
@@ -914,8 +914,8 @@ function showResult() {
           : `You share the match with ${joinNames(m.winners.filter((p) => p !== me))}!`;
   const sideNames = joinNames(r.declarerSide);
   const handSub = r.made
-    ? `${sideNames} bid ${bidName(r.bid)} and made it: ${r.declarerTricks} of ${r.needed} tricks.`
-    : `${sideNames} bid ${bidName(r.bid)} and fell ${r.needed - r.declarerTricks} short: ${r.declarerTricks} of ${r.needed} tricks.`;
+    ? `${sideNames} bid ${bidName(r.bid)} and made it: took ${r.declarerTricks} tricks (needed ${r.needed}).`
+    : `${sideNames} bid ${bidName(r.bid)}: took ${r.declarerTricks} (needed ${r.needed}), down ${r.needed - r.declarerTricks}.`;
   const sub = over ? `Last hand: ${handSub}` : handSub;
 
   // Thirteen slots: the declarer side's tricks fill from the left, the defenders' from the right;
