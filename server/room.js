@@ -14,10 +14,13 @@ import { cleanName } from '../engine/names.js';
 export { cleanName };
 import { isRated } from '../engine/rating.js';
 import { playerKey, PLAYER_ID_RE, publicRating } from './ratings.js';
+import { cleanSubscription } from './webpush.js';
 
 export const BOT_DELAY_MS = 800;
 export const TRICK_PAUSE_MS = 1500;
 export const ABANDON_MS = 90_000;
+// A player who turned on notifications gets longer before a bot takes over: they're being told it's their turn.
+export const ABANDON_PUSH_MS = 5 * 60_000;
 export const IDLE_EXPIRE_MS = 24 * 60 * 60 * 1000;
 export const MAX_CONNECTIONS = 24;
 export const MAX_MESSAGE_BYTES = 4096;
@@ -56,6 +59,8 @@ export class Room {
     this.conns = new Map();
     /** Rating work for the adapter (see takeRatingJobs). Not saved: a lost lookup only delays a number. */
     this.ratingJobs = [];
+    /** Notifications for the adapter to send (see takePushJobs). Not saved: a lost one is only a missed nudge. */
+    this.pushJobs = [];
   }
 
   static create(code, now, config = {}) {
@@ -63,7 +68,7 @@ export class Room {
       code,
       createdAt: now,
       lastActivity: now,
-      seats: [null, null, null, null], // { token, name, disconnectedAt, pkey, rating }
+      seats: [null, null, null, null], // { token, name, disconnectedAt, pkey, rating, push, pushedTurn }
       config: { ...DEFAULT_CONFIG, ...cleanConfig(config) },
       game: null,
       dealer: 3,
@@ -148,7 +153,7 @@ export class Room {
     const s = this.data.seats[i];
     if (!s) return true;
     if (this.isConnected(s.token)) return false;
-    return s.disconnectedAt != null && now - s.disconnectedAt >= ABANDON_MS;
+    return s.disconnectedAt != null && now - s.disconnectedAt >= this.abandonMs(s);
   }
 
   // ---------- messages ----------
@@ -189,6 +194,19 @@ export class Room {
         if (seat === null) return reply({ t: 'error', message: 'You are not seated' });
         d.seats[seat] = null;
         break;
+      case 'push': {
+        // Turn on (a subscription) or off (null) "your turn" notifications for your seat.
+        if (seat === null) return reply({ t: 'error', message: 'Sit down to get notifications' });
+        const sub = msg.sub === null ? null : cleanSubscription(msg.sub);
+        if (msg.sub !== null && !sub) return reply({ t: 'error', message: 'Bad push subscription' });
+        d.seats[seat].push = sub;
+        break;
+      }
+      case 'visible':
+        // The page reports when it's hidden (app in the background, screen locked, another tab).
+        c.hidden = msg.visible === false;
+        this.queueTurnPush(now);
+        return; // nothing anyone else needs to see
       case 'name':
         c.name = cleanName(msg.name);
         if (seat !== null) d.seats[seat].name = c.name;
@@ -274,6 +292,55 @@ export class Room {
   }
 
   /** Rating work queued since the last call: { kind: 'lookup', keys } or { kind: 'rate', hand, seats, result }. */
+  // ---------- notifications ----------
+
+  abandonMs(seat) {
+    return seat?.push ? ABANDON_PUSH_MS : ABANDON_MS;
+  }
+
+  /** Someone with this seat's token has the game open and in front of them. */
+  isWatching(token) {
+    for (const c of this.conns.values()) if (c.token === token && !c.hidden) return true;
+    return false;
+  }
+
+  /**
+   * If it's a person's turn, they turned notifications on, and they don't have the game in front of
+   * them, queue one "your turn" notification. At most one per turn: a turn is identified by where
+   * the hand has got to, so reconnecting or hiding the page again doesn't repeat it.
+   */
+  queueTurnPush(now) {
+    const d = this.data;
+    const g = d.game;
+    if (!g || !['bidding', 'partner', 'play'].includes(g.phase)) return;
+    const who = g.turn;
+    const seat = d.seats[who];
+    if (!seat?.push || this.isBotSeat(who, now) || this.isWatching(seat.token)) return;
+    const turnId = `${d.handNo}:${g.phase}:${g.auction.length}:${g.tricks.length}:${g.trick.length}`;
+    if (seat.pushedTurn === turnId) return;
+    seat.pushedTurn = turnId;
+    const what = g.phase === 'bidding' ? 'your bid' : g.phase === 'partner' ? 'call your partner card' : g.trick.length === 0 ? 'your lead' : 'your play';
+    this.pushJobs.push({
+      seat: who,
+      sub: seat.push,
+      topic: `fb-${d.code}`,
+      message: { title: 'Your turn', body: `Floating Bridge, room ${d.code}: ${what}.`, room: d.code, tag: `fb-${d.code}` },
+    });
+  }
+
+  /** Notifications queued since the last call: { seat, sub, topic, message }. */
+  takePushJobs() {
+    const jobs = this.pushJobs;
+    this.pushJobs = [];
+    return jobs;
+  }
+
+  /** The push service says this subscription is gone: forget it (unless the seat has a newer one). */
+  dropPush(seatIndex, endpoint) {
+    const s = this.data.seats[seatIndex];
+    if (s?.push?.endpoint === endpoint) s.push = null;
+  }
+
   takeRatingJobs() {
     const jobs = this.ratingJobs;
     this.ratingJobs = [];
@@ -345,7 +412,7 @@ export class Room {
     if (this.pendingBotAction(now)) times.push(d.botDueAt ?? now);
     for (const s of d.seats) {
       if (s && s.disconnectedAt != null && !this.isConnected(s.token)) {
-        const t = s.disconnectedAt + ABANDON_MS;
+        const t = s.disconnectedAt + this.abandonMs(s);
         if (t > now) times.push(t);
       }
     }
@@ -382,11 +449,13 @@ export class Room {
       tally: d.match.tally,
       match: { length: d.match.length, hands: d.match.hands, over: matchOver(d.match), winners: matchWinners(d.match) },
       ratingChange: d.lastRating && d.lastRating.hand === d.handNo ? d.lastRating.deltas : null,
+      pushOn: you !== null && !!d.seats[you]?.push, // whether your seat has notifications on (never the subscription itself)
       view: d.game ? playerView(d.game, you) : null,
     };
   }
 
   broadcast(now) {
+    this.queueTurnPush(now);
     this.data.seq += 1;
     for (const c of this.conns.values()) {
       if (c.token) c.send(this.stateFor(c.token, now));

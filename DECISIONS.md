@@ -79,3 +79,13 @@ One line per real tradeoff. Newest at the bottom.
   - A lost rating call is logged and dropped: ratings never block play.
   - There's no cross-device sync: clearing site data or a new phone starts again at 1200. Accounts would fix that, but they're out of scope.
 - 2026-12-04 · Rooms hash the player ID on arrival with a small synchronous SHA-256 (`server/sha256.js`), because rooms are synchronous and can't await Web Crypto. Seats, rating jobs and saved rooms hold only the key. The key format is unchanged, so stored ratings carry over, and rooms saved with raw IDs are hashed on load.
+- 2026-12-04 · Web Push, the mechanics:
+  - Written on Web Crypto with no library: RFC 8291 aes128gcm encryption, checked byte for byte against the RFC's test vector, and RFC 8292 VAPID.
+  - Keys come only from Worker secrets (`VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`); without them push is off.
+  - Subscriptions live on the room seat, so there's no new Durable Object and no migration, and they expire with the room. The page re-sends one when it rejoins.
+  - Endpoints must be https on a known push service, so a client can't make the server POST anywhere else.
+- 2026-12-04 · Web Push, the behaviour:
+  - It sends only "your turn", only to a seated person who opted in, and only when the game isn't on screen: the page reports `visible` and `hidden`, or the socket is closed.
+  - At most one notification per turn; the topic header collapses unread ones.
+  - Every push shows a notification, which Safari requires.
+  - Opting in stretches the bot takeover from 90 seconds to 5 minutes. A notification is pointless if a bot has already played. Others may wait up to 5 minutes, which is the trade for not losing your seat.

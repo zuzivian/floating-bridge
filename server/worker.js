@@ -6,11 +6,13 @@
 //   POST /api/rooms              → { code }   create a room
 //   GET  /api/rooms/:code        → { exists }
 //   GET  /api/rooms/:code/ws     → WebSocket upgrade into that room
+//   GET  /api/push/key           → { key } the VAPID public key, or { key: null } while push isn't set up
 // Ratings are not reachable from outside: only RoomDO talks to RatingsDO.
 
 import { Room, newRoomCode, CODE_RE, MAX_MESSAGE_BYTES } from './room.js';
 import { Limiter, clientKey, tooManyMessage } from './limiter.js';
 import { RatingStore, runRatingJobs } from './ratings.js';
+import { vapidFrom, runPushJobs } from './webpush.js';
 
 function allowedOrigin(request, env) {
   const origin = request.headers.get('origin');
@@ -54,6 +56,11 @@ export default {
     const limit = async (op, bucket) => (await limiter.fetch(`https://limiter/${op}?bucket=${bucket}`, { method: 'POST' })).json();
     const tooMany = (bucket, v) =>
       json({ error: tooManyMessage(bucket, v.retryAfterSec) }, 429, origin, { 'retry-after': String(v.retryAfterSec) });
+
+    if (request.method === 'GET' && url.pathname === '/api/push/key') {
+      const vapid = vapidFrom(env);
+      return json({ key: vapid ? vapid.publicKey : null }, 200, origin);
+    }
 
     if (request.method === 'POST' && url.pathname === '/api/rooms') {
       const v = await limit('hit', 'create');
@@ -150,6 +157,7 @@ export class RoomDO {
     const store = this.ratings();
     if (store) await runRatingJobs(room, store, this.now());
     else room.takeRatingJobs();
+    await runPushJobs(room, vapidFrom(this.env)); // VAPID keys are Worker secrets; without them push is off
     await this.state.storage.put('room', room.toJSON());
     const at = room.nextAlarm(this.now());
     if (at == null) await this.state.storage.deleteAlarm();

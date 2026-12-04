@@ -35,6 +35,25 @@ Either way, the page copes: without ratings in the room state it shows no chip a
 
 What's stored, should anyone ask: one record per player key, `{ rating, games }`. A key is a truncated SHA-256 of a random device ID, so there are no names, rooms or history. The rooms themselves hold only the key too, never the raw ID.
 
+## Turn notifications (Web Push): one-time setup by Nat
+
+The code ships dark: until the Worker has VAPID keys, `GET /api/push/key` returns `{"key":null}` and the menu doesn't offer notifications. There's no schema change and no new Durable Object: subscriptions live on the room seat and go when the room expires.
+
+1. On your own machine, run `node scripts/vapid-keys.mjs`. It prints a key pair and writes nothing.
+2. Store both keys as Worker secrets, never in the repository or GitHub. Each command prompts for its value:
+   ```
+   npx wrangler@4 secret put VAPID_PUBLIC_KEY
+   npx wrangler@4 secret put VAPID_PRIVATE_KEY
+   npx wrangler@4 secret put VAPID_SUBJECT      # optional: mailto:you@example.com
+   ```
+   Secrets survive Workers Builds deploys. `secret put` itself deploys a new version straight away.
+3. Check: `curl https://floating-bridge-rooms.sgbridge.workers.dev/api/push/key` should return `{"key":"B…"}`.
+4. On the iPhone, open the home-screen app, join a room, sit down, then choose Menu → Notify me on my turn → Allow.
+
+Cost: none. Push services (Apple, Google, Mozilla) are free, and the Worker sends at most one request per turn, only to a seated player who turned it on and doesn't have the game on screen.
+Turning it off: delete the two secrets (`npx wrangler@4 secret delete VAPID_PRIVATE_KEY`, and the same for the public key). The menu option disappears and nothing else changes.
+Changing keys: every existing subscription stops working, so players turn notifications on again.
+
 ## Automatic deploys (Workers Builds)
 
 Nat connected this repository to Cloudflare **Workers Builds** on 30 Nov 2026. On every push to `master`:
