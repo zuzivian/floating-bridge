@@ -14,6 +14,11 @@ class_name = "RoomDO"
 name = "LIMITER"
 class_name = "LimiterDO"
 
+# Player ratings: one instance for the whole service. Holds hashed anonymous player IDs and numbers only.
+[[durable_objects.bindings]]
+name = "RATINGS"
+class_name = "RatingsDO"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RoomDO"]
@@ -21,6 +26,11 @@ new_sqlite_classes = ["RoomDO"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["LimiterDO"]
+
+# Adds RatingsDO (2026-12, player ratings). Additive: no existing class is renamed or deleted.
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["RatingsDO"]
 
 [vars]
 # Browser origins allowed to create and join rooms (comma-separated). Not a secret.

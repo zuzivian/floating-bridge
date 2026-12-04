@@ -268,6 +268,10 @@ kbd {
 .seat-west { grid-area: west; }
 .seat-east { grid-area: east; }
 .seat-south { grid-area: south; align-self: end; }
+.seat-name .rating {
+  font-family: 'Inter', system-ui, sans-serif; font-weight: 700; font-size: 0.75em;
+  padding: 0 6px; border: 2px solid var(--ink); border-radius: 999px; background: var(--paper);
+}
 .seat-name { display: flex; gap: 6px; justify-content: center; align-items: center; flex-wrap: wrap; font-family: var(--display); font-weight: 900; font-size: 1.05rem; }
 .bot-glyph svg { display: block; width: 18px; height: 18px; fill: var(--paper-2); stroke: var(--ink); stroke-width: 1.6; }
 .bot-glyph svg circle:not(:first-of-type) { fill: var(--ink); stroke: none; }

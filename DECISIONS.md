@@ -66,3 +66,15 @@ One line per real tradeoff. Newest at the bottom.
   - The blocklist is small and hand-tuned, not a library or service. Words that occur inside real names (shit in Yoshitaka, porn in Pornchai, sohai in Sohail, wank in Swankie) count only as whole words; only unambiguous compounds like bullshit and wanker match anywhere. A test of names from the audience must pass. "Dick" isn't blocked because it's a real name (Dick Lee). The cost: the whole word alone is blocked even when it is a name, e.g. "Kanina".
   - "Hide name" is per device and keyed by the name string, with no player IDs. Hiding doesn't reach the other player or the server, so it can't be used to harass.
   - Report is left until there's a place to send reports, which is needed for the App Store.
+- 2026-12-04 · Ratings, the model: Elo on the mean rating of each side, with a fixed edge for the contract so harder contracts pay more.
+  - The edge is fitted to bot self-play (`scripts/calibrate-ratings.mjs`). Equal sides make 1-level contracts 92% of the time, 3-level 72% and 5-level 13%. A bare 1-level make earns about +2 and a 5-level make about +14 (K 20); going down in a big contract costs little.
+  - The margin multiplies the change by 0.25 per extra trick, capped at ×2.
+  - The two sides' changes are equal and opposite, split among each side's members, so a lone declarer carries the whole stake.
+  - K is 40 for a player's first 20 hands, then 20. Bots count as 1200 and never change.
+  - The edges come from bots, not people. They should be re-fitted once there's real data.
+- 2026-12-04 · Ratings, the storage:
+  - One global `RatingsDO` holds them, so each update is a single-threaded read-modify-write and no two rooms race. That's ample at this scale. Sharding by player is the escape hatch.
+  - Player IDs are random 128-bit values kept per device. They're sent only in `hello`, never broadcast, and stored only as SHA-256 hashes.
+  - Who is rated is fixed when the hand is dealt, so standing up mid-hand doesn't dodge a loss.
+  - A lost rating call is logged and dropped: ratings never block play.
+  - There's no cross-device sync: clearing site data or a new phone starts again at 1200. Accounts would fix that, but they're out of scope.

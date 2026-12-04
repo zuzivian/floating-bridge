@@ -12,6 +12,8 @@ import { botAction } from '../engine/bots.js';
 import { cleanName } from '../engine/names.js';
 
 export { cleanName };
+import { isRated } from '../engine/rating.js';
+import { PLAYER_ID_RE, publicRating } from './ratings.js';
 
 export const BOT_DELAY_MS = 800;
 export const TRICK_PAUSE_MS = 1500;
@@ -52,6 +54,8 @@ export class Room {
     this.data = data;
     /** connId -> { send(obj), bind?(token), token, rate: {start, count} } */
     this.conns = new Map();
+    /** Rating work for the adapter (see takeRatingJobs). Not saved: a lost lookup only delays a number. */
+    this.ratingJobs = [];
   }
 
   static create(code, now, config = {}) {
@@ -59,7 +63,7 @@ export class Room {
       code,
       createdAt: now,
       lastActivity: now,
-      seats: [null, null, null, null], // { token, name, disconnectedAt }
+      seats: [null, null, null, null], // { token, name, disconnectedAt, pid, rating }
       config: { ...DEFAULT_CONFIG, ...cleanConfig(config) },
       game: null,
       dealer: 3,
@@ -169,7 +173,8 @@ export class Room {
         if (!Number.isInteger(i) || i < 0 || i > 3) return reply({ t: 'error', message: 'Bad seat' });
         if (seat !== null) return reply({ t: 'error', message: 'You are already seated' });
         if (d.seats[i]) return reply({ t: 'error', message: 'Seat taken' });
-        d.seats[i] = { token: c.token, name: cleanName(msg.name ?? c.name), disconnectedAt: null };
+        d.seats[i] = { token: c.token, name: cleanName(msg.name ?? c.name), disconnectedAt: null, pid: this.freePid(c.pid), rating: null };
+        this.lookupRating(d.seats[i]);
         break;
       }
       case 'stand':
@@ -189,6 +194,8 @@ export class Room {
         d.dealer = (d.dealer + 1) % 4;
         d.handNo += 1;
         d.game = newGame({ seed: newSeed(), dealer: d.dealer, config: d.config });
+        // Who is rated for this hand is fixed when it is dealt, so standing up mid-hand doesn't dodge a loss.
+        d.ratedSeats = d.seats.map((s) => s?.pid ?? null);
         d.botDueAt = now + BOT_DELAY_MS;
         break;
       }
@@ -218,9 +225,17 @@ export class Room {
     const token = typeof msg.token === 'string' && TOKEN_RE.test(msg.token) ? msg.token : newToken();
     c.token = token;
     c.name = cleanName(msg.name);
+    c.pid = typeof msg.pid === 'string' && PLAYER_ID_RE.test(msg.pid) ? msg.pid : null;
     c.bind?.(token);
     const seat = this.seatOf(token);
-    if (seat !== null) this.data.seats[seat].disconnectedAt = null; // reclaim
+    if (seat !== null) {
+      const s = this.data.seats[seat];
+      s.disconnectedAt = null; // reclaim
+      if (!s.pid && c.pid) {
+        s.pid = this.freePid(c.pid);
+        this.lookupRating(s);
+      }
+    }
     this.data.lastActivity = now;
     c.send({ t: 'welcome', token, code: this.data.code, seat });
     this.broadcast(now);
@@ -232,9 +247,53 @@ export class Room {
     d.game = applyAction(d.game, action);
     if (d.game.phase === 'done' && before.phase !== 'done') {
       d.match = recordHand(d.match, d.game);
+      const rated = (d.ratedSeats || []).filter(Boolean);
+      if (isRated(d.game.result, rated)) this.ratingJobs.push({ kind: 'rate', hand: d.handNo, seats: d.ratedSeats, result: d.game.result });
     }
     const trickDone = d.game.tricks.length > before.tricks.length;
     d.botDueAt = now + (trickDone ? TRICK_PAUSE_MS : BOT_DELAY_MS);
+  }
+
+  // ---------- ratings ----------
+
+  /** A player ID may hold only one seat at a time (two tabs on one device would rate against itself). */
+  freePid(pid) {
+    return pid && !this.data.seats.some((s) => s?.pid === pid) ? pid : null;
+  }
+
+  lookupRating(seat) {
+    if (seat?.pid) this.ratingJobs.push({ kind: 'lookup', pids: [seat.pid] });
+  }
+
+  /** Rating work queued since the last call: { kind: 'lookup', pids } or { kind: 'rate', hand, seats, result }. */
+  takeRatingJobs() {
+    const jobs = this.ratingJobs;
+    this.ratingJobs = [];
+    return jobs;
+  }
+
+  /**
+   * Ratings back from the store: { pid: { rating, games, delta? } }. Seats holding those IDs show the
+   * new numbers; for a rated hand (`hand` set), each seat's change is kept for the result card.
+   */
+  setRatings(byPid, hand, now) {
+    const d = this.data;
+    let changed = false;
+    const deltas = [null, null, null, null];
+    d.seats.forEach((s, i) => {
+      const r = s?.pid && byPid[s.pid];
+      if (!r) return;
+      s.rating = publicRating(r);
+      changed = true;
+    });
+    if (hand != null) {
+      (d.ratedSeats || []).forEach((p, i) => {
+        if (p && byPid[p]) deltas[i] = Math.round(byPid[p].delta);
+      });
+      d.lastRating = { hand, deltas };
+      changed = true;
+    }
+    if (changed) this.broadcast(now);
   }
 
   // ---------- bots and timers ----------
@@ -294,6 +353,7 @@ export class Room {
       human: !!s,
       connected: s ? this.isConnected(s.token) : false,
       bot: this.isBotSeat(i, now),
+      rating: s?.rating ?? null, // { rating, games } once known; never the player ID
     }));
   }
 
@@ -313,6 +373,7 @@ export class Room {
       handNo: d.handNo,
       tally: d.match.tally,
       match: { length: d.match.length, hands: d.match.hands, over: matchOver(d.match), winners: matchWinners(d.match) },
+      ratingChange: d.lastRating && d.lastRating.hand === d.handNo ? d.lastRating.deltas : null,
       view: d.game ? playerView(d.game, you) : null,
     };
   }

@@ -22,6 +22,7 @@ import { SUIT_SYMBOL, rankOf, suitOf, cardLabel, cardName, bidName, strainName, 
 import { contractProgress, statusItems, seatRole } from '../engine/summary.js';
 import { newMatch, recordHand, matchOver, matchWinners, standings, cleanMatchLength } from '../engine/match.js';
 import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
+import { PROVISIONAL_GAMES } from '../engine/rating.js';
 import { ROOM_SERVER_URL } from './config.js';
 import { shouldShowInstallHint, shouldKeepAwake } from './install.js';
 
@@ -102,6 +103,22 @@ function setNameHidden(name, hide) {
   store.set(HIDDEN_KEY, JSON.stringify([...hiddenNames].slice(-HIDDEN_MAX)));
 }
 const canHide = (r) => r?.human && r.name && r.name !== FALLBACK_NAME;
+
+// This device's anonymous player ID: random, made once, sent only to the room server (never shown or
+// shared). Whoever holds it owns the rating, so it isn't in the invite link or anywhere else.
+function playerId() {
+  let id = store.get('fb-player-id');
+  if (!/^[0-9a-f]{32}$/.test(id || '')) {
+    id = [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, '0')).join('');
+    store.set('fb-player-id', id);
+  }
+  return id;
+}
+
+/** "1234", or "1200?" while provisional. */
+function ratingText(r) {
+  return r ? `${r.rating}${r.games < PROVISIONAL_GAMES ? '?' : ''}` : '';
+}
 
 function nameOf(seat) {
   if (ui.mode === 'local') return hotSeat() ? COMPASS[seat] : LOCAL_NAMES[seat];
@@ -324,7 +341,7 @@ const online = {
     ws.onopen = () => {
       this.retry = 0;
       setConn('');
-      ws.send(JSON.stringify({ t: 'hello', name: this.name, token: store.get(`fb-token-${this.code}`) || undefined }));
+      ws.send(JSON.stringify({ t: 'hello', name: this.name, pid: playerId(), token: store.get(`fb-token-${this.code}`) || undefined }));
     };
     ws.onmessage = (e) => this.onMessage(JSON.parse(e.data));
     ws.onclose = async () => {
@@ -361,6 +378,8 @@ const online = {
     const wasDone = ui.view?.phase === 'done';
     ui.me = m.you;
     ui.roster = m.roster;
+    const ratingArrived = !!m.ratingChange && !ui.ratingChange;
+    ui.ratingChange = m.ratingChange ?? null;
     if (m.match) syncMatch({ ...m.match, tally: m.tally });
     else {
       ui.match = null;
@@ -372,6 +391,7 @@ const online = {
     ui.message = '';
     setView(m.view);
     if (m.view?.phase === 'done' && !wasDone) setTimeout(showResult, TRICK_PAUSE);
+    else if (ratingArrived && $('#result-dialog').open) showResult(); // ratings can land just after the card opens
     render();
   },
 };
@@ -392,6 +412,7 @@ async function joinRoom(code, name) {
   ui.view = null;
   ui.me = null;
   ui.roster = null;
+  ui.ratingChange = null;
   ui.tally = [0, 0, 0, 0];
   ui.match = null;
   ui.message = '';
@@ -415,6 +436,7 @@ function leaveRoom() {
   ui.mode = 'local';
   ui.me = 0;
   ui.roster = null;
+  ui.ratingChange = null;
   ui.tally = [0, 0, 0, 0];
   ui.handsPlayed = 0;
   local.match = null; // back to the table: a fresh local match
@@ -665,6 +687,9 @@ function renderSeats(v) {
         'div',
         { class: 'seat-name' },
         el('span', { class: 'who' }, nameOf(p)),
+        ui.mode === 'online' && ui.roster?.[p]?.rating && !isBotSeat(p)
+          ? el('span', { class: 'rating', title: 'Rating' }, el('span', { class: 'sr-only' }, ', rating '), ratingText(ui.roster[p].rating))
+          : '',
         glyph,
         role ? el('span', { class: `role role-${role}`, 'aria-hidden': 'true' }, role === 'declarer' ? 'Declarer' : 'Partner') : '',
         v?.dealer === p ? el('span', { class: 'dealer', title: 'Dealer', 'aria-hidden': 'true' }, 'D') : '',
@@ -931,6 +956,21 @@ const joinNames = (seats) => {
 };
 
 /** The end-of-hand dialog: who won, how the tricks fell against the target, the partner reveal, and the match. */
+/** "Your rating: 1212 (+12)" on the result card, for a rated online hand. */
+function ratingFact() {
+  const me = ui.me;
+  const d = ui.mode === 'online' && me !== null ? ui.ratingChange?.[me] : null;
+  const r = ui.roster?.[me]?.rating;
+  if (d == null || !r) return '';
+  const sign = d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '±0';
+  return el(
+    'div',
+    { class: 'rating-fact' },
+    el('dt', {}, 'Rating'),
+    el('dd', {}, el('strong', {}, ratingText(r)), ` (${sign})`, r.games < PROVISIONAL_GAMES ? el('span', { class: 'muted' }, ` · new: settles after ${PROVISIONAL_GAMES} hands`) : ''),
+  );
+}
+
 function showResult() {
   const v = ui.view;
   if (!v || v.phase !== 'done') return;
@@ -1008,6 +1048,7 @@ function showResult() {
       el('div', {}, el('dt', {}, 'Contract'), el('dd', {}, bidLabel(r.bid), ` by ${nameOf(v.declarer)}`)),
       el('div', {}, el('dt', {}, 'Partner'), el('dd', {}, cardText(v.partnerCard), v.partner === v.declarer ? ' (played alone)' : v.partner === me ? ' was you' : ` was ${nameOf(v.partner)}`)),
       scored ? el('div', {}, el('dt', {}, 'Scored'), el('dd', {}, scored)) : '',
+      ratingFact(),
     ),
     el('h3', { class: 'result-h' }, over ? 'Final standings' : m && m.length === 0 ? 'Running tally' : 'Match so far'),
     table,
