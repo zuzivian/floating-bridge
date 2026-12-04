@@ -49,7 +49,7 @@ describe('matches in rooms', () => {
     const a = client(room, 1);
     a.say({ t: 'sit', seat: 0 });
     a.say({ t: 'start', config: { matchLength: 4 } });
-    assert.deepEqual(a.last().match, { length: 4, hands: 0, over: false, winners: [] });
+    assert.deepEqual(a.last().match, { length: 4, hands: 0, over: false, winners: [], history: [] });
     let s;
     for (let h = 1; h <= 4; h++) {
       if (h > 1) a.say({ t: 'start' });
@@ -62,7 +62,7 @@ describe('matches in rooms', () => {
     assert.deepEqual(s.match.winners, [0, 1, 2, 3].filter((p) => s.tally[p] === top));
     // Next deal starts a new match from zero.
     a.say({ t: 'start', config: { matchLength: 8 } });
-    assert.deepEqual(a.last().match, { length: 8, hands: 0, over: false, winners: [] });
+    assert.deepEqual(a.last().match, { length: 8, hands: 0, over: false, winners: [], history: [] });
     assert.deepEqual(a.last().tally, [0, 0, 0, 0]);
   });
 

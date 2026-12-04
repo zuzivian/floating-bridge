@@ -178,7 +178,7 @@ function ensureLocalMatch() {
 
 /** The match as the UI shows it, from local play or from the room server. */
 function syncMatch(m) {
-  ui.match = { length: m.length, hands: m.hands, tally: [...m.tally], over: m.over ?? matchOver(m), winners: m.winners ?? matchWinners(m) };
+  ui.match = { length: m.length, hands: m.hands, tally: [...m.tally], over: m.over ?? matchOver(m), winners: m.winners ?? matchWinners(m), history: m.history || [] };
   ui.tally = ui.match.tally;
   ui.handsPlayed = ui.match.hands;
 }
@@ -1013,9 +1013,44 @@ function renderLedger(v) {
   const best = Math.max(...ui.tally);
   $('#scores-body').replaceChildren(
     el('ol', { class: 'scoreboard' }, [0, 1, 2, 3].map((i) => el('li', { class: best > 0 && ui.tally[i] === best ? 'lead' : '' }, el('span', {}, nameOf(i)), el('strong', {}, String(ui.tally[i]))))),
+    historyEl(),
   );
   $('#watching').hidden = !(ui.mode === 'online' && ui.spectators);
   $('#watching').textContent = ui.spectators ? `${ui.spectators} watching` : '';
+}
+
+/** "This match": one line per finished hand, newest first. */
+function historyEl() {
+  const h = ui.match?.history || [];
+  if (!h.length) return '';
+  const unit = ((ui.mode === 'online' ? ui.config?.scoring : readConfig().scoring) || 'hands') === 'points' ? 'pt' : '';
+  return el(
+    'div',
+    { class: 'history' },
+    el('h3', { class: 'history-h' }, ui.match.length ? 'This match' : 'Recent hands'),
+    el(
+      'ol',
+      { class: 'history-list', reversed: '' },
+      [...h].reverse().map((e) => {
+        const side = e.partner === null ? `${nameOf(e.declarer)} alone` : joinNames([e.declarer, e.partner]);
+        const sideSeats = e.partner === null ? [e.declarer] : [e.declarer, e.partner];
+        const winners = e.made ? sideSeats.filter((i) => e.gains[i] > 0) : e.gains.map((g, i) => (g > 0 ? i : -1)).filter((i) => i >= 0);
+        const gain = winners.length ? e.gains[winners[0]] : 0;
+        return el(
+          'li',
+          { class: e.made ? 'made' : 'down', value: String(e.hand) },
+          el('span', { class: 'history-n', 'aria-hidden': 'true' }, String(e.hand)),
+          el('span', { class: 'history-what' }, bidLabel(e.bid), ` ${side}: `, e.made ? 'made' : `down ${e.needed - e.tricks}`),
+          el(
+            'span',
+            { class: 'history-gain' },
+            `took ${e.tricks} (needed ${e.needed})`,
+            winners.length ? (e.made ? ` · +${gain}${unit} ${winners.length > 1 ? 'each' : ''}` : ` · +${gain}${unit} ${joinNames(winners)}`) : '',
+          ),
+        );
+      }),
+    ),
+  );
 }
 
 /** "Hand 2 of 4", "Match over", or "3 hands played" for a running tally. */
