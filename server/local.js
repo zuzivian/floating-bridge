@@ -12,6 +12,7 @@ import { Room, newRoomCode, CODE_RE, MAX_MESSAGE_BYTES } from './room.js';
 import { Limiter, tooManyMessage } from './limiter.js';
 import { acceptWebSocket } from './websocket.js';
 import { RatingStore, memoryStorage, runRatingJobs } from './ratings.js';
+import { vapidFrom, runPushJobs } from './webpush.js';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const types = {
@@ -27,7 +28,12 @@ const types = {
   '.md': 'text/plain; charset=utf-8',
 };
 
-export function startServer({ port = 8080, now = Date.now, ratings = new RatingStore(memoryStorage()) } = {}) {
+export function startServer({ port = 8080, now = Date.now, ratings = new RatingStore(memoryStorage()), vapid = vapidFrom(process.env), pushFetch } = {}) {
+  // Push works locally only if VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY are in the environment.
+  const afterRoom = (room) => {
+    runRatingJobs(room, ratings, now());
+    runPushJobs(room, vapid, pushFetch ? { fetch: pushFetch } : {});
+  };
   // Ratings live in memory here (lost on restart); the Worker keeps them in a Durable Object.
   const rooms = new Map(); // code -> { room, timer }
   const limiters = new Map(); // client address -> Limiter (in memory; same rules as the Worker)
@@ -54,7 +60,7 @@ export function startServer({ port = 8080, now = Date.now, ratings = new RatingS
         rooms.delete(code);
         return;
       }
-      runRatingJobs(entry.room, ratings, now());
+      afterRoom(entry.room);
       arm(code);
     }, Math.max(0, at - now()));
     entry.timer.unref?.();
@@ -64,6 +70,11 @@ export function startServer({ port = 8080, now = Date.now, ratings = new RatingS
     const url = new URL(req.url, 'http://x');
     let path = decodeURIComponent(url.pathname);
 
+    if (req.method === 'GET' && path === '/api/push/key') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ key: vapid ? vapid.publicKey : null }));
+      return;
+    }
     if (req.method === 'POST' && path === '/api/rooms') {
       const v = limiterFor(req).hit('create', now());
       if (!v.allowed) return tooMany(res, 'create', v);
@@ -127,11 +138,12 @@ export function startServer({ port = 8080, now = Date.now, ratings = new RatingS
     if (!ok) return ws.close(1013);
     ws.onmessage = (text) => {
       entry.room.message(id, text, now());
-      runRatingJobs(entry.room, ratings, now());
+      afterRoom(entry.room);
       arm(m[1]);
     };
     ws.onclose = () => {
       entry.room.disconnect(id, now());
+      afterRoom(entry.room);
       arm(m[1]);
     };
   });

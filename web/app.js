@@ -305,6 +305,75 @@ function scheduleLocal() {
 
 const apiBase = () => (ROOM_SERVER_URL || location.origin).replace(/\/$/, '');
 
+// ---------- "your turn" notifications (Web Push) ----------
+// Opt-in per device from the menu, for online rooms. The browser subscription is sent to the room
+// for this seat only; the server sends a nudge when it's your turn and the game isn't on screen.
+// iPhone and iPad support it only in the installed (home-screen) app, where PushManager exists.
+const notify = {
+  supported: 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window,
+  key: undefined, // undefined: not fetched yet; null: the server has no keys (push off)
+  resent: false,
+  wanted: () => store.get('fb-push') === '1',
+
+  async fetchKey() {
+    if (!this.supported || this.key !== undefined) return;
+    try {
+      const res = await fetch(`${apiBase()}/api/push/key`);
+      this.key = res.ok ? (await res.json()).key || null : null;
+    } catch {
+      return; // offline: try again on the next join
+    }
+    render();
+  },
+
+  async subscription(create) {
+    const reg = await navigator.serviceWorker.ready;
+    const have = await reg.pushManager.getSubscription();
+    if (have || !create) return have;
+    const raw = atob(this.key.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (this.key.length % 4)) % 4));
+    return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
+  },
+
+  /** Menu tap: turn notifications on or off for this seat. */
+  async toggle() {
+    if (ui.pushOn) {
+      store.set('fb-push', '0');
+      online.send({ t: 'push', sub: null });
+      return;
+    }
+    // Ask first, straight from the tap: browsers only show the prompt in response to a gesture.
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') {
+      ui.message = perm === 'denied' ? 'Notifications are blocked for this site. You can allow them in your browser or system settings.' : 'Notifications were not turned on.';
+      return render();
+    }
+    try {
+      const sub = await this.subscription(true);
+      store.set('fb-push', '1');
+      online.send({ t: 'push', sub: sub.toJSON() });
+    } catch {
+      ui.message = 'Could not turn on notifications on this device.';
+      render();
+    }
+  },
+
+  /** Joining (or rejoining) a room: if this device wants notifications, hand the seat its subscription. */
+  async resend() {
+    // An existing subscription means permission was given; no need to read Notification.permission.
+    if (this.resent || !this.supported || !this.wanted()) return;
+    this.resent = true;
+    try {
+      const sub = await this.subscription(false);
+      if (sub) online.send({ t: 'push', sub: sub.toJSON() });
+    } catch {
+      /* the menu still offers it */
+    }
+  },
+};
+document.addEventListener('visibilitychange', () => {
+  if (ui.mode === 'online' && online.ws?.readyState === WebSocket.OPEN) online.ws.send(JSON.stringify({ t: 'visible', visible: !document.hidden }));
+});
+
 const online = {
   ws: null,
   code: null,
@@ -342,6 +411,8 @@ const online = {
       this.retry = 0;
       setConn('');
       ws.send(JSON.stringify({ t: 'hello', name: this.name, pid: playerId(), token: store.get(`fb-token-${this.code}`) || undefined }));
+      ws.send(JSON.stringify({ t: 'visible', visible: !document.hidden }));
+      notify.resent = false;
     };
     ws.onmessage = (e) => this.onMessage(JSON.parse(e.data));
     ws.onclose = async () => {
@@ -378,6 +449,8 @@ const online = {
     const wasDone = ui.view?.phase === 'done';
     ui.me = m.you;
     ui.roster = m.roster;
+    ui.pushOn = !!m.pushOn;
+    if (m.you !== null && !m.pushOn) notify.resend();
     const ratingArrived = !!m.ratingChange && !ui.ratingChange;
     ui.ratingChange = m.ratingChange ?? null;
     if (m.match) syncMatch({ ...m.match, tally: m.tally });
@@ -420,6 +493,7 @@ async function joinRoom(code, name) {
   url.searchParams.set('room', code);
   history.replaceState(null, '', url);
   $('#room-code').textContent = code;
+  notify.fetchKey();
   setConn('Connecting…');
   render();
   online.connect();
@@ -607,6 +681,10 @@ function announceNewEvents(view) {
 
 function render() {
   const isOnline = ui.mode === 'online';
+  const canNotify = isOnline && ui.me !== null && notify.supported && !!notify.key;
+  $('#btn-push').hidden = !canNotify;
+  $('#btn-push').textContent = ui.pushOn ? 'Turn notifications off' : 'Notify me on my turn';
+  $('#btn-push').setAttribute('aria-pressed', String(!!ui.pushOn));
   $('#online-bar').hidden = !isOnline;
   $('#btn-online').hidden = isOnline;
   $('#btn-new').hidden = isOnline;
@@ -1202,6 +1280,7 @@ function openOnlineDialog(code = '') {
   $('#online-dialog').showModal();
 }
 $('#btn-online').addEventListener('click', () => openOnlineDialog());
+$('#btn-push').addEventListener('click', () => notify.toggle());
 
 function openHelp() {
   const cfg = ui.mode === 'online' && ui.config ? ui.config : readConfig();

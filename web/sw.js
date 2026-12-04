@@ -11,7 +11,7 @@
 // offers "Update ready" in the menu; only the player's tap posts SKIP_WAITING, and the page reloads
 // on controllerchange. Nothing reloads by itself, and nothing is offered mid-hand.
 
-const VERSION = 'fb-d68385e832';
+const VERSION = 'fb-9fffb87489';
 const ASSETS = [
   './',
   'index.html',
@@ -64,6 +64,41 @@ self.addEventListener('activate', (event) => {
       .keys()
       .then((keys) => Promise.all(keys.filter((k) => k.startsWith('fb-') && k !== VERSION).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
+  );
+});
+
+// "Your turn" notifications (online rooms, opt-in from the menu). The room server sends an
+// encrypted payload { title, body, room, tag }; tapping it opens or focuses that room.
+self.addEventListener('push', (event) => {
+  let m = {};
+  try {
+    m = event.data ? event.data.json() : {};
+  } catch {
+    /* not JSON: show the generic text */
+  }
+  const room = typeof m.room === 'string' && /^[A-Z0-9]{5}$/.test(m.room) ? m.room : null;
+  event.waitUntil(
+    self.registration.showNotification(String(m.title || 'Floating Bridge').slice(0, 60), {
+      body: String(m.body || "It's your turn.").slice(0, 200),
+      tag: room ? `fb-${room}` : 'fb-turn', // one notification per room, replaced by the next
+      renotify: true,
+      icon: 'icons/icon-192.png',
+      data: { room },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const room = event.notification.data?.room || null;
+  const target = new URL(room ? `./?room=${room}` : './', self.registration.scope).href;
+  event.waitUntil(
+    (async () => {
+      const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      const same = wins.find((w) => !room || new URL(w.url).searchParams.get('room') === room);
+      if (same) return same.focus();
+      return self.clients.openWindow(target);
+    })(),
   );
 });
 

@@ -106,7 +106,7 @@ Game Center offers matchmaking, turn-based matches, leaderboards and achievement
    - It reuses everything, including our accessibility work.
    - It gives iPhone users a home-screen app with offline bots and optional Web Push.
    - It's a small PR on top of Phase 1, so we learn whether people actually play on phones before paying for the store.
-   - Status: A is built (PR #36), without Web Push, which needs VAPID keys stored as a Worker secret and so needs Nat's approval. A check on a real iPhone is still to do.
+   - Status: A is built (PR #36). Web Push is built too (turn notifications, opt-in from the menu). It switches on once Nat sets the VAPID keys as Worker secrets (DEPLOY.md, "Turn notifications"). A check on a real iPhone is still to do.
 2. **B when the store matters (Nat's call: it needs the $99/year Apple Developer account):**
    - The same code, bundled, so it can work offline and has a better chance under guideline 4.2.
    - Native push via APNs.
