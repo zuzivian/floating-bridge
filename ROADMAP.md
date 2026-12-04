@@ -51,7 +51,7 @@ Live since 30 Nov 2026: the Worker deploys from `master` (DEPLOY.md), and Nat's 
 | **Room-creation rate limit per IP** | ✅ | PR #30: 10 per client per hour, via a free-plan `LimiterDO`. Deployed automatically with `master`. |
 | Room-code guessing | ✅ | PR #30: 20 unknown codes per client per hour; then every lookup is refused until the hour ends. |
 | **Live smoke test** | ✅ | Passed on 30 Nov 2026: Nat played online on bridge.natwong.dev across two browsers. Phase 2 is live. |
-| Name moderation | ⬜ | Names are capped at 20 characters with control characters stripped; there's no profanity filter or report/block. That's fine for friends-only rooms, but it's needed before any public lobby, and would matter for the App Store (see Phase 3). |
+| Name moderation | ✅ | `engine/names.js`, enforced by the server. It strips invisible and bidi characters, folds look-alikes, and shows a small English and Singlish blocklist as "Player". The page warns before joining, and Menu → Hide name hides a name on this device only. **Report** is still to do: it needs somewhere to send reports, so it's left for the App Store work (Phase 3). |
 | Sessions (e.g. four scored deals, ties shared) | ⬜ | Proposed in the rules catalogue (case 49); Nat's call. Today tables keep a running tally. |
 | Host controls | ⬜ | Deliberately left out (DECISIONS.md). Revisit only if griefing shows up. |
 

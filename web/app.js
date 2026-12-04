@@ -21,6 +21,7 @@ import { botAction } from '../engine/bots.js';
 import { needsHandoff, nextViewer, humanSeats } from '../engine/hotseat.js';
 import { SUIT_SYMBOL, rankOf, suitOf, cardLabel, cardName, bidName, strainName, handPoints, RANKS } from '../engine/cards.js';
 import { contractProgress, statusItems, seatRole } from '../engine/summary.js';
+import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { ROOM_SERVER_URL } from './config.js';
 import { shouldShowInstallHint, shouldKeepAwake } from './install.js';
 
@@ -81,12 +82,34 @@ const baseSeat = () => ui.me ?? ui.anchor ?? 0;
 const hotSeat = () => ui.mode === 'local' && local.humans.length > 1;
 const seatAtPos = (pos) => (baseSeat() + pos) % 4;
 
+// Names this device has chosen not to see (Menu → Hide name). Kept on this device only: the
+// other player isn't told, and their name still reaches everyone else.
+const HIDDEN_KEY = 'fb-hidden-names';
+const HIDDEN_MAX = 100;
+const hiddenNames = new Set(
+  (() => {
+    try {
+      const a = JSON.parse(store.get(HIDDEN_KEY) || '[]');
+      return Array.isArray(a) ? a.filter((x) => typeof x === 'string').slice(-HIDDEN_MAX) : [];
+    } catch {
+      return [];
+    }
+  })(),
+);
+function setNameHidden(name, hide) {
+  if (hide) hiddenNames.add(name);
+  else hiddenNames.delete(name);
+  store.set(HIDDEN_KEY, JSON.stringify([...hiddenNames].slice(-HIDDEN_MAX)));
+}
+const canHide = (r) => r?.human && r.name && r.name !== FALLBACK_NAME;
+
 function nameOf(seat) {
   if (ui.mode === 'local') return hotSeat() ? COMPASS[seat] : LOCAL_NAMES[seat];
   if (seat === ui.me) return 'You';
   const r = ui.roster?.[seat];
   if (!r || !r.human) return `Bot ${seat + 1}`;
-  return r.bot ? `${r.name} (bot)` : r.name;
+  const name = hiddenNames.has(r.name) ? COMPASS[(seat - baseSeat() + 4) % 4] : r.name;
+  return r.bot ? `${name} (bot)` : name;
 }
 
 function send(action) {
@@ -555,11 +578,36 @@ function render() {
   renderBoard(v);
   renderLedger(v);
   renderUpdate();
+  renderMenuPlayers();
   syncWakeLock();
   document.querySelectorAll('[data-roving]').forEach(initRoving);
   if (ui.hint) document.querySelector(`[data-key="${CSS.escape(ui.hint)}"]`)?.classList.add('hinted');
   restoreFocus(focus);
   announceNewEvents(v);
+}
+
+/** Menu entries to hide (or show again) another player's name on this device. */
+function renderMenuPlayers() {
+  const box = $('#menu-players');
+  const items = [];
+  if (ui.mode === 'online') {
+    for (let p = 0; p < 4; p++) {
+      const r = ui.roster?.[p];
+      if (p === ui.me || !canHide(r)) continue;
+      const hidden = hiddenNames.has(r.name);
+      items.push(
+        el(
+          'button',
+          { type: 'button', 'data-key': `hide:${p}`, onclick: () => (setNameHidden(r.name, !hidden), render()) },
+          hidden ? `Show ${COMPASS[(p - baseSeat() + 4) % 4]}'s name` : `Hide name “${r.name}”`,
+        ),
+      );
+    }
+  } else if (hiddenNames.size) {
+    items.push(el('button', { type: 'button', onclick: () => (hiddenNames.forEach((n) => setNameHidden(n, false)), render()) }, `Show ${plural(hiddenNames.size, 'hidden name')} again`));
+  }
+  box.replaceChildren(...items);
+  box.hidden = !items.length;
 }
 
 const BOT_GLYPH =
@@ -1065,8 +1113,9 @@ $('#online-form').addEventListener('submit', async (e) => {
   const choice = e.submitter?.value;
   if (choice === 'cancel') return;
   e.preventDefault();
-  const name = $('#online-name').value.trim().slice(0, 20);
+  const name = tidyName($('#online-name').value);
   if (!name) return ($('#online-error').textContent = 'Please enter a name.');
+  if (isBlockedName(name)) return ($('#online-error').textContent = `Please choose another name. Others would see “${FALLBACK_NAME}”.`);
   store.set('fb-name', name);
   const err = (msg) => ($('#online-error').textContent = msg);
   if (!navigator.onLine) return err(OFFLINE_ONLINE);

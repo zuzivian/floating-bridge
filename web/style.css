@@ -161,6 +161,8 @@ kbd {
 }
 .menu button { text-align: left; display: flex; justify-content: space-between; align-items: center; gap: 12px; box-shadow: none; }
 .menu button:active { transform: none; }
+.menu-players { display: grid; gap: 6px; padding-bottom: 8px; border-bottom: 2px dashed color-mix(in srgb, var(--ink) 30%, transparent); }
+.menu-players button { font-size: 0.9em; overflow-wrap: anywhere; }
 
 .settings {
   position: relative;

@@ -58,3 +58,8 @@ One line per real tradeoff. Newest at the bottom.
   - Before iOS 18.4, the wake lock in Home Screen apps resolves but doesn't stop dimming (WebKit 254545). Nothing to work around: on those versions it's a harmless no-op.
   - Dynamic Type covers sizes up to 200%. Layout check: no sideways overflow at any size; vertical scrolling is allowed at 200%.
   - The rotation-desync bug (WebKit 322083) gets a 50 ms viewport-tag nudge, in the installed app only.
+- 2026-12-04 · Name moderation:
+  - A blocked name is shown as "Player" rather than refused, so joining never fails because of a name. The page warns first.
+  - The blocklist is small and hand-tuned, not a library or service. Short words count only as whole words to avoid the Scunthorpe problem. "Dick" isn't blocked because it's a real name (Dick Lee).
+  - "Hide name" is per device and keyed by the name string, with no player IDs. Hiding doesn't reach the other player or the server, so it can't be used to harass.
+  - Report is left until there's a place to send reports, which is needed for the App Store.
