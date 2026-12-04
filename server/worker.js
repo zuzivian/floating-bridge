@@ -6,9 +6,11 @@
 //   POST /api/rooms              → { code }   create a room
 //   GET  /api/rooms/:code        → { exists }
 //   GET  /api/rooms/:code/ws     → WebSocket upgrade into that room
+// Ratings are not reachable from outside: only RoomDO talks to RatingsDO.
 
 import { Room, newRoomCode, CODE_RE, MAX_MESSAGE_BYTES } from './room.js';
 import { Limiter, clientKey, tooManyMessage } from './limiter.js';
+import { RatingStore, runRatingJobs } from './ratings.js';
 
 function allowedOrigin(request, env) {
   const origin = request.headers.get('origin');
@@ -130,8 +132,24 @@ export class RoomDO {
     };
   }
 
+  /** The one RatingsDO, as a store (lookup / rate). Absent in tests that don't bind it. */
+  ratings() {
+    const ns = this.env?.RATINGS;
+    if (!ns) return null;
+    const stub = ns.get(ns.idFromName('global'));
+    const call = async (op, body) => {
+      const res = await stub.fetch(`https://ratings/${op}`, { method: 'POST', body: JSON.stringify(body) });
+      if (!res.ok) throw new Error(`ratings ${op}: ${res.status}`);
+      return res.json();
+    };
+    return { lookup: (pids) => call('lookup', { pids }), rate: (seats, result) => call('rate', { seats, result }) };
+  }
+
   async save() {
     const room = this.room;
+    const store = this.ratings();
+    if (store) await runRatingJobs(room, store, this.now());
+    else room.takeRatingJobs();
     await this.state.storage.put('room', room.toJSON());
     const at = room.nextAlarm(this.now());
     if (at == null) await this.state.storage.deleteAlarm();
@@ -238,5 +256,31 @@ export class LimiterDO {
     const lim = new Limiter((await this.state.storage.get('l')) || {});
     if (!lim.expiresAt() || lim.expiresAt() <= this.now()) await this.state.storage.deleteAll();
     else await this.state.storage.setAlarm(lim.expiresAt());
+  }
+}
+
+/**
+ * Player ratings for the whole service: one instance (idFromName('global')), so each update is a
+ * single-threaded read-modify-write and two rooms can't race on one player. Holds only hashed player
+ * IDs and { rating, games }. Same constructor(state, env) style as RoomDO.
+ */
+export class RatingsDO {
+  constructor(state) {
+    this.store = new RatingStore(state.storage);
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return new Response('Bad JSON', { status: 400 });
+    }
+    let out;
+    if (url.pathname === '/lookup' && Array.isArray(body?.pids)) out = await this.store.lookup(body.pids.slice(0, 4));
+    else if (url.pathname === '/rate' && Array.isArray(body?.seats) && body.seats.length === 4 && body.result) out = await this.store.rate(body.seats, body.result);
+    else return new Response('Bad request', { status: 400 });
+    return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json' } });
   }
 }

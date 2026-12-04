@@ -61,3 +61,15 @@ One line per real tradeoff. Newest at the bottom.
 - 2026-12-03 · Matches (case 49), approved by Nat: 4 scored hands by default (8 or a running tally in Rules). Washes never count, the highest total wins, and ties share first place with standard competition ranks. The length changes only between matches. Old saved rooms carry their tally on as an open-ended match.
 - 2026-12-03 · End-of-hand card, at Nat's request ("nicer win/lose dialogs"). It shows the outcome, the 13 tricks against the target, the contract, partner and score, and the match standings with this hand's gains. When a match ends, it leads with the match result.
 - 2026-12-03 · Ratings plan (Nat's choices): an anonymous random player ID per device, with ratings held by the room server. Only online hands with at least two humans count.
+- 2026-12-04 · Ratings, the model: Elo on the mean rating of each side, with a fixed edge for the contract so harder contracts pay more.
+  - The edge is fitted to bot self-play (`scripts/calibrate-ratings.mjs`). Equal sides make 1-level contracts 92% of the time, 3-level 72% and 5-level 13%. A bare 1-level make earns about +2 and a 5-level make about +14 (K 20); going down in a big contract costs little.
+  - The margin multiplies the change by 0.25 per extra trick, capped at ×2.
+  - The two sides' changes are equal and opposite, split among each side's members, so a lone declarer carries the whole stake.
+  - K is 40 for a player's first 20 hands, then 20. Bots count as 1200 and never change.
+  - The edges come from bots, not people. They should be re-fitted once there's real data.
+- 2026-12-04 · Ratings, the storage:
+  - One global `RatingsDO` holds them, so each update is a single-threaded read-modify-write and no two rooms race. That's ample at this scale. Sharding by player is the escape hatch.
+  - Player IDs are random 128-bit values kept per device. They're sent only in `hello`, never broadcast, and stored only as SHA-256 hashes.
+  - Who is rated is fixed when the hand is dealt, so standing up mid-hand doesn't dodge a loss.
+  - A lost rating call is logged and dropped: ratings never block play.
+  - There's no cross-device sync: clearing site data or a new phone starts again at 1200. Accounts would fix that, but they're out of scope.

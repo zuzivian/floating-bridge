@@ -4,6 +4,15 @@ The online rooms run as one Cloudflare Worker with a Durable Object per room. **
 
 The static table (`web/`) is hosted separately on Vercel at bridge.natwong.dev. See "Static site" below.
 
+## Player ratings: migration `v3` (Worker schema change)
+
+The ratings PR adds a third Durable Object class, **`RatingsDO`**, with a `RATINGS` binding and a **`v3` migration** (`new_sqlite_classes = ["RatingsDO"]`) in `wrangler.toml`.
+- **Merging it to `master` deploys it, migration included.** Workers Builds applies migrations automatically, as it did for `LimiterDO` in `v2`.
+- The migration is additive: no class is renamed or deleted, and rooms in progress are untouched.
+- It's SQLite-backed, which the free plan allows, and stays within its limits: one read and one write per rated hand.
+- To roll back, revert the PR. A class added by a migration stays defined in Cloudflare, so its stored ratings stay until a later `deleted_classes` migration removes them.
+- The room server works without the binding: ratings are skipped when `RATINGS` is missing.
+
 ## Automatic deploys (Workers Builds)
 
 Nat connected this repository to Cloudflare **Workers Builds** on 30 Nov 2026. On every push to `master`:
