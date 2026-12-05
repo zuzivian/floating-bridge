@@ -103,10 +103,14 @@ const conns = () => [...room.conns.values()].filter((c) => c.name === 'Ana').len
 const real = room.message.bind(room);
 const deadIds = new Set([...room.conns.entries()].filter(([, c]) => c.name === 'Ana').map(([id]) => id));
 room.message = (id, raw, now) => (deadIds.has(id) ? undefined : real(id, raw, now));
+// The server still sends to Ana's old socket (as a half-dead link can still deliver late frames),
+// but never answers her ping: only a pong may count as proof of life.
+const chatter = setInterval(() => room.broadcast(Date.now()), 400);
 await A.p.evaluate(() => window.__setHidden(true));
 await sleep(200);
 await A.p.evaluate(() => window.__setHidden(false));
 await sleep(6000);
+clearInterval(chatter);
 const fresh = [...room.conns.entries()].filter(([id, c]) => c.name === 'Ana' && !deadIds.has(id));
 ok(fresh.length >= 1, `reconnected on a new socket after a silent one (Ana sockets: ${conns()})`);
 ok(room.toJSON().seats[seatA]?.name === 'Ana', 'seat kept after the dead socket');
