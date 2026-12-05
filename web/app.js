@@ -162,6 +162,10 @@ const isMyTurn = (v) => !!v && ui.me !== null && v.turn === ui.me && ['bidding',
 const cue = { ctx: null };
 function unlockAudio() {
   try {
+    // "ambient" audio obeys the phone's silent switch and mixes with other sound (Safari 16.4+;
+    // older iOS treats Web Audio as ambient already). Pages can't read the silent switch, so this
+    // is how the chime respects it.
+    if (navigator.audioSession) navigator.audioSession.type = 'ambient';
     cue.ctx ??= new (window.AudioContext || window.webkitAudioContext)();
     if (cue.ctx.state === 'suspended') cue.ctx.resume();
   } catch {
@@ -174,7 +178,9 @@ function turnCue() {
   if (!prefs.turnCue || document.hidden) return;
   // Before the first tap browsers refuse both (and Chrome logs an error for vibrate), so skip them.
   if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
-  navigator.vibrate?.(40);
+  // Vibration counts as motion: skip it for people who ask for reduced motion. Only Android has
+  // the API (iOS Safari has no navigator.vibrate), hence the optional call.
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) navigator.vibrate?.(40);
   const ctx = cue.ctx;
   if (!ctx || ctx.state !== 'running') return;
   const t = ctx.currentTime;
@@ -483,6 +489,12 @@ const online = {
       return;
     }
     if (m.t === 'error') {
+      // Two friends grabbed the same seat at once: quietly try the next free one (a few times at most).
+      if (m.message === 'Seat taken' && online.autoSitTries && online.autoSitTries < 3) {
+        online.autoSitDone = false;
+  online.autoSitTries = 0;
+        return;
+      }
       ui.message = m.message;
       render();
       announce(m.message);
@@ -772,6 +784,16 @@ function render() {
   $('#btn-new').hidden = isOnline;
   $('#seed-row').hidden = isOnline;
   $('#btn-stand').hidden = !isOnline || ui.me === null || (ui.view && ui.view.phase !== 'done');
+  const watching = isOnline && ui.me === null && !!ui.roster;
+  $('#spectator-note').hidden = !watching;
+  if (watching) {
+    const full = ui.roster.every((r) => r.human);
+    $('#spectator-note').textContent = full
+      ? "All four seats are taken, so you're watching. You'll see every trick but nobody's cards."
+      : ui.view && ui.view.phase !== 'done'
+        ? "You're watching this hand. Tap Sit here on a free seat to play."
+        : "You're watching. Tap Sit here on a free seat to play.";
+  }
   const v = ui.view;
   const focus = captureFocus();
   renderSeats(v);
@@ -843,10 +865,14 @@ function autoSit(m) {
   if (online.autoSitDone || m.you !== null || !m.roster || store.get(`fb-watching-${online.code}`) === '1') return;
   if (m.view && m.view.phase !== 'done') return; // a hand in progress: watch, sit later
   online.autoSitDone = true;
+  // Only an empty seat, never anyone's: the server refuses a taken seat, and with none free we watch
+  // (the note in the room bar says why).
   const humans = m.roster.map((r, i) => (r.human ? i : -1)).filter((i) => i >= 0);
   const h = humans[0] ?? 0;
   const seat = (humans.length ? [h + 2, h + 1, h + 3] : [0, 2, 1, 3]).map((x) => x % 4).find((x) => !m.roster[x].human);
-  if (seat !== undefined) online.send({ t: 'sit', seat, name: online.name });
+  if (seat === undefined) return;
+  online.autoSitTries = (online.autoSitTries || 0) + 1;
+  online.send({ t: 'sit', seat, name: online.name });
 }
 
 /** How long the server keeps your seat if you drop out: longer with notifications on. */
