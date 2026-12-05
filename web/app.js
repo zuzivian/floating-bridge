@@ -172,6 +172,8 @@ addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
 addEventListener('keydown', unlockAudio, { capture: true });
 function turnCue() {
   if (!prefs.turnCue || document.hidden) return;
+  // Before the first tap browsers refuse both (and Chrome logs an error for vibrate), so skip them.
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
   navigator.vibrate?.(40);
   const ctx = cue.ctx;
   if (!ctx || ctx.state !== 'running') return;
