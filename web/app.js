@@ -172,6 +172,8 @@ addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
 addEventListener('keydown', unlockAudio, { capture: true });
 function turnCue() {
   if (!prefs.turnCue || document.hidden) return;
+  // Before the first tap browsers refuse both (and Chrome logs an error for vibrate), so skip them.
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
   navigator.vibrate?.(40);
   const ctx = cue.ctx;
   if (!ctx || ctx.state !== 'running') return;
@@ -493,6 +495,7 @@ const online = {
     ui.roster = m.roster;
     // The server says how long until a bot plays for each dropped seat; count down from now.
     ui.awayUntil = m.roster.map((r) => (r.botInMs == null ? null : Date.now() + r.botInMs));
+    autoSit(m);
     ui.pushOn = !!m.pushOn;
     if (m.you !== null && !m.pushOn) notify.resend();
     const ratingArrived = !!m.ratingChange && !ui.ratingChange;
@@ -553,6 +556,7 @@ async function joinRoom(code, name) {
   ui.anchor = null;
   online.code = code;
   online.name = name;
+  online.autoSitDone = false;
   online.leaving = false;
   online.retry = 0;
   ui.mode = 'online';
@@ -830,6 +834,21 @@ setInterval(() => {
   for (const tag of document.querySelectorAll('[data-away]')) tag.textContent = awayText(Number(tag.dataset.away));
 }, 1000);
 
+/**
+ * Joining a room (by invite link, code or creating it) takes a seat straight away, if one is free and
+ * no hand is being played: one tap fewer for every friend. Once per join; standing up stops it, so
+ * anyone can still just watch. Seats fill opposite the first person, then beside: friends spread round.
+ */
+function autoSit(m) {
+  if (online.autoSitDone || m.you !== null || !m.roster || store.get(`fb-watching-${online.code}`) === '1') return;
+  if (m.view && m.view.phase !== 'done') return; // a hand in progress: watch, sit later
+  online.autoSitDone = true;
+  const humans = m.roster.map((r, i) => (r.human ? i : -1)).filter((i) => i >= 0);
+  const h = humans[0] ?? 0;
+  const seat = (humans.length ? [h + 2, h + 1, h + 3] : [0, 2, 1, 3]).map((x) => x % 4).find((x) => !m.roster[x].human);
+  if (seat !== undefined) online.send({ t: 'sit', seat, name: online.name });
+}
+
 /** How long the server keeps your seat if you drop out: longer with notifications on. */
 const seatKeptFor = () => (ui.pushOn ? '5 minutes' : '90 seconds');
 
@@ -875,7 +894,7 @@ function renderSeats(v) {
       tricks ? el('div', { class: 'pips', 'aria-hidden': 'true' }, Array.from({ length: tricks }, () => el('i'))) : '',
       lastBid ? el('div', { class: 'seat-bid' }, bidLabel(lastBid.bid)) : '',
       canSit
-        ? el('button', { type: 'button', class: 'sit', 'data-key': `sit:${p}`, onclick: () => online.send({ t: 'sit', seat: p, name: online.name }) }, 'Sit here')
+        ? el('button', { type: 'button', class: 'sit', 'data-key': `sit:${p}`, onclick: () => (store.set(`fb-watching-${online.code}`, '0'), online.send({ t: 'sit', seat: p, name: online.name })) }, 'Sit here')
         : '',
     );
   }
@@ -1554,9 +1573,21 @@ $('#online-form').addEventListener('submit', async (e) => {
   }
 });
 
+// Phones get the system share sheet (Messages, WhatsApp, Telegram …); elsewhere the link is copied.
+const canShare = typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches;
+if (canShare) $('#btn-copy').textContent = 'Invite friends';
 $('#btn-copy').addEventListener('click', async () => {
   const url = new URL(location.href);
   url.search = `?room=${online.code}`;
+  if (canShare) {
+    try {
+      await navigator.share({ title: 'Floating Bridge', text: `Come and play Floating Bridge with me: room ${online.code}`, url: url.toString() });
+      return;
+    } catch (e) {
+      if (e?.name === 'AbortError') return; // closed the sheet: nothing to do
+      /* share failed: fall back to copying */
+    }
+  }
   try {
     await navigator.clipboard.writeText(url.toString());
     setConn('Invite link copied.');
@@ -1564,7 +1595,11 @@ $('#btn-copy').addEventListener('click', async () => {
     prompt('Copy this invite link:', url.toString());
   }
 });
-$('#btn-stand').addEventListener('click', () => online.send({ t: 'stand' }));
+$('#btn-stand').addEventListener('click', () => {
+  online.autoSitDone = true; // stood up on purpose: don't sit back down by ourselves,
+  store.set(`fb-watching-${online.code}`, '1'); // not even after a reload
+  online.send({ t: 'stand' });
+});
 $('#btn-leave').addEventListener('click', leaveRoom);
 
 // ---------- installable app: offline cache, updates, and the iOS "Add to Home Screen" hint ----------

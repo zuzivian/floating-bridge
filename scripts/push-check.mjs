@@ -35,7 +35,9 @@ await p.goto(`http://localhost:${port}/web/`);
 await p.click('#btn-menu'); await p.click('#btn-online');
 await p.fill('#online-name', 'Ana'); await p.click('#btn-create'); await p.waitForTimeout(800);
 const code = await p.textContent('#room-code');
-ok(await p.isHidden('#btn-push'), 'no notify option before sitting');
+// Creating the room seats Ana (auto-sit). Stand up to check the option needs a seat, then sit again.
+await p.click('#btn-stand'); await p.waitForTimeout(400);
+ok(await p.isHidden('#btn-push'), 'no notify option while not seated');
 await p.locator('button.sit').first().click(); await p.waitForTimeout(400);
 await p.click('#btn-menu');
 ok((await p.textContent('#btn-push')) === 'Notify me on my turn', 'menu offers notifications');
