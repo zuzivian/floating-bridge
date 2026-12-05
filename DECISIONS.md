@@ -101,3 +101,7 @@ One line per real tradeoff. Newest at the bottom.
   - While the connection is down, a banner covers the top of the table and the hand and panel are dimmed and hold taps, so nothing looks played that wasn't. Any message from the server clears it.
   - Away seats show "Away · m:ss" until a bot takes over (the full meaning is in the title). The server sends the time left and the page counts down, so client clocks don't matter.
   - The turn cue is a two-note Web Audio chime plus `navigator.vibrate` (Android only; iOS has no vibration API). It plays only online, only while visible (push covers the rest), and only after a tap, which browsers require before playing sound. It's on by default and can be turned off in Display.
+- 2026-12-05 · Friend games on phones:
+  - The invite uses `navigator.share` on touch devices, so it reaches WhatsApp or Messages in one tap. Desktops copy the link: a desktop share sheet is unfamiliar.
+  - Joining auto-sits you, once per join and never during a hand. The second person goes opposite the first, then the seats beside fill. Partners float, so this is only about how it looks.
+  - Standing up is remembered per room on the device, so someone who wants to watch isn't pulled back in by a reload.

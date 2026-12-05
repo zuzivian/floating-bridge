@@ -47,10 +47,10 @@ async function act(page) {
     await a.fill('#online-name', 'Ana');
     await a.click('#btn-create');
     await a.waitForSelector('#online-bar:not([hidden])');
-    await a.waitForSelector('button.sit');
+    // Creating the room seats Ana straight away (auto-sit).
+    await a.waitForFunction(() => document.querySelector('.seat-south .seat-name')?.textContent.startsWith('You'));
     const code = (await a.textContent('#room-code')).trim();
     console.log('room', code);
-    await a.locator('.seat-south button.sit').click();
     await a.waitForSelector('#panel button.primary');
 
     let b = await ctxB.newPage();
@@ -58,9 +58,7 @@ async function act(page) {
     await b.goto(`${base}/?room=${code}`);
     await b.fill('#online-name', 'Ben');
     await b.click('#btn-join');
-    await b.waitForSelector('button.sit');
-    // Ben takes the seat opposite Ana (shown as North on Ben's screen while spectating, since base seat is 0).
-    await b.locator('.seat-north button.sit').click();
+    // Joining seats Ben straight away, opposite Ana (auto-sit fills opposite the first person first).
     await b.waitForFunction(() => document.querySelector('.seat-south .seat-name')?.textContent.startsWith('You'));
     await a.waitForFunction(() => document.querySelector('.seat-north .seat-name')?.textContent.startsWith('Ben'));
     await a.screenshot({ path: 'e2e-lobby.png' });

@@ -49,15 +49,19 @@ await A.p.fill('#online-name', 'Ana');
 await A.p.click('#btn-create');
 await sleep(800);
 const code = await A.p.textContent('#room-code');
-await A.p.locator('button.sit').first().click();
 await B.p.goto(`${base}?room=${code}`);
 await sleep(300);
 await B.p.fill('#online-name', 'Bo');
 await B.p.click('#btn-join');
 await sleep(800);
-await B.p.locator('button.sit').first().click();
 await sleep(400);
 const room = rooms.get(code).room;
+// Both were seated on joining (auto-sit): Bo opposite Ana.
+{
+  const seats = room.toJSON().seats.map((x) => x?.name ?? null);
+  const ia = seats.indexOf('Ana');
+  ok(ia >= 0 && seats[(ia + 2) % 4] === 'Bo', `auto-sit: Bo opposite Ana (${seats.join(', ')})`);
+}
 const seatA = room.toJSON().seats.findIndex((s) => s?.name === 'Ana');
 
 // Turn cue: make it Ana's turn to bid and check the cue fired (the page counts as touched by the clicks above).
