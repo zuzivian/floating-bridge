@@ -508,6 +508,8 @@ const online = {
     ui.roster = m.roster;
     // The server says how long until a bot plays for each dropped seat; count down from now.
     ui.awayUntil = m.roster.map((r) => (r.botInMs == null ? null : Date.now() + r.botInMs));
+    ui.table = m.table ?? null;
+    ui.autoDealAt = m.table?.autoDealInMs == null ? null : Date.now() + m.table.autoDealInMs;
     autoSit(m);
     ui.pushOn = !!m.pushOn;
     if (m.you !== null && !m.pushOn) notify.resend();
@@ -612,7 +614,7 @@ function leaveRoom() {
 // ---------- rendering ----------
 
 const isRed = (c) => suitOf(c) === 'H' || suitOf(c) === 'D';
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n, word, many) => `${n} ${n === 1 ? word : many || `${word}s`}`;
 
 /**
  * A card. Interactive cards are buttons that stay focusable when unplayable (aria-disabled),
@@ -853,8 +855,15 @@ function awayText(p) {
   return left > 0 ? `Away · ${mmss(left)}` : 'Away · bot';
 }
 const awayTitle = (p) => (ui.awayUntil?.[p] == null ? 'Disconnected' : 'Disconnected: a bot plays for them when this reaches 0:00');
+/** "Dealing in 0:45" on a quick-match table (it deals by itself; anyone can deal sooner). */
+function autoDealText() {
+  if (ui.autoDealAt == null) return 'Quick match: this table deals by itself a minute after someone sits down.';
+  const left = ui.autoDealAt - Date.now();
+  return left > 0 ? `Quick match: dealing in ${mmss(left)}, or tap Deal now.` : 'Quick match: dealing…';
+}
 // Tick the countdowns once a second, touching only those tags.
 setInterval(() => {
+  for (const p of document.querySelectorAll('[data-autodeal]')) p.textContent = autoDealText();
   for (const tag of document.querySelectorAll('[data-away]')) tag.textContent = awayText(Number(tag.dataset.away));
 }, 1000);
 
@@ -980,6 +989,7 @@ function renderPanel(v) {
     panel.append(
       el('h3', {}, v ? 'Hand over' : 'Ready when you are'),
       el('p', { class: 'muted' }, 'Empty seats are played by bots. Friends can join with the invite link at any time.'),
+      ui.table?.quick ? el('p', { class: 'autodeal', 'data-autodeal': '' }, autoDealText()) : '',
       el(
         'div',
         { class: 'panel-actions' },
@@ -1504,7 +1514,42 @@ function openOnlineDialog(code = '') {
   $('#online-code').value = code;
   $('#online-error').textContent = navigator.onLine ? '' : OFFLINE_ONLINE;
   $('#online-dialog').showModal();
+  loadLobby();
 }
+
+/** Open tables, for the Play online dialog: tap one to join it. */
+async function loadLobby() {
+  const box = $('#lobby-list');
+  try {
+    const res = await fetch(`${apiBase()}/api/lobby`);
+    const { tables = [] } = res.ok ? await res.json() : {};
+    const rows = tables.slice(0, 8).map((t) =>
+      el(
+        'li',
+        {},
+        el('span', { class: 'lobby-what' }, el('strong', {}, t.code), ` · ${plural(t.humans, 'person', 'people')}${t.avgRating ? ` · about ${t.avgRating}` : ''}${t.playing ? ' · playing' : ''}`),
+        el(
+          'button',
+          {
+            type: 'button',
+            onclick: () => {
+              $('#online-code').value = t.code;
+              $('#btn-join').click();
+            },
+          },
+          `Join (${plural(t.seatsFree, 'seat')} free)`,
+        ),
+      ),
+    );
+    $('#lobby-tables').replaceChildren(...rows);
+    box.hidden = !rows.length;
+  } catch {
+    box.hidden = true; // offline or no lobby: the rest of the dialog still works
+  }
+}
+
+/** This device's rating, for matching: the latest from My profile, else 1200. */
+const myRating = () => summarize(readHistory(store.get(HISTORY_KEY)))?.rating ?? 1200;
 $('#btn-online').addEventListener('click', () => openOnlineDialog());
 $('#btn-push').addEventListener('click', () => notify.toggle());
 
@@ -1664,8 +1709,15 @@ $('#online-form').addEventListener('submit', async (e) => {
   const err = (msg) => ($('#online-error').textContent = msg);
   if (!navigator.onLine) return err(OFFLINE_ONLINE);
   try {
-    if (choice === 'create') {
-      const res = await fetch(`${apiBase()}/api/rooms`, { method: 'POST' });
+    if (choice === 'quick') {
+      const res = await fetch(`${apiBase()}/api/quickmatch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rating: myRating() }) });
+      if (res.status === 429) return err((await res.json().catch(() => ({}))).error || 'Too many tables opened. Try again later.');
+      if (!res.ok) return err(res.status === 404 ? 'Quick match is not available right now. Create a room instead.' : `Could not find a game (${res.status}).`);
+      const { code } = await res.json();
+      $('#online-dialog').close();
+      joinRoom(code, name);
+    } else if (choice === 'create') {
+      const res = await fetch(`${apiBase()}/api/rooms`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ listed: $('#online-listed').checked }) });
       if (res.status === 429) return err((await res.json().catch(() => ({}))).error || 'Too many rooms created. Try again later.');
       if (!res.ok) return err(`Could not create a room (${res.status}).`);
       const { code } = await res.json();

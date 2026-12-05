@@ -862,3 +862,12 @@ body.conn-lost #hand, body.conn-lost #panel { opacity: 0.45; pointer-events: non
 .profile-recent { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
 .profile-recent li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 8px; border-left: 6px solid #cfd8d2; border-radius: 6px; }
 .profile-recent li.won { border-left-color: var(--amber); }
+
+/* ---------- play online: find a game, open tables ---------- */
+.online-quick { display: grid; gap: 4px; margin: 8px 0; }
+.online-quick .muted { margin: 0; font-size: 0.9em; }
+.lobby-list h3 { font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; margin: 8px 0 4px; }
+.lobby-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.lobby-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.online-listed { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+.autodeal { font-weight: 700; }

@@ -111,3 +111,10 @@ One line per real tradeoff. Newest at the bottom.
   - Auto-sit takes only an empty seat and never moves anyone. A full table means watching, with a note in the room bar.
   - When two people grab the last seat at once, the loser quietly tries the next free seat (at most 3 tries) and otherwise watches, without seeing "Seat taken".
 - 2026-12-05 · Rating history lives on the device (`web/profile.js`), one entry per rated hand, keyed by room and hand number so reconnects don't double-count, and capped at 50. The server keeps only `{ rating, games }`, so the history needs no schema change and adds nothing to what the server stores about anyone. Stored entries are validated on read. Floating partners are pinned by a test: across rated hands, each seat's change is positive exactly when its real side, partner included, won.
+- 2026-12-05 · Lobby and quick match:
+  - One global `LobbyDO` holds open-table summaries only: code, free seats, people here, average rating, playing. No names, so a public list can't be used to find or bother a particular person.
+  - Rooms report only when their summary changes, and entries go stale after 10 minutes.
+  - Quick match takes the waiting quick table nearest the player's rating, as the device reports it from My profile. A wrong number only affects who you're matched with, so the server doesn't verify it.
+  - With no table to join, it opens a new one, which counts against the same room-creation limit as creating a room.
+  - Quick tables deal by themselves 60 seconds after someone sits down, with bots in empty seats, but only while a person is connected, so bots never play alone.
+  - New rooms stay private unless the creator ticks "list".

@@ -19,6 +19,7 @@ Status key: ✅ done on `master` · 🟡 built, not yet live · ⬜ not started
 | --- | --- | --- |
 | Rules engine: bidding, partner call, trick play, wash, scoring, house-rule settings | ✅ | `engine/`, 160 tests, including the 49-case rules catalogue |
 | Play against three bots | ✅ | Tournament-tuned bidding; play heuristics from research. Dec 2026: cautious high bids, honour-keeping discards, and a paired A/B harness (`scripts/bot-ab.mjs`). |
+| Lobby and quick match | 🟡 PR open | Open tables plus "Find a game" (nearest rating, auto-deal after a minute with bots). Adds `LobbyDO`: **Worker schema change, migration v4**. |
 | Match history | ✅ | "This match" in the score panel: one line per hand (bid, side, made or down, tricks against the target, who scored), local and online. |
 | End-of-hand recap | ✅ | "How the hand went" on the result card: every trick, the partner reveal, the first trump, and the trick that settled it. |
 | How-to-play, hints, keyboard and screen-reader play, four-colour suits | ✅ | WCAG AA contrast; live-region announcements |

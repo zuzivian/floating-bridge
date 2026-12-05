@@ -190,6 +190,7 @@
       <h3>Playing online</h3>
       <ul>
         <li>There are no time limits. Empty seats are played by bots.</li>
+        <li><strong>Find a game</strong> (under Play online) seats you at a public table with people near your rating, or opens one. It deals by itself a minute after someone sits down, with bots in any empty seats. <strong>Open tables</strong> lists public tables with a free seat; a new room is private unless you tick the box to list it.</li>
         <li><strong>Invite friends</strong> sends the room link from your phone's share sheet (on a computer it copies the link). Joining takes a free seat straight away; to just watch, choose <strong>Stand up</strong>.</li>
         <li>If you lose your connection, a banner says so, and the game reconnects by itself as soon as it can, also when you come back to the app. A bot plays your seat after 90 seconds (the others see the countdown by your name). Open the same invite link on the same device to take your seat back, at any time.</li>
         <li>When it's your turn online, the game plays a short chime and vibrates where the phone allows. Turn this off under <strong>Menu → Rules and display</strong>.</li>
@@ -233,12 +234,21 @@
     <form id="online-form" method="dialog">
       <h2 id="online-title">Play online</h2>
       <label>Your name <input id="online-name" maxlength="20" autocomplete="nickname" required></label>
+      <div class="online-quick">
+        <button id="btn-quick" value="quick" type="submit" class="primary">Find a game</button>
+        <p class="muted">Joins a public table with people near your rating. Bots fill any empty seats after a minute.</p>
+      </div>
+      <section id="lobby-list" class="lobby-list" hidden>
+        <h3>Open tables</h3>
+        <ul id="lobby-tables"></ul>
+      </section>
       <div class="online-choices">
         <button id="btn-create" value="create" type="submit">Create a room</button>
         <span class="muted">or</span>
         <label>Room code <input id="online-code" maxlength="5" size="6" autocapitalize="characters" spellcheck="false"></label>
         <button id="btn-join" value="join" type="submit">Join</button>
       </div>
+      <label class="online-listed"><input type="checkbox" id="online-listed"> List a new room in Open tables, so anyone can join</label>
       <p id="online-error" class="message" role="status" aria-live="polite"></p>
       <button value="cancel" type="submit" formnovalidate class="link">Cancel</button>
     </form>

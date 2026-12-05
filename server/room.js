@@ -19,6 +19,8 @@ import { cleanSubscription } from './webpush.js';
 export const BOT_DELAY_MS = 800;
 export const TRICK_PAUSE_MS = 1500;
 export const ABANDON_MS = 90_000;
+// Quick-match tables deal by themselves this long after someone sits down (or after a hand ends), with bots in any empty seats.
+export const AUTO_DEAL_MS = 60_000;
 // A player who turned on notifications gets longer before a bot takes over: they're being told it's their turn.
 export const ABANDON_PUSH_MS = 5 * 60_000;
 export const IDLE_EXPIRE_MS = 24 * 60 * 60 * 1000;
@@ -63,9 +65,12 @@ export class Room {
     this.pushJobs = [];
   }
 
-  static create(code, now, config = {}) {
+  static create(code, now, config = {}, { listed = false, quick = false } = {}) {
     return new Room({
       code,
+      listed: listed || quick, // shown in the public lobby
+      quick, // a "find a game" table: deals by itself (AUTO_DEAL_MS)
+      autoDealAt: null,
       createdAt: now,
       lastActivity: now,
       seats: [null, null, null, null], // { token, name, disconnectedAt, pkey, rating, push, pushedTurn }
@@ -216,15 +221,7 @@ export class Room {
       case 'start': {
         if (seat === null) return reply({ t: 'error', message: 'Sit down to start a hand' });
         if (d.game && d.game.phase !== 'done') return reply({ t: 'error', message: 'A hand is in progress' });
-        d.config = { ...d.config, ...cleanConfig(msg.config) };
-        // A finished match (or the first hand) starts a new one, at the length asked for.
-        if (matchOver(d.match) || d.match.hands === 0) d.match = newMatch(cleanMatchLength(msg.config?.matchLength ?? d.match.length));
-        d.dealer = (d.dealer + 1) % 4;
-        d.handNo += 1;
-        d.game = newGame({ seed: newSeed(), dealer: d.dealer, config: d.config });
-        // Who is rated for this hand is fixed when it is dealt, so standing up mid-hand doesn't dodge a loss.
-        d.ratedSeats = d.seats.map((s) => s?.pkey ?? null);
-        d.botDueAt = now + BOT_DELAY_MS;
+        this.startHand(msg.config, now);
         break;
       }
       case 'action': {
@@ -373,6 +370,50 @@ export class Room {
     if (changed) this.broadcast(now);
   }
 
+  /** Deal the next hand (a player's "Deal", or a quick-match table dealing by itself). */
+  startHand(config, now) {
+    const d = this.data;
+    d.config = { ...d.config, ...cleanConfig(config || {}) };
+    // A finished match (or the first hand) starts a new one, at the length asked for.
+    if (matchOver(d.match) || d.match.hands === 0) d.match = newMatch(cleanMatchLength(config?.matchLength ?? d.match.length));
+    d.dealer = (d.dealer + 1) % 4;
+    d.handNo += 1;
+    d.game = newGame({ seed: newSeed(), dealer: d.dealer, config: d.config });
+    // Who is rated for this hand is fixed when it is dealt, so standing up mid-hand doesn't dodge a loss.
+    d.ratedSeats = d.seats.map((s) => s?.pkey ?? null);
+    d.botDueAt = now + BOT_DELAY_MS;
+    d.autoDealAt = null;
+  }
+
+  // ---------- the public lobby ----------
+
+  /** What the lobby may show about this table: no names, tokens or IDs. */
+  lobbySummary(now) {
+    const d = this.data;
+    const seated = d.seats.filter(Boolean);
+    const rated = seated.map((s) => s.rating?.rating).filter(Number.isFinite);
+    return {
+      code: d.code,
+      seatsFree: d.seats.filter((s) => !s).length,
+      humans: seated.filter((s) => this.isConnected(s.token)).length,
+      avgRating: rated.length ? rated.reduce((a, b) => a + b, 0) / rated.length : null,
+      playing: !!d.game && d.game.phase !== 'done',
+      quick: !!d.quick,
+    };
+  }
+
+  /**
+   * Quick-match tables keep themselves moving: once someone is sitting there (and here) with no hand
+   * on, the next hand deals itself after AUTO_DEAL_MS, bots taking any empty seats.
+   */
+  scheduleAutoDeal(now) {
+    const d = this.data;
+    const idle = !d.game || d.game.phase === 'done';
+    const someoneHere = d.seats.some((s) => s && this.isConnected(s.token));
+    if (!d.quick || !idle || !someoneHere) d.autoDealAt = null;
+    else if (d.autoDealAt == null) d.autoDealAt = now + AUTO_DEAL_MS;
+  }
+
   // ---------- bots and timers ----------
 
   /** The next action a bot-controlled seat would take now, if any. */
@@ -396,6 +437,12 @@ export class Room {
   tick(now) {
     const d = this.data;
     if (this.conns.size === 0 && now >= d.lastActivity + IDLE_EXPIRE_MS) return { changed: false, expired: true };
+    this.scheduleAutoDeal(now);
+    if (d.autoDealAt != null && now >= d.autoDealAt) {
+      this.startHand(null, now);
+      this.broadcast(now);
+      return { changed: true, expired: false };
+    }
     if (d.botDueAt != null && now < d.botDueAt) return { changed: false, expired: false };
     const a = this.pendingBotAction(now);
     if (!a) {
@@ -411,6 +458,7 @@ export class Room {
   nextAlarm(now) {
     const d = this.data;
     const times = [];
+    if (d.autoDealAt != null) times.push(d.autoDealAt);
     if (this.pendingBotAction(now)) times.push(d.botDueAt ?? now);
     for (const s of d.seats) {
       if (s && s.disconnectedAt != null && !this.isConnected(s.token)) {
@@ -453,12 +501,14 @@ export class Room {
       tally: d.match.tally,
       match: { length: d.match.length, hands: d.match.hands, over: matchOver(d.match), winners: matchWinners(d.match), history: d.match.history || [] },
       ratingChange: d.lastRating && d.lastRating.hand === d.handNo ? d.lastRating.deltas : null,
+      table: { listed: !!d.listed, quick: !!d.quick, autoDealInMs: d.autoDealAt == null ? null : Math.max(0, d.autoDealAt - now) },
       pushOn: you !== null && !!d.seats[you]?.push, // whether your seat has notifications on (never the subscription itself)
       view: d.game ? playerView(d.game, you) : null,
     };
   }
 
   broadcast(now) {
+    this.scheduleAutoDeal(now);
     this.queueTurnPush(now);
     this.data.seq += 1;
     for (const c of this.conns.values()) {
