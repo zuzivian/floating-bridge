@@ -3,6 +3,7 @@
 // - My profile offers "Join the leaderboard"; a blocked nickname is refused with a message.
 // - After joining (with 20 rated hands seeded on the server), you're on the board under your
 //   nickname, highlighted; Leave works.
+// - With no history on the device, My profile shows the server's rating instead of "No rating yet".
 // - Another player can report you: pick a reason, send, "Thanks: reported."
 import { createRequire } from 'node:module';
 import { startServer } from '../server/local.js';
@@ -51,6 +52,12 @@ ok(/^[0-9a-f]{32}$/.test(pid || ''), 'device has a player ID');
 const others = ['1', '2', '3'].map((x) => playerKey(x.repeat(32)));
 const res = { bid: '3H', declarerSide: [0, 2], defenders: [1, 3], needed: 9, declarerTricks: 10, made: true };
 for (let i = 0; i < PROVISIONAL_GAMES; i++) await ratings.rate([playerKey(pid), others[0], others[1], others[2]], res);
+
+// No history on this device yet, but the server has a rating: the profile shows it.
+await ana.keyboard.press('Escape');
+await openProfile(ana);
+const head = await ana.textContent('#profile-body');
+ok(!head.includes('No rating yet') && head.includes(`${PROVISIONAL_GAMES} rated hands`) && head.includes('history starts'), `server rating shown: "${head.slice(0, 120)}"`);
 
 await ana.fill('#board-nick', 'f u c k');
 await ana.click('#leaderboard button:has-text("Join the leaderboard")');

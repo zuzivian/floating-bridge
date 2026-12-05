@@ -1583,6 +1583,7 @@ function openProfile() {
   const history = readHistory(store.get(HISTORY_KEY));
   const sum = summarize(history);
   const body = $('#profile-body');
+  body.dataset.local = sum ? '1' : '';
   if (!sum) {
     body.replaceChildren(
       el('p', {}, 'No rating yet.'),
@@ -1642,10 +1643,31 @@ async function loadLeaderboard() {
   const box = $('#leaderboard');
   try {
     const [boardRes, me] = await Promise.all([fetch(`${apiBase()}/api/leaderboard`).then((r) => r.json()), postJSON('/api/leaderboard/me', { pid: playerId() })]);
-    renderLeaderboard(boardRes.board || [], me.status === 200 ? me.data : { listed: false });
+    const mine = me.status === 200 ? me.data : { listed: false };
+    showServerRating(mine);
+    renderLeaderboard(boardRes.board || [], mine);
   } catch {
     box.hidden = true; // offline: the rest of the profile still works
   }
+}
+
+/**
+ * No history on this device (it predates My profile, or storage was cleared) but the server has a
+ * rating for it: show that instead of "No rating yet". History starts from the next rated hand.
+ */
+function showServerRating(me) {
+  const body = $('#profile-body');
+  if (body.dataset.local === '1' || !Number.isFinite(me.rating) || !me.games) return;
+  const provisional = me.games < PROVISIONAL_GAMES;
+  body.replaceChildren(
+    el(
+      'div',
+      { class: 'profile-head' },
+      el('span', { class: 'profile-rating' }, String(me.rating), provisional ? el('span', { class: 'profile-prov', title: `Settles after ${PROVISIONAL_GAMES} rated hands` }, '?') : ''),
+      el('span', { class: 'profile-facts' }, plural(me.games, 'rated hand'), el('br'), provisional ? `New: settles after ${PROVISIONAL_GAMES}` : 'Established'),
+    ),
+    el('p', { class: 'muted' }, 'Your history starts from your next rated hand on this device.'),
+  );
 }
 
 function renderLeaderboard(board, me, note = '') {

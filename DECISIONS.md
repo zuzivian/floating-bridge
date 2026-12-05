@@ -128,3 +128,4 @@ One line per real tradeoff. Newest at the bottom.
   - Reports live in `RatingsDO`, next to the nicknames they're about, instead of a new `ReportsDO`. That avoids a migration, and a report is always about a board entry anyway.
   - One report per client (hashed address) per nickname, rate-limited to 10 an hour. Three distinct reporters hide a name automatically, so moderation works before anyone reviews.
   - Review needs an `ADMIN_TOKEN` Worker secret, which is Nat's call. Without it the admin routes 404.
+- 2026-12-05 · When a device has no local history (from before My profile, or after clearing storage), the profile shows the rating the server holds for it. That comes from `POST /api/leaderboard/me`, which looks the device up by its hashed key and returns only its own `{ rating, games }`, rate-limited to 120 an hour per client. History starts from the next rated hand.
