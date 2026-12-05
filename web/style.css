@@ -834,3 +834,18 @@ body.four-colour .card.suit-D, body.four-colour .bid.strain-D, body.four-colour 
 .history-list li.made { border-left-color: var(--amber); }
 .history-n { font-weight: 800; text-align: right; }
 .history-gain { grid-column: 2; font-size: 0.85em; }
+
+/* ---------- online: connection lost ---------- */
+.conn-banner {
+  /* over the centre, where the (held) panel is: the seats around it stay readable */
+  position: absolute; z-index: 30; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(92%, 520px); box-sizing: border-box;
+  display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  padding: 10px 14px; background: var(--ink); color: var(--paper);
+  border: var(--line) solid var(--ink); border-radius: 14px; box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
+  font-weight: 700;
+}
+.conn-banner[hidden] { display: none; }
+.conn-banner button { min-height: 44px; }
+/* While disconnected the table can't act: dim it and hold taps, so nothing looks played that wasn't. */
+body.conn-lost #hand, body.conn-lost #panel { opacity: 0.45; pointer-events: none; }

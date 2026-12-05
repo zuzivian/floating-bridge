@@ -176,6 +176,8 @@ export class Room {
     if (!msg || typeof msg !== 'object') return reply({ t: 'error', message: 'Bad message' });
 
     if (msg.t === 'hello') return this.onHello(c, msg, now);
+    // Heartbeat: a page coming back from the background checks its socket is really alive.
+    if (msg.t === 'ping') return reply({ t: 'pong' });
     if (!c.token) return reply({ t: 'error', message: 'Say hello first' });
 
     const seat = this.seatOf(c.token);
@@ -429,6 +431,8 @@ export class Room {
       connected: s ? this.isConnected(s.token) : false,
       bot: this.isBotSeat(i, now),
       rating: s?.rating ?? null, // { rating, games } once known; never the player ID
+      // A person who has dropped out: how long until a bot plays for them (counted down by the page).
+      botInMs: s && s.disconnectedAt != null && !this.isConnected(s.token) ? Math.max(0, s.disconnectedAt + this.abandonMs(s) - now) : null,
     }));
   }
 

@@ -105,6 +105,7 @@
       <legend>Display (just for you)</legend>
       <label><input type="checkbox" id="opt-four-colour"> Four-colour suits (clubs green, diamonds blue)</label>
       <label><input type="checkbox" id="opt-confirm"> Tap a card twice to play it</label>
+      <label><input type="checkbox" id="opt-turn-cue" checked> Sound and vibration on my turn (online)</label>
     </fieldset>
   </section>
 
@@ -112,6 +113,10 @@
 
   <main class="layout">
     <section class="table" id="table" aria-label="Card table">
+      <div id="conn-banner" class="conn-banner" role="status" hidden>
+        <span id="conn-banner-text"></span>
+        <button type="button" id="conn-banner-retry" hidden>Try now</button>
+      </div>
       <div class="seat seat-north" data-pos="2"></div>
       <div class="seat seat-west" data-pos="1"></div>
       <div class="seat seat-east" data-pos="3"></div>
@@ -177,7 +182,8 @@
       <h3>Playing online</h3>
       <ul>
         <li>There are no time limits. Empty seats are played by bots.</li>
-        <li>If you lose your connection, a bot plays your seat after 90 seconds. Open the same invite link on the same device to take your seat back, at any time.</li>
+        <li>If you lose your connection, a banner says so, and the game reconnects by itself as soon as it can, also when you come back to the app. A bot plays your seat after 90 seconds (the others see the countdown by your name). Open the same invite link on the same device to take your seat back, at any time.</li>
+        <li>When it's your turn online, the game plays a short chime and vibrates where the phone allows. Turn this off under <strong>Menu → Rules and display</strong>.</li>
         <li>Anyone with the link can watch. Watchers never see anyone's cards.</li>
         <li><strong>Turn notifications.</strong> Seated in an online room, choose <strong>Menu → Notify me on my turn</strong> to get a notification when it's your turn and the game isn't on screen. On iPhone and iPad this works in the app added to your home screen (iOS 16.4 or later). With notifications on, a bot waits 5 minutes, not 90 seconds, before playing for you.</li>
         <li>Names with offensive words show as “Player”. To stop seeing someone's name, choose <strong>Menu → Hide name</strong>. Only your device changes; the game shows their seat instead.</li>
