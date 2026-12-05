@@ -3,6 +3,7 @@
 // - On a phone (touch, navigator.share) the button says "Invite friends" and opens the share sheet
 //   with the room link; on a desktop it says "Copy invite link" and copies it.
 // - Joining seats you straight away: the 2nd person opposite the 1st, the 3rd and 4th beside.
+// - Never bumps anyone: a full table means watching, with a note saying so.
 // - Standing up to watch sticks, even after a reload; joining mid-hand doesn't take a seat.
 import { createRequire } from 'node:module';
 import { startServer } from '../server/local.js';
@@ -78,6 +79,14 @@ const c4 = await open('c4');
 await join(c4.p, 'Di', code);
 ok(names().every(Boolean) && names()[1] === 'Cy' && names()[3] === 'Di', `then beside: ${names()}`);
 
+// A fifth friend finds the table full: watches, with a note saying why, and nobody is moved.
+const fifth = await open('fifth');
+await join(fifth.p, 'Fy', code);
+ok(!names().includes('Fy') && names().join() === 'Ana,Cy,Bo,Di', `full table: nobody bumped (${names()})`);
+ok(await fifth.p.isVisible('#spectator-note'), 'watcher sees a note');
+ok((await fifth.p.textContent('#spectator-note')).startsWith('All four seats are taken'), 'the note says the table is full');
+ok(await phone.p.isHidden('#spectator-note'), 'no note for seated players');
+
 // Di stands up to watch; a reload keeps Di watching.
 await c4.p.click('#btn-stand');
 await sleep(400);
@@ -85,6 +94,18 @@ ok(names()[3] === null, 'stood up');
 await c4.p.reload();
 await sleep(1500);
 ok(names()[3] === null, `still watching after a reload: ${names()}`);
+
+// Two friends open the link at the same moment with one seat free: one sits, the other watches,
+// and neither sees an error.
+const g = await open('g');
+const hh = await open('h');
+await Promise.all([join(g.p, 'Gi', code), join(hh.p, 'Hu', code)]);
+await sleep(600);
+const sat = ['Gi', 'Hu'].filter((n) => names().includes(n));
+ok(sat.length === 1 && names()[3] === sat[0], `race: exactly one took the free seat (${names()})`);
+for (const x of [g, hh]) ok(!/Seat taken/.test(await x.p.textContent('body')), 'no "Seat taken" error shown');
+await (sat[0] === 'Gi' ? g : hh).p.click('#btn-stand'); // free it again for the mid-hand check
+await sleep(400);
 
 // Mid-hand: a newcomer watches instead of taking the free seat.
 await phone.p.locator('#panel button.primary').click(); // Deal

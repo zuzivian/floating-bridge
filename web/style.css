@@ -649,6 +649,7 @@ dialog.result[open] { animation: result-in 0.18s ease-out; }
 }
 .online-bar strong { letter-spacing: 0.12em; font-size: 1.05rem; color: var(--amber); }
 .conn-status { color: var(--amber); }
+.spectator-note { flex-basis: 100%; margin: 0; color: var(--paper); }
 .seat .sit { margin-top: 4px; font-size: 0.85rem; padding: 2px 10px; background: var(--sage); }
 
 /* ---------- hot-seat hand-over: the blocks at dusk, a painted sign ---------- */
