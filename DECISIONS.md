@@ -105,3 +105,8 @@ One line per real tradeoff. Newest at the bottom.
   - The invite uses `navigator.share` on touch devices, so it reaches WhatsApp or Messages in one tap. Desktops copy the link: a desktop share sheet is unfamiliar.
   - Joining auto-sits you, once per join and never during a hand. The second person goes opposite the first, then the seats beside fill. Partners float, so this is only about how it looks.
   - Standing up is remembered per room on the device, so someone who wants to watch isn't pulled back in by a reload.
+- 2026-12-05 · More on the turn cue and auto-sit, after review:
+  - The chime uses `navigator.audioSession.type = 'ambient'` where it exists (Safari 16.4+). Ambient audio obeys the silent switch, and pages can't read the switch themselves.
+  - Vibration is skipped under `prefers-reduced-motion`, and is only called where `navigator.vibrate` exists.
+  - Auto-sit takes only an empty seat and never moves anyone. A full table means watching, with a note in the room bar.
+  - When two people grab the last seat at once, the loser quietly tries the next free seat (at most 3 tries) and otherwise watches, without seeing "Seat taken".
