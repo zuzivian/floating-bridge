@@ -25,9 +25,11 @@ describe('leaderboard store', () => {
     assert.deepEqual(await store.setListing(K[0], { nick: 'Ana', listed: true }), { ok: true, listed: true, nick: 'Ana' });
     assert.equal((await store.setListing(K[1], { nick: 'ana', listed: true })).error, 'That nickname is taken.');
     assert.equal((await store.setListing(K[0], { nick: 'Ana B', listed: true })).nick, 'Ana B', 'renaming yourself is fine');
-    assert.deepEqual(await store.listing(K[0]), { listed: true, nick: 'Ana B' });
+    const mine = await store.listing(K[0]);
+    assert.deepEqual({ listed: mine.listed, nick: mine.nick, games: mine.games }, { listed: true, nick: 'Ana B', games: PROVISIONAL_GAMES });
+    assert.equal(mine.rating, Math.round((await store.lookup([K[0]]))[K[0]].rating), 'your own rating, for the profile');
     await store.setListing(K[0], { listed: false });
-    assert.deepEqual(await store.listing(K[0]), { listed: false });
+    assert.equal((await store.listing(K[0])).listed, false);
     assert.deepEqual(await store.board(), []);
   });
 
@@ -109,7 +111,10 @@ describe('leaderboard routes', () => {
     const pid = 'e'.repeat(32);
     // Season the player so they show.
     for (let i = 0; i < PROVISIONAL_GAMES; i++) await ratingsDO.store.rate([playerKey(pid), K[1], K[2], K[3]], result);
-    assert.deepEqual(await (await call(env, 'POST', '/api/leaderboard/me', { pid })).json(), { listed: false });
+    const own = await (await call(env, 'POST', '/api/leaderboard/me', { pid })).text();
+    assert.deepEqual(Object.keys(JSON.parse(own)).sort(), ['games', 'listed', 'rating'], 'only your own listing, rating and games');
+    assert.equal(JSON.parse(own).games, PROVISIONAL_GAMES);
+    assert.ok(!own.includes(pid) && !own.includes(playerKey(pid)), 'never echoes the ID or its key');
     const joined = await (await call(env, 'POST', '/api/leaderboard/me', { pid, nick: 'Eve', listed: true })).json();
     assert.deepEqual(joined, { ok: true, listed: true, nick: 'Eve' });
     const board = await (await call(env, 'GET', '/api/leaderboard')).text();
@@ -138,5 +143,24 @@ describe('leaderboard routes', () => {
     assert.deepEqual(await (await call(env, 'POST', '/api/admin/resolve', { nick: 'x', action: 'restore' }, { authorization: `Bearer ${token}` })).json(), { ok: true });
     const short = envWith({ ADMIN_TOKEN: 'short' }).env;
     assert.equal((await call(short, 'GET', '/api/admin/reports', null, { authorization: 'Bearer short' })).status, 404, 'a weak token (<16 chars) never opens it');
+  });
+});
+
+describe('profile: your own rating from the server', () => {
+  test('a device with no rated hands gets rating null; one with hands gets its own numbers only', async () => {
+    const store = new RatingStore(memoryStorage());
+    assert.deepEqual(await store.listing(K[0]), { listed: false, rating: null, games: 0 });
+    await store.rate(K, result);
+    const a = await store.listing(K[0]);
+    const b = await store.listing(K[1]);
+    assert.equal(a.games, 1);
+    assert.ok(a.rating > 1200 && b.rating < 1200, 'each device sees its own rating, not another');
+  });
+
+  test('/api/leaderboard/me is rate-limited per client', async () => {
+    const { env } = envWith();
+    let last;
+    for (let i = 0; i < 121; i++) last = await call(env, 'POST', '/api/leaderboard/me', { pid: 'f'.repeat(32) });
+    assert.equal(last.status, 429);
   });
 });

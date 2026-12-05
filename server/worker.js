@@ -110,6 +110,8 @@ export default {
     }
     if (request.method === 'POST' && url.pathname === '/api/leaderboard/me') {
       if (!ratings) return json({ error: 'Ratings are not available' }, 404, origin);
+      const v = await limit('hit', 'profile');
+      if (!v.allowed) return tooMany('profile', v);
       const body = await request.json().catch(() => ({}));
       const key = playerKey(body?.pid); // the device's secret ID, hashed at once and never stored raw
       if (!key) return json({ error: 'Bad player' }, 400, origin);

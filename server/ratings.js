@@ -110,10 +110,15 @@ export class RatingStore {
     return { ok: true, listed: true, nick: n };
   }
 
-  /** Whether a player is listed, and as what (for their profile). */
+  /**
+   * For the player's own profile: whether they're listed (and as what), and their own rating and
+   * game count. Only ever called with the key of the device asking; returns no key or ID.
+   */
   async listing(key) {
     const e = (await this.boardIndex())[key];
-    return e ? { listed: true, nick: e.nick } : { listed: false };
+    const rec = cleanKey(key) ? (await this.lookup([key]))[key] : null;
+    const own = rec && rec.games > 0 ? { rating: Math.round(rec.rating), games: rec.games } : { rating: null, games: 0 };
+    return e ? { listed: true, nick: e.nick, ...own } : { listed: false, ...own };
   }
 
   /** The top of the board: established ratings only, hidden nicknames left out. */

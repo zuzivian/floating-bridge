@@ -6,6 +6,7 @@ export const LIMITS = Object.freeze({
   create: Object.freeze({ max: 10, windowMs: 60 * 60 * 1000 }),
   failedJoin: Object.freeze({ max: 20, windowMs: 60 * 60 * 1000 }),
   report: Object.freeze({ max: 10, windowMs: 60 * 60 * 1000 }), // leaderboard reports per client
+  profile: Object.freeze({ max: 120, windowMs: 60 * 60 * 1000 }), // your own rating / leaderboard listing
 });
 
 export class Limiter {
@@ -69,5 +70,6 @@ export function tooManyMessage(bucket, retryAfterSec) {
   const when = `Try again in about ${mins} minute${mins === 1 ? '' : 's'}.`;
   if (bucket === 'create') return `Too many rooms created from this network. ${when}`;
   if (bucket === 'report') return `Too many reports from this network. ${when}`;
+  if (bucket === 'profile') return `Too many profile requests from this network. ${when}`;
   return `Too many unknown room codes from this network. ${when}`;
 }

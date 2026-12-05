@@ -126,6 +126,8 @@ export function startServer({ port = 8080, now = Date.now, ratings = new RatingS
     // Leaderboard and reports: the same rules as the Worker (ratings live in memory here).
     if (req.method === 'GET' && path === '/api/leaderboard') return sendJSON(200, { board: await ratings.board() });
     if (req.method === 'POST' && path === '/api/leaderboard/me') {
+      const v = limiterFor(req).hit('profile', now());
+      if (!v.allowed) return tooMany(res, 'profile', v);
       const body = await readJSON();
       const key = playerKey(body.pid);
       if (!key) return sendJSON(400, { error: 'Bad player' });
