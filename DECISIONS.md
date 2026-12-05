@@ -110,3 +110,7 @@ One line per real tradeoff. Newest at the bottom.
   - Vibration is skipped under `prefers-reduced-motion`, and is only called where `navigator.vibrate` exists.
   - Auto-sit takes only an empty seat and never moves anyone. A full table means watching, with a note in the room bar.
   - When two people grab the last seat at once, the loser quietly tries the next free seat (at most 3 tries) and otherwise watches, without seeing "Seat taken".
+- 2026-12-05 · Robustness checks for online play:
+  - `test/soak.test.js` is part of `npm test` and takes about 4 seconds. It drives four phones through the real `RoomDO` adapter on a fake Workers runtime, with seeded random hibernation, drops long enough for a bot to take the seat, reconnects and late alarms. After every step it checks seats, hands and progress. Per seed that's about 29 hands, 240 hibernations, 160 drops and 25 bot-covered seats returned to their owners.
+  - `scripts/load-phones.mjs` does the same over real WebSockets against an in-process local server. Three runs of 20 hands produced about 270 drops and reconnects and 230 backgrounding events, with no unexpected server errors.
+  - Neither found a bug. They stay as guards for the lobby and quick-match work, which adds more joining and leaving.
