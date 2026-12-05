@@ -1628,6 +1628,74 @@ function openProfile() {
     );
   }
   $('#profile-dialog').showModal();
+  loadLeaderboard();
+}
+
+// ---------- leaderboard (opt-in, by nickname) and reports ----------
+
+const postJSON = async (path, body) => {
+  const res = await fetch(`${apiBase()}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return { status: res.status, data: await res.json().catch(() => ({})) };
+};
+
+async function loadLeaderboard() {
+  const box = $('#leaderboard');
+  try {
+    const [boardRes, me] = await Promise.all([fetch(`${apiBase()}/api/leaderboard`).then((r) => r.json()), postJSON('/api/leaderboard/me', { pid: playerId() })]);
+    renderLeaderboard(boardRes.board || [], me.status === 200 ? me.data : { listed: false });
+  } catch {
+    box.hidden = true; // offline: the rest of the profile still works
+  }
+}
+
+function renderLeaderboard(board, me, note = '') {
+  const box = $('#leaderboard');
+  const nickInput = el('input', { id: 'board-nick', maxlength: '20', autocomplete: 'nickname', value: me.nick || store.get('fb-name') || '' });
+  const join = async (listed) => {
+    const r = await postJSON('/api/leaderboard/me', { pid: playerId(), nick: nickInput.value, listed });
+    if (!r.data.ok) return renderLeaderboard(board, me, r.data.error || 'Could not save that.');
+    loadLeaderboard();
+  };
+  const reportRow = (e) => {
+    const sel = el('select', { 'aria-label': `Why report ${e.nick}?` }, ['offensive', 'impersonation', 'spam', 'other'].map((r) => el('option', { value: r }, r[0].toUpperCase() + r.slice(1))));
+    const send = el('button', { type: 'button' }, 'Send report');
+    const form = el('span', { class: 'board-report-form' }, sel, send);
+    send.onclick = async () => {
+      const r = await postJSON('/api/report', { nick: e.nick, reason: sel.value });
+      form.replaceChildren(r.status === 429 ? r.data.error || 'Too many reports.' : r.data.ok ? 'Thanks: reported.' : r.data.error || 'Could not send.');
+    };
+    return form;
+  };
+  box.replaceChildren(
+    el('h3', { class: 'result-h' }, 'Leaderboard'),
+    me.listed
+      ? el('p', {}, `You're on the board as `, el('strong', {}, me.nick), '. ', el('button', { type: 'button', class: 'link', onclick: () => join(false) }, 'Leave the board'))
+      : el(
+          'div',
+          { class: 'board-join' },
+          el('label', {}, 'Nickname ', nickInput),
+          el('button', { type: 'button', onclick: () => join(true) }, 'Join the leaderboard'),
+          el('p', { class: 'muted' }, `Optional. Shows only your nickname and rating, once you've played ${PROVISIONAL_GAMES} rated hands.`),
+        ),
+    note ? el('p', { class: 'message', role: 'status' }, note) : '',
+    board.length
+      ? el(
+          'ol',
+          { class: 'board-list' },
+          board.map((e) => {
+            const mine = me.listed && e.nick === me.nick;
+            const li = el('li', { class: mine ? 'me' : '' }, el('span', { class: 'board-rank' }, String(e.rank)), el('span', { class: 'board-nick' }, e.nick), el('strong', {}, String(e.rating)));
+            if (!mine) {
+              const btn = el('button', { type: 'button', class: 'link board-report', 'aria-label': `Report ${e.nick}` }, 'Report');
+              btn.onclick = () => btn.replaceWith(reportRow(e));
+              li.append(btn);
+            }
+            return li;
+          }),
+        )
+      : el('p', { class: 'muted' }, 'Nobody on the board yet.'),
+  );
+  box.hidden = false;
 }
 
 /** The sparkline as inline SVG, described for screen readers. */

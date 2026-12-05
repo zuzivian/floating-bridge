@@ -118,3 +118,9 @@ One line per real tradeoff. Newest at the bottom.
   - With no table to join, it opens a new one, which counts against the same room-creation limit as creating a room.
   - Quick tables deal by themselves 60 seconds after someone sits down, with bots in empty seats, but only while a person is connected, so bots never play alone.
   - New rooms stay private unless the creator ticks "list".
+- 2026-12-05 · Leaderboard and Report:
+  - The leaderboard is opt-in, under a moderated, unique nickname, and lists established ratings only (20+ hands), so nobody appears without choosing to.
+  - The device proves it's the player by posting its player ID over HTTPS, exactly as in `hello`. The Worker hashes it at once, and only the hash and nickname are stored.
+  - Reports live in `RatingsDO`, next to the nicknames they're about, instead of a new `ReportsDO`. That avoids a migration, and a report is always about a board entry anyway.
+  - One report per client (hashed address) per nickname, rate-limited to 10 an hour. Three distinct reporters hide a name automatically, so moderation works before anyone reviews.
+  - Review needs an `ADMIN_TOKEN` Worker secret, which is Nat's call. Without it the admin routes 404.

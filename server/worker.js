@@ -9,12 +9,16 @@
 //   GET  /api/lobby              → { tables: [...] } open tables with a free seat
 //   POST /api/quickmatch         → { code } the best open quick-match table for { rating }, or a new one
 //   POST /api/rooms with { listed: true } lists the new room in the lobby
+//   GET  /api/leaderboard        → { board: [...] } opted-in players with established ratings
+//   POST /api/leaderboard/me     { pid, nick, listed } → list or unlist yourself; { pid } → your listing
+//   POST /api/report             { nick, reason } → report a nickname on the board (rate-limited)
+//   GET  /api/admin/reports, POST /api/admin/resolve: review, only with the ADMIN_TOKEN secret
 //   GET  /api/push/key           → { key } the VAPID public key, or { key: null } while push isn't set up
 // Ratings are not reachable from outside: only RoomDO talks to RatingsDO.
 
 import { Room, newRoomCode, CODE_RE, MAX_MESSAGE_BYTES } from './room.js';
 import { Limiter, clientKey, tooManyMessage } from './limiter.js';
-import { RatingStore, runRatingJobs } from './ratings.js';
+import { RatingStore, runRatingJobs, playerKey } from './ratings.js';
 import { vapidFrom, runPushJobs } from './webpush.js';
 import { LobbyStore } from './lobby.js';
 
@@ -26,6 +30,18 @@ function allowedOrigin(request, env) {
     .map((s) => s.trim())
     .filter(Boolean);
   return list.includes(origin) ? origin : false;
+}
+
+/** Bearer ADMIN_TOKEN, compared in constant time (on hashes, so lengths don't leak either). */
+export async function adminOK(request, env) {
+  const want = env.ADMIN_TOKEN;
+  const got = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!want || want.length < 16 || !got) return false;
+  const h = async (x) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(x)));
+  const [a, b] = await Promise.all([h(want), h(got)]);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
 }
 
 function json(body, status, origin, extra = {}) {
@@ -83,6 +99,40 @@ export default {
       const body = await request.json().catch(() => ({}));
       const code = await createRoom({ listed: !!body?.listed && !!lobby });
       return code ? json({ code }, 201, origin) : json({ error: 'Could not allocate a room code' }, 503, origin);
+    }
+
+    // ---------- leaderboard and reports (all in the one RatingsDO) ----------
+    const ratings = env.RATINGS ? env.RATINGS.get(env.RATINGS.idFromName('global')) : null;
+    const askRatings = async (op, body) => (await ratings.fetch(`https://ratings/${op}`, { method: 'POST', body: JSON.stringify(body ?? {}) })).json();
+
+    if (request.method === 'GET' && url.pathname === '/api/leaderboard') {
+      return json(ratings ? await askRatings('board') : { board: [] }, 200, origin);
+    }
+    if (request.method === 'POST' && url.pathname === '/api/leaderboard/me') {
+      if (!ratings) return json({ error: 'Ratings are not available' }, 404, origin);
+      const body = await request.json().catch(() => ({}));
+      const key = playerKey(body?.pid); // the device's secret ID, hashed at once and never stored raw
+      if (!key) return json({ error: 'Bad player' }, 400, origin);
+      if (body.listed === undefined) return json(await askRatings('listing', { key }), 200, origin);
+      return json(await askRatings('setListing', { key, nick: body.nick, listed: !!body.listed }), 200, origin);
+    }
+    if (request.method === 'POST' && url.pathname === '/api/report') {
+      if (!ratings) return json({ error: 'Reports are not available' }, 404, origin);
+      const v = await limit('hit', 'report');
+      if (!v.allowed) return tooMany('report', v);
+      const body = await request.json().catch(() => ({}));
+      const by = await clientKey(request.headers.get('cf-connecting-ip'));
+      return json(await askRatings('report', { nick: body?.nick, reason: body?.reason, by }), 200, origin);
+    }
+    if (url.pathname.startsWith('/api/admin/')) {
+      // Review is dark unless Nat sets the ADMIN_TOKEN secret; a wrong or missing token looks the same as no route.
+      if (!ratings || !(await adminOK(request, env))) return new Response('Not found', { status: 404 });
+      if (request.method === 'GET' && url.pathname === '/api/admin/reports') return json(await askRatings('review'), 200, null);
+      if (request.method === 'POST' && url.pathname === '/api/admin/resolve') {
+        const body = await request.json().catch(() => ({}));
+        return json(await askRatings('resolve', { nick: body?.nick, action: body?.action }), 200, null);
+      }
+      return new Response('Not found', { status: 404 });
     }
 
     if (request.method === 'GET' && url.pathname === '/api/lobby') {
@@ -334,8 +384,15 @@ export class RatingsDO {
       return new Response('Bad JSON', { status: 400 });
     }
     let out;
+    const now = Date.now();
     if (url.pathname === '/lookup' && Array.isArray(body?.keys)) out = await this.store.lookup(body.keys.slice(0, 4));
     else if (url.pathname === '/rate' && Array.isArray(body?.seats) && body.seats.length === 4 && body.result) out = await this.store.rate(body.seats, body.result);
+    else if (url.pathname === '/board') out = { board: await this.store.board() };
+    else if (url.pathname === '/listing' && body?.key) out = await this.store.listing(body.key);
+    else if (url.pathname === '/setListing' && body?.key) out = await this.store.setListing(body.key, body);
+    else if (url.pathname === '/report' && body?.by) out = await this.store.report(body, String(body.by), now);
+    else if (url.pathname === '/review') out = { reports: await this.store.reviewQueue() };
+    else if (url.pathname === '/resolve' && ['hide', 'restore'].includes(body?.action)) out = await this.store.resolve(String(body.nick || ''), body.action);
     else return new Response('Bad request', { status: 400 });
     return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json' } });
   }

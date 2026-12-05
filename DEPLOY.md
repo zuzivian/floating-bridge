@@ -48,6 +48,18 @@ As with ratings, **don't `git revert` the PR as a whole**: the `LobbyDO` export 
 1. **Turn it off (reversible):** delete only the `LOBBY` block under `[[durable_objects.bindings]]`. The menu then shows no open tables, "Find a game" reports it's unavailable, and private rooms carry on as before.
 2. **Remove it:** keep `v1` to `v4` and add `[[migrations]] tag = "v5"` with `deleted_classes = ["LobbyDO"]`, then remove the binding and the class. That deletes only table summaries, which are rebuilt within minutes anyway if it ever returns (as `v6`).
 
+## Leaderboard reports: reviewing them (optional secret, for Nat)
+
+The leaderboard is opt-in: a nickname and a rating, established players only. Reports about nicknames go into a capped queue kept with the ratings in `RatingsDO`. **No new class and no migration.**
+- **Without anyone reviewing**, a nickname reported by 3 different clients (hashed addresses) leaves the board automatically and can't be taken by anyone else.
+- **To review the queue**, set an admin token as a Worker secret, a long random string of at least 16 characters: `npx wrangler@4 secret put ADMIN_TOKEN`. Then:
+  ```
+  curl -H "Authorization: Bearer $TOKEN" https://floating-bridge-rooms.sgbridge.workers.dev/api/admin/reports
+  curl -X POST -H "Authorization: Bearer $TOKEN" -d '{"nick":"someone","action":"restore"}' https://floating-bridge-rooms.sgbridge.workers.dev/api/admin/resolve
+  ```
+  `action` is `hide` (keep it off the board) or `restore` (clear its reports and show it again).
+- Without the secret, or with a wrong token, the admin routes answer 404, exactly as if they didn't exist. The token is compared in constant time.
+
 ## Turn notifications (Web Push): one-time setup by Nat
 
 The code ships dark: until the Worker has VAPID keys, `GET /api/push/key` returns `{"key":null}` and the menu doesn't offer notifications. There's no schema change and no new Durable Object: subscriptions live on the room seat and go when the room expires.

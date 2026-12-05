@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { Room, newRoomCode, CODE_RE, MAX_MESSAGE_BYTES } from './room.js';
 import { Limiter, tooManyMessage } from './limiter.js';
 import { acceptWebSocket } from './websocket.js';
-import { RatingStore, memoryStorage, runRatingJobs } from './ratings.js';
+import { RatingStore, memoryStorage, runRatingJobs, playerKey } from './ratings.js';
+import { clientKey } from './limiter.js';
 import { vapidFrom, runPushJobs } from './webpush.js';
 import { LobbyStore, memoryKV } from './lobby.js';
 
@@ -121,6 +122,34 @@ export function startServer({ port = 8080, now = Date.now, ratings = new RatingS
       return sendJSON(201, { code: createRoom({ listed: !!body.listed }) });
     }
     if (req.method === 'GET' && path === '/api/lobby') return sendJSON(200, { tables: await lobby.list(now()) });
+
+    // Leaderboard and reports: the same rules as the Worker (ratings live in memory here).
+    if (req.method === 'GET' && path === '/api/leaderboard') return sendJSON(200, { board: await ratings.board() });
+    if (req.method === 'POST' && path === '/api/leaderboard/me') {
+      const body = await readJSON();
+      const key = playerKey(body.pid);
+      if (!key) return sendJSON(400, { error: 'Bad player' });
+      if (body.listed === undefined) return sendJSON(200, await ratings.listing(key));
+      return sendJSON(200, await ratings.setListing(key, { nick: body.nick, listed: !!body.listed }));
+    }
+    if (req.method === 'POST' && path === '/api/report') {
+      const v = limiterFor(req).hit('report', now());
+      if (!v.allowed) return tooMany(res, 'report', v);
+      const body = await readJSON();
+      return sendJSON(200, await ratings.report(body, await clientKey(req.socket.remoteAddress), now()));
+    }
+    if (path.startsWith('/api/admin/')) {
+      const { adminOK } = await import('./worker.js');
+      const headers = new Headers(Object.entries(req.headers).filter(([, v]) => typeof v === 'string'));
+      if (!(await adminOK({ headers }, { ADMIN_TOKEN: process.env.ADMIN_TOKEN }))) return sendJSON(404, { error: 'Not found' });
+      if (req.method === 'GET' && path === '/api/admin/reports') return sendJSON(200, { reports: await ratings.reviewQueue() });
+      if (req.method === 'POST' && path === '/api/admin/resolve') {
+        const body = await readJSON();
+        if (!['hide', 'restore'].includes(body.action)) return sendJSON(400, { error: 'Bad action' });
+        return sendJSON(200, await ratings.resolve(String(body.nick || ''), body.action));
+      }
+      return sendJSON(404, { error: 'Not found' });
+    }
     if (req.method === 'POST' && path === '/api/quickmatch') {
       const body = await readJSON();
       const found = await lobby.match(Number(body.rating), now());
