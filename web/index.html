@@ -39,6 +39,7 @@
       <button id="btn-read-hand" type="button" aria-keyshortcuts="H">Read my hand <kbd aria-hidden="true">H</kbd></button>
       <button id="btn-describe" type="button" aria-keyshortcuts="T">Describe table <kbd aria-hidden="true">T</kbd></button>
       <button id="btn-settings" type="button" aria-expanded="false" aria-controls="settings">Rules and display</button>
+      <button id="btn-profile" type="button" aria-haspopup="dialog">My profile</button>
       <button id="btn-help" type="button" aria-haspopup="dialog">How to play <kbd aria-hidden="true">?</kbd></button>
       <div id="install-hint" class="install-hint" role="note" hidden>
         <p><strong>Play from your home screen.</strong> In Safari, tap <span class="share-glyph" aria-hidden="true"></span><span class="sr-only">the Share button</span>, then <em>Add to Home Screen</em>. The bots work offline.</p>
@@ -146,6 +147,12 @@
     </aside>
   </main>
 
+  <dialog id="profile-dialog" class="profile" aria-labelledby="profile-title">
+    <h2 id="profile-title" tabindex="-1" autofocus>My profile</h2>
+    <div id="profile-body"></div>
+    <form method="dialog"><button class="primary">Close</button></form>
+  </dialog>
+
   <dialog id="help-dialog" aria-labelledby="help-title">
     <article class="help">
       <h2 id="help-title" tabindex="-1" autofocus>How to play Floating Bridge</h2>
@@ -189,7 +196,7 @@
         <li>Anyone with the link can watch. Watchers never see anyone's cards.</li>
         <li><strong>Turn notifications.</strong> Seated in an online room, choose <strong>Menu → Notify me on my turn</strong> to get a notification when it's your turn and the game isn't on screen. On iPhone and iPad this works in the app added to your home screen (iOS 16.4 or later). With notifications on, a bot waits 5 minutes, not 90 seconds, before playing for you.</li>
         <li>Names with offensive words show as “Player”. To stop seeing someone's name, choose <strong>Menu → Hide name</strong>. Only your device changes; the game shows their seat instead.</li>
-        <li><strong>Ratings.</strong> Online hands with at least two people change your rating, shown by your name. Everyone starts at 1200, and a "?" means you've played fewer than 20 rated hands. Making a high contract, or winning by more tricks, earns more. Your rating belongs to this device: there's no account, and clearing the site's data starts you again.</li>
+        <li><strong>Ratings.</strong> Online hands with at least two people change your rating, shown by your name. Everyone starts at 1200, and a "?" means you've played fewer than 20 rated hands. Making a high contract, or winning by more tricks, earns more. Your rating belongs to this device: there's no account, and clearing the site's data starts you again. <strong>Menu → My profile</strong> shows it with your last 50 rated hands.</li>
       </ul>
 
       <h3>Help while you play</h3>

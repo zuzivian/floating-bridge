@@ -110,3 +110,4 @@ One line per real tradeoff. Newest at the bottom.
   - Vibration is skipped under `prefers-reduced-motion`, and is only called where `navigator.vibrate` exists.
   - Auto-sit takes only an empty seat and never moves anyone. A full table means watching, with a note in the room bar.
   - When two people grab the last seat at once, the loser quietly tries the next free seat (at most 3 tries) and otherwise watches, without seeing "Seat taken".
+- 2026-12-05 · Rating history lives on the device (`web/profile.js`), one entry per rated hand, keyed by room and hand number so reconnects don't double-count, and capped at 50. The server keeps only `{ rating, games }`, so the history needs no schema change and adds nothing to what the server stores about anyone. Stored entries are validated on read. Floating partners are pinned by a test: across rated hands, each seat's change is positive exactly when its real side, partner included, won.

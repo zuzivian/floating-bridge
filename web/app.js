@@ -23,6 +23,7 @@ import { contractProgress, statusItems, seatRole, handRecap } from '../engine/su
 import { newMatch, recordHand, matchOver, matchWinners, standings, cleanMatchLength } from '../engine/match.js';
 import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { PROVISIONAL_GAMES } from '../engine/rating.js';
+import { HISTORY_KEY, readHistory, addHand, summarize, sparkline } from './profile.js';
 import { ROOM_SERVER_URL } from './config.js';
 import { shouldShowInstallHint, shouldKeepAwake } from './install.js';
 
@@ -512,6 +513,7 @@ const online = {
     if (m.you !== null && !m.pushOn) notify.resend();
     const ratingArrived = !!m.ratingChange && !ui.ratingChange;
     ui.ratingChange = m.ratingChange ?? null;
+    if (m.ratingChange && m.you !== null && m.ratingChange[m.you] != null) recordRatedHand(m);
     if (m.match) syncMatch({ ...m.match, tally: m.tally });
     else {
       ui.match = null;
@@ -1506,6 +1508,90 @@ function openOnlineDialog(code = '') {
 $('#btn-online').addEventListener('click', () => openOnlineDialog());
 $('#btn-push').addEventListener('click', () => notify.toggle());
 
+// ---------- my profile: this device's rating and its history ----------
+
+function recordRatedHand(m) {
+  const r = m.roster?.[m.you]?.rating;
+  const res = m.view?.result;
+  if (!r || !res) return;
+  const history = addHand(readHistory(store.get(HISTORY_KEY)), {
+    id: `${m.code}:${m.handNo}`,
+    at: Date.now(),
+    rating: r.rating,
+    games: r.games,
+    delta: m.ratingChange[m.you],
+    bid: res.bid,
+    won: res.winners.includes(m.you),
+    declaring: res.declarerSide.includes(m.you),
+  });
+  store.set(HISTORY_KEY, JSON.stringify(history));
+}
+
+function openProfile() {
+  const history = readHistory(store.get(HISTORY_KEY));
+  const sum = summarize(history);
+  const body = $('#profile-body');
+  if (!sum) {
+    body.replaceChildren(
+      el('p', {}, 'No rating yet.'),
+      el('p', { class: 'muted' }, 'Your rating starts at 1200 and changes after online hands with at least two people. Making high contracts, and winning by more tricks, earns more. It belongs to this device: there is no account.'),
+    );
+  } else {
+    const sp = sparkline(history);
+    const sign = (d) => (d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '±0');
+    const provisional = sum.games < PROVISIONAL_GAMES;
+    body.replaceChildren(
+      el(
+        'div',
+        { class: 'profile-head' },
+        el('span', { class: 'profile-rating' }, String(sum.rating), provisional ? el('span', { class: 'profile-prov', title: `Settles after ${PROVISIONAL_GAMES} rated hands` }, '?') : ''),
+        el(
+          'span',
+          { class: 'profile-facts' },
+          `${plural(sum.games, 'rated hand')}`,
+          el('br'),
+          provisional ? `New: settles after ${PROVISIONAL_GAMES}` : `Best ${sum.best}`,
+        ),
+      ),
+      sp
+        ? el('figure', { class: 'profile-spark' }, svgSpark(sp, history.length), el('figcaption', { class: 'muted' }, `Last ${history.length} rated hands: ${sum.start} → ${sum.rating} (${sign(sum.change)})`))
+        : '',
+      el('h3', { class: 'result-h' }, 'Recent hands'),
+      el(
+        'ol',
+        { class: 'profile-recent' },
+        history
+          .slice(-10)
+          .reverse()
+          .map((e) =>
+            el(
+              'li',
+              { class: e.won ? 'won' : 'lost' },
+              el('span', {}, e.won ? 'Won' : 'Lost', ' · ', bidLabel(e.bid), e.declaring ? ' (declaring)' : ' (defending)'),
+              el('strong', { class: 'profile-delta' }, sign(e.delta)),
+            ),
+          ),
+      ),
+      el('p', { class: 'muted' }, 'Kept on this device only. Clearing the site\'s data starts you again at 1200.'),
+    );
+  }
+  $('#profile-dialog').showModal();
+}
+
+/** The sparkline as inline SVG, described for screen readers. */
+function svgSpark(sp, n) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 280 64');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', `Rating over the last ${n} rated hands, from ${sp.first} to ${sp.last}; lowest ${sp.min}, highest ${sp.max}.`);
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', sp.d);
+  path.setAttribute('class', 'spark-line');
+  svg.append(path);
+  return svg;
+}
+
 function openHelp() {
   const cfg = ui.mode === 'online' && ui.config ? ui.config : readConfig();
   const t = cfg.washThreshold ?? 4;
@@ -1535,6 +1621,7 @@ function openHelp() {
   $('#help-dialog').showModal();
 }
 $('#btn-help').addEventListener('click', openHelp);
+$('#btn-profile').addEventListener('click', openProfile);
 $('#btn-handoff').addEventListener('click', takeSeat);
 $('#btn-read-hand').addEventListener('click', () => announce(describeHand(ui.view ? ui.view.hand : [])));
 $('#btn-describe').addEventListener('click', () => announce(describeTable()));
