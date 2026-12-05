@@ -463,7 +463,6 @@ const online = {
     };
     ws.onmessage = (e) => {
       this.lastMessageAt = Date.now();
-      if (ui.connLost) setConn('', { lost: false }); // the server is answering: we're back
       this.onMessage(JSON.parse(e.data));
     };
     ws.onclose = async () => {
@@ -484,6 +483,14 @@ const online = {
   },
 
   onMessage(m) {
+    if (m.t === 'pong') {
+      // Only a pong proves the socket is alive now: frames the server sent before the link died can
+      // still arrive late (a frozen page, or the OS's buffer, delivers them on resume) and must not
+      // count. See checkConnection.
+      this.lastPongAt = Date.now();
+      if (ui.connLost) setConn('', { lost: false });
+      return;
+    }
     if (m.t === 'welcome') {
       store.set(`fb-token-${this.code}`, m.token);
       this.lastSeq = -1;
@@ -560,7 +567,7 @@ function checkConnection() {
   ws.send(JSON.stringify({ t: 'ping' }));
   clearTimeout(heartbeat.timer);
   heartbeat.timer = setTimeout(() => {
-    if (online.ws === ws && online.lastMessageAt < asked) ws.close(); // onclose reconnects
+    if (online.ws === ws && !(online.lastPongAt >= asked)) ws.close(); // no pong to this ping: dead; onclose reconnects
   }, 4000);
 }
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && checkConnection());
