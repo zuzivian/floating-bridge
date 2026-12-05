@@ -151,6 +151,44 @@ function setView(view) {
   if (!view || view.phase !== 'done') {
     if ($('#result-dialog').open) $('#result-dialog').close();
   }
+  if (ui.mode === 'online' && isMyTurn(view) && !isMyTurn(prev)) turnCue();
+}
+
+const isMyTurn = (v) => !!v && ui.me !== null && v.turn === ui.me && ['bidding', 'partner', 'play'].includes(v.phase);
+
+// "Your turn" cue for online play while the game is on screen (notifications cover the rest):
+// a short two-note chime and, where the phone supports it, a tap of vibration. Browsers only let
+// a page make sound after the person has touched it, so the audio is unlocked on the first tap.
+const cue = { ctx: null };
+function unlockAudio() {
+  try {
+    cue.ctx ??= new (window.AudioContext || window.webkitAudioContext)();
+    if (cue.ctx.state === 'suspended') cue.ctx.resume();
+  } catch {
+    /* no audio: the cue is just skipped */
+  }
+}
+addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
+addEventListener('keydown', unlockAudio, { capture: true });
+function turnCue() {
+  if (!prefs.turnCue || document.hidden) return;
+  navigator.vibrate?.(40);
+  const ctx = cue.ctx;
+  if (!ctx || ctx.state !== 'running') return;
+  const t = ctx.currentTime;
+  for (const [i, freq] of [660, 880].entries()) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.0001, t + i * 0.12);
+    gain.gain.exponentialRampToValueAtTime(0.12, t + i * 0.12 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.12 + 0.18);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(t + i * 0.12);
+    osc.stop(t + i * 0.12 + 0.2);
+  }
+  cue.played = (cue.played || 0) + 1; // for the browser checks
 }
 
 // ---------- local mode ----------
@@ -409,22 +447,26 @@ const online = {
     this.ws = ws;
     ws.onopen = () => {
       this.retry = 0;
-      setConn('');
       ws.send(JSON.stringify({ t: 'hello', name: this.name, pid: playerId(), token: store.get(`fb-token-${this.code}`) || undefined }));
       ws.send(JSON.stringify({ t: 'visible', visible: !document.hidden }));
       notify.resent = false;
+      setConn('', { lost: false });
     };
-    ws.onmessage = (e) => this.onMessage(JSON.parse(e.data));
+    ws.onmessage = (e) => {
+      this.lastMessageAt = Date.now();
+      if (ui.connLost) setConn('', { lost: false }); // the server is answering: we're back
+      this.onMessage(JSON.parse(e.data));
+    };
     ws.onclose = async () => {
       if (this.ws !== ws || this.leaving) return;
       if (!navigator.onLine) {
         // Wait for the browser's "online" event instead of retrying into nothing.
-        setConn("You're offline. We'll reconnect when you're back.");
+        setConn("You're offline. We'll reconnect when you're back.", { lost: true });
         return;
       }
-      setConn('Connection lost — reconnecting…');
+      setConn(`Connection lost: reconnecting… Your seat is kept for ${seatKeptFor()}.`, { lost: true });
       if (this.retry >= 3 && (await this.roomExists(this.code)) === false) {
-        setConn('This room no longer exists.');
+        setConn('This room no longer exists.', { lost: true });
         return;
       }
       const wait = Math.min(8000, 500 * 2 ** this.retry++);
@@ -449,6 +491,8 @@ const online = {
     const wasDone = ui.view?.phase === 'done';
     ui.me = m.you;
     ui.roster = m.roster;
+    // The server says how long until a bot plays for each dropped seat; count down from now.
+    ui.awayUntil = m.roster.map((r) => (r.botInMs == null ? null : Date.now() + r.botInMs));
     ui.pushOn = !!m.pushOn;
     if (m.you !== null && !m.pushOn) notify.resend();
     const ratingArrived = !!m.ratingChange && !ui.ratingChange;
@@ -469,9 +513,39 @@ const online = {
   },
 };
 
-function setConn(text) {
+function setConn(text, { lost = ui.connLost } = {}) {
   $('#conn-status').textContent = text;
+  // While the room connection is down the table can't act: say so over it, and hold input.
+  ui.connLost = lost;
+  document.body.classList.toggle('conn-lost', lost && ui.mode === 'online');
+  const banner = $('#conn-banner');
+  banner.hidden = !(lost && ui.mode === 'online');
+  $('#conn-banner-text').textContent = text;
+  $('#conn-banner-retry').hidden = !(online.retry >= 2 && navigator.onLine);
 }
+
+// Phones freeze a page in the background; its socket can look open when it is long dead. When the
+// page comes back, check: reconnect at once if it's closed, or ping and reconnect if no answer.
+const heartbeat = { timer: null };
+function checkConnection() {
+  if (ui.mode !== 'online' || online.leaving) return;
+  const ws = online.ws;
+  if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+    online.retry = 0;
+    setConn('Reconnecting…', { lost: true });
+    online.connect();
+    return;
+  }
+  if (ws.readyState !== WebSocket.OPEN) return;
+  const asked = Date.now();
+  ws.send(JSON.stringify({ t: 'ping' }));
+  clearTimeout(heartbeat.timer);
+  heartbeat.timer = setTimeout(() => {
+    if (online.ws === ws && online.lastMessageAt < asked) ws.close(); // onclose reconnects
+  }, 4000);
+}
+document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && checkConnection());
+addEventListener('pageshow', (e) => e.persisted && checkConnection());
 
 async function joinRoom(code, name) {
   clearTimeout(local.timer);
@@ -494,7 +568,7 @@ async function joinRoom(code, name) {
   history.replaceState(null, '', url);
   $('#room-code').textContent = code;
   notify.fetchKey();
-  setConn('Connecting…');
+  setConn('Connecting…', { lost: false });
   render();
   online.connect();
 }
@@ -681,6 +755,10 @@ function announceNewEvents(view) {
 
 function render() {
   const isOnline = ui.mode === 'online';
+  if (!isOnline) {
+    $('#conn-banner').hidden = true;
+    document.body.classList.remove('conn-lost');
+  }
   const canNotify = isOnline && ui.me !== null && notify.supported && !!notify.key;
   $('#btn-push').hidden = !canNotify;
   $('#btn-push').textContent = ui.pushOn ? 'Turn notifications off' : 'Notify me on my turn';
@@ -735,6 +813,26 @@ function renderMenuPlayers() {
 const BOT_GLYPH =
   '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="2.5" y="4.5" width="11" height="9" rx="2.5"/><path d="M8 4.5V2"/><circle cx="8" cy="1.6" r="1"/><circle cx="5.8" cy="9" r="1.1"/><circle cx="10.2" cy="9" r="1.1"/></svg>';
 
+const mmss = (ms) => {
+  const t = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+};
+/** "Away", or "Away · 1:12" (until a bot plays for them) while a dropped player still has their seat. */
+function awayText(p) {
+  const until = ui.awayUntil?.[p];
+  if (until == null) return 'Away';
+  const left = until - Date.now();
+  return left > 0 ? `Away · ${mmss(left)}` : 'Away · bot';
+}
+const awayTitle = (p) => (ui.awayUntil?.[p] == null ? 'Disconnected' : 'Disconnected: a bot plays for them when this reaches 0:00');
+// Tick the countdowns once a second, touching only those tags.
+setInterval(() => {
+  for (const tag of document.querySelectorAll('[data-away]')) tag.textContent = awayText(Number(tag.dataset.away));
+}, 1000);
+
+/** How long the server keeps your seat if you drop out: longer with notifications on. */
+const seatKeptFor = () => (ui.pushOn ? '5 minutes' : '90 seconds');
+
 function isBotSeat(p) {
   return ui.mode === 'local' ? !local.humans.includes(p) : !!ui.roster?.[p]?.bot;
 }
@@ -771,7 +869,7 @@ function renderSeats(v) {
         glyph,
         role ? el('span', { class: `role role-${role}`, 'aria-hidden': 'true' }, role === 'declarer' ? 'Declarer' : 'Partner') : '',
         v?.dealer === p ? el('span', { class: 'dealer', title: 'Dealer', 'aria-hidden': 'true' }, 'D') : '',
-        ui.roster?.[p]?.human && !ui.roster[p].connected ? el('span', { class: 'tag tag-away' }, 'Away') : '',
+        ui.roster?.[p]?.human && !ui.roster[p].connected ? el('span', { class: 'tag tag-away', 'data-away': String(p), title: awayTitle(p) }, awayText(p)) : '',
         el('span', { class: 'sr-only' }, `${facts ? `, ${facts}` : ''}${active ? ', to act' : ''}`),
       ),
       tricks ? el('div', { class: 'pips', 'aria-hidden': 'true' }, Array.from({ length: tricks }, () => el('i'))) : '',
@@ -1220,12 +1318,14 @@ function showResult() {
 const prefs = {
   fourColour: store.get('fb-four-colour') === '1',
   confirmPlay: store.get('fb-confirm-play') === '1',
+  turnCue: store.get('fb-turn-cue') !== '0', // on unless turned off
 };
 
 function applyPrefs() {
   document.body.classList.toggle('four-colour', prefs.fourColour);
   $('#opt-four-colour').checked = prefs.fourColour;
   $('#opt-confirm').checked = prefs.confirmPlay;
+  $('#opt-turn-cue').checked = prefs.turnCue;
 }
 
 /** What a bid commits you to, in plain words. */
@@ -1405,6 +1505,20 @@ $('#opt-confirm').addEventListener('change', (e) => {
   ui.selected = null;
   render();
 });
+$('#opt-turn-cue').addEventListener('change', (e) => {
+  prefs.turnCue = e.target.checked;
+  store.set('fb-turn-cue', prefs.turnCue ? '1' : '0');
+  if (prefs.turnCue) {
+    unlockAudio();
+    turnCue(); // a sample, so you know what it sounds like
+  }
+});
+$('#conn-banner-retry').addEventListener('click', () => {
+  online.retry = 0;
+  clearTimeout(online.timer);
+  setConn('Reconnecting…', { lost: true });
+  online.connect();
+});
 applyPrefs();
 
 $('#online-form').addEventListener('submit', async (e) => {
@@ -1557,12 +1671,13 @@ if (navigator.standalone === true) {
 }
 
 // Online play while offline: say so plainly, and reconnect as soon as the connection is back.
-addEventListener('offline', () => ui.mode === 'online' && setConn("You're offline. We'll reconnect when you're back."));
+addEventListener('offline', () => ui.mode === 'online' && setConn("You're offline. We'll reconnect when you're back.", { lost: true }));
 // (#conn-status and #online-error are live regions, so these messages are read out as they appear.)
 addEventListener('online', () => {
-  if (ui.mode !== 'online' || online.ws?.readyState === WebSocket.OPEN) return;
+  if (ui.mode !== 'online') return;
+  if (online.ws?.readyState === WebSocket.OPEN) return checkConnection(); // may have survived, or may be dead: ping
   online.retry = 0;
-  setConn('Reconnecting…');
+  setConn('Reconnecting…', { lost: true });
   online.connect();
 });
 
