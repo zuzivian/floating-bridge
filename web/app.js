@@ -23,6 +23,7 @@ import { contractProgress, statusItems, seatRole, handRecap } from '../engine/su
 import { newMatch, recordHand, matchOver, matchWinners, standings, cleanMatchLength } from '../engine/match.js';
 import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { PROVISIONAL_GAMES } from '../engine/rating.js';
+import { HISTORY_KEY, readHistory, addHand, summarize, sparkline } from './profile.js';
 import { ROOM_SERVER_URL } from './config.js';
 import { shouldShowInstallHint, shouldKeepAwake } from './install.js';
 
@@ -514,11 +515,14 @@ const online = {
     ui.roster = m.roster;
     // The server says how long until a bot plays for each dropped seat; count down from now.
     ui.awayUntil = m.roster.map((r) => (r.botInMs == null ? null : Date.now() + r.botInMs));
+    ui.table = m.table ?? null;
+    ui.autoDealAt = m.table?.autoDealInMs == null ? null : Date.now() + m.table.autoDealInMs;
     autoSit(m);
     ui.pushOn = !!m.pushOn;
     if (m.you !== null && !m.pushOn) notify.resend();
     const ratingArrived = !!m.ratingChange && !ui.ratingChange;
     ui.ratingChange = m.ratingChange ?? null;
+    if (m.ratingChange && m.you !== null && m.ratingChange[m.you] != null) recordRatedHand(m);
     if (m.match) syncMatch({ ...m.match, tally: m.tally });
     else {
       ui.match = null;
@@ -617,7 +621,7 @@ function leaveRoom() {
 // ---------- rendering ----------
 
 const isRed = (c) => suitOf(c) === 'H' || suitOf(c) === 'D';
-const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const plural = (n, word, many) => `${n} ${n === 1 ? word : many || `${word}s`}`;
 
 /**
  * A card. Interactive cards are buttons that stay focusable when unplayable (aria-disabled),
@@ -858,8 +862,15 @@ function awayText(p) {
   return left > 0 ? `Away · ${mmss(left)}` : 'Away · bot';
 }
 const awayTitle = (p) => (ui.awayUntil?.[p] == null ? 'Disconnected' : 'Disconnected: a bot plays for them when this reaches 0:00');
+/** "Dealing in 0:45" on a quick-match table (it deals by itself; anyone can deal sooner). */
+function autoDealText() {
+  if (ui.autoDealAt == null) return 'Quick match: this table deals by itself a minute after someone sits down.';
+  const left = ui.autoDealAt - Date.now();
+  return left > 0 ? `Quick match: dealing in ${mmss(left)}, or tap Deal now.` : 'Quick match: dealing…';
+}
 // Tick the countdowns once a second, touching only those tags.
 setInterval(() => {
+  for (const p of document.querySelectorAll('[data-autodeal]')) p.textContent = autoDealText();
   for (const tag of document.querySelectorAll('[data-away]')) tag.textContent = awayText(Number(tag.dataset.away));
 }, 1000);
 
@@ -985,6 +996,7 @@ function renderPanel(v) {
     panel.append(
       el('h3', {}, v ? 'Hand over' : 'Ready when you are'),
       el('p', { class: 'muted' }, 'Empty seats are played by bots. Friends can join with the invite link at any time.'),
+      ui.table?.quick ? el('p', { class: 'autodeal', 'data-autodeal': '' }, autoDealText()) : '',
       el(
         'div',
         { class: 'panel-actions' },
@@ -1509,9 +1521,196 @@ function openOnlineDialog(code = '') {
   $('#online-code').value = code;
   $('#online-error').textContent = navigator.onLine ? '' : OFFLINE_ONLINE;
   $('#online-dialog').showModal();
+  loadLobby();
 }
+
+/** Open tables, for the Play online dialog: tap one to join it. */
+async function loadLobby() {
+  const box = $('#lobby-list');
+  try {
+    const res = await fetch(`${apiBase()}/api/lobby`);
+    const { tables = [] } = res.ok ? await res.json() : {};
+    const rows = tables.slice(0, 8).map((t) =>
+      el(
+        'li',
+        {},
+        el('span', { class: 'lobby-what' }, el('strong', {}, t.code), ` · ${plural(t.humans, 'person', 'people')}${t.avgRating ? ` · about ${t.avgRating}` : ''}${t.playing ? ' · playing' : ''}`),
+        el(
+          'button',
+          {
+            type: 'button',
+            onclick: () => {
+              $('#online-code').value = t.code;
+              $('#btn-join').click();
+            },
+          },
+          `Join (${plural(t.seatsFree, 'seat')} free)`,
+        ),
+      ),
+    );
+    $('#lobby-tables').replaceChildren(...rows);
+    box.hidden = !rows.length;
+  } catch {
+    box.hidden = true; // offline or no lobby: the rest of the dialog still works
+  }
+}
+
+/** This device's rating, for matching: the latest from My profile, else 1200. */
+const myRating = () => summarize(readHistory(store.get(HISTORY_KEY)))?.rating ?? 1200;
 $('#btn-online').addEventListener('click', () => openOnlineDialog());
 $('#btn-push').addEventListener('click', () => notify.toggle());
+
+// ---------- my profile: this device's rating and its history ----------
+
+function recordRatedHand(m) {
+  const r = m.roster?.[m.you]?.rating;
+  const res = m.view?.result;
+  if (!r || !res) return;
+  const history = addHand(readHistory(store.get(HISTORY_KEY)), {
+    id: `${m.code}:${m.handNo}`,
+    at: Date.now(),
+    rating: r.rating,
+    games: r.games,
+    delta: m.ratingChange[m.you],
+    bid: res.bid,
+    won: res.winners.includes(m.you),
+    declaring: res.declarerSide.includes(m.you),
+  });
+  store.set(HISTORY_KEY, JSON.stringify(history));
+}
+
+function openProfile() {
+  const history = readHistory(store.get(HISTORY_KEY));
+  const sum = summarize(history);
+  const body = $('#profile-body');
+  if (!sum) {
+    body.replaceChildren(
+      el('p', {}, 'No rating yet.'),
+      el('p', { class: 'muted' }, 'Your rating starts at 1200 and changes after online hands with at least two people. Making high contracts, and winning by more tricks, earns more. It belongs to this device: there is no account.'),
+    );
+  } else {
+    const sp = sparkline(history);
+    const sign = (d) => (d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '±0');
+    const provisional = sum.games < PROVISIONAL_GAMES;
+    body.replaceChildren(
+      el(
+        'div',
+        { class: 'profile-head' },
+        el('span', { class: 'profile-rating' }, String(sum.rating), provisional ? el('span', { class: 'profile-prov', title: `Settles after ${PROVISIONAL_GAMES} rated hands` }, '?') : ''),
+        el(
+          'span',
+          { class: 'profile-facts' },
+          `${plural(sum.games, 'rated hand')}`,
+          el('br'),
+          provisional ? `New: settles after ${PROVISIONAL_GAMES}` : `Best ${sum.best}`,
+        ),
+      ),
+      sp
+        ? el('figure', { class: 'profile-spark' }, svgSpark(sp, history.length), el('figcaption', { class: 'muted' }, `Last ${history.length} rated hands: ${sum.start} → ${sum.rating} (${sign(sum.change)})`))
+        : '',
+      el('h3', { class: 'result-h' }, 'Recent hands'),
+      el(
+        'ol',
+        { class: 'profile-recent' },
+        history
+          .slice(-10)
+          .reverse()
+          .map((e) =>
+            el(
+              'li',
+              { class: e.won ? 'won' : 'lost' },
+              el('span', {}, e.won ? 'Won' : 'Lost', ' · ', bidLabel(e.bid), e.declaring ? ' (declaring)' : ' (defending)'),
+              el('strong', { class: 'profile-delta' }, sign(e.delta)),
+            ),
+          ),
+      ),
+      el('p', { class: 'muted' }, 'Kept on this device only. Clearing the site\'s data starts you again at 1200.'),
+    );
+  }
+  $('#profile-dialog').showModal();
+  loadLeaderboard();
+}
+
+// ---------- leaderboard (opt-in, by nickname) and reports ----------
+
+const postJSON = async (path, body) => {
+  const res = await fetch(`${apiBase()}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return { status: res.status, data: await res.json().catch(() => ({})) };
+};
+
+async function loadLeaderboard() {
+  const box = $('#leaderboard');
+  try {
+    const [boardRes, me] = await Promise.all([fetch(`${apiBase()}/api/leaderboard`).then((r) => r.json()), postJSON('/api/leaderboard/me', { pid: playerId() })]);
+    renderLeaderboard(boardRes.board || [], me.status === 200 ? me.data : { listed: false });
+  } catch {
+    box.hidden = true; // offline: the rest of the profile still works
+  }
+}
+
+function renderLeaderboard(board, me, note = '') {
+  const box = $('#leaderboard');
+  const nickInput = el('input', { id: 'board-nick', maxlength: '20', autocomplete: 'nickname', value: me.nick || store.get('fb-name') || '' });
+  const join = async (listed) => {
+    const r = await postJSON('/api/leaderboard/me', { pid: playerId(), nick: nickInput.value, listed });
+    if (!r.data.ok) return renderLeaderboard(board, me, r.data.error || 'Could not save that.');
+    loadLeaderboard();
+  };
+  const reportRow = (e) => {
+    const sel = el('select', { 'aria-label': `Why report ${e.nick}?` }, ['offensive', 'impersonation', 'spam', 'other'].map((r) => el('option', { value: r }, r[0].toUpperCase() + r.slice(1))));
+    const send = el('button', { type: 'button' }, 'Send report');
+    const form = el('span', { class: 'board-report-form' }, sel, send);
+    send.onclick = async () => {
+      const r = await postJSON('/api/report', { nick: e.nick, reason: sel.value });
+      form.replaceChildren(r.status === 429 ? r.data.error || 'Too many reports.' : r.data.ok ? 'Thanks: reported.' : r.data.error || 'Could not send.');
+    };
+    return form;
+  };
+  box.replaceChildren(
+    el('h3', { class: 'result-h' }, 'Leaderboard'),
+    me.listed
+      ? el('p', {}, `You're on the board as `, el('strong', {}, me.nick), '. ', el('button', { type: 'button', class: 'link', onclick: () => join(false) }, 'Leave the board'))
+      : el(
+          'div',
+          { class: 'board-join' },
+          el('label', {}, 'Nickname ', nickInput),
+          el('button', { type: 'button', onclick: () => join(true) }, 'Join the leaderboard'),
+          el('p', { class: 'muted' }, `Optional. Shows only your nickname and rating, once you've played ${PROVISIONAL_GAMES} rated hands.`),
+        ),
+    note ? el('p', { class: 'message', role: 'status' }, note) : '',
+    board.length
+      ? el(
+          'ol',
+          { class: 'board-list' },
+          board.map((e) => {
+            const mine = me.listed && e.nick === me.nick;
+            const li = el('li', { class: mine ? 'me' : '' }, el('span', { class: 'board-rank' }, String(e.rank)), el('span', { class: 'board-nick' }, e.nick), el('strong', {}, String(e.rating)));
+            if (!mine) {
+              const btn = el('button', { type: 'button', class: 'link board-report', 'aria-label': `Report ${e.nick}` }, 'Report');
+              btn.onclick = () => btn.replaceWith(reportRow(e));
+              li.append(btn);
+            }
+            return li;
+          }),
+        )
+      : el('p', { class: 'muted' }, 'Nobody on the board yet.'),
+  );
+  box.hidden = false;
+}
+
+/** The sparkline as inline SVG, described for screen readers. */
+function svgSpark(sp, n) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 280 64');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', `Rating over the last ${n} rated hands, from ${sp.first} to ${sp.last}; lowest ${sp.min}, highest ${sp.max}.`);
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', sp.d);
+  path.setAttribute('class', 'spark-line');
+  svg.append(path);
+  return svg;
+}
 
 function openHelp() {
   const cfg = ui.mode === 'online' && ui.config ? ui.config : readConfig();
@@ -1542,6 +1741,7 @@ function openHelp() {
   $('#help-dialog').showModal();
 }
 $('#btn-help').addEventListener('click', openHelp);
+$('#btn-profile').addEventListener('click', openProfile);
 $('#btn-handoff').addEventListener('click', takeSeat);
 $('#btn-read-hand').addEventListener('click', () => announce(describeHand(ui.view ? ui.view.hand : [])));
 $('#btn-describe').addEventListener('click', () => announce(describeTable()));
@@ -1584,8 +1784,15 @@ $('#online-form').addEventListener('submit', async (e) => {
   const err = (msg) => ($('#online-error').textContent = msg);
   if (!navigator.onLine) return err(OFFLINE_ONLINE);
   try {
-    if (choice === 'create') {
-      const res = await fetch(`${apiBase()}/api/rooms`, { method: 'POST' });
+    if (choice === 'quick') {
+      const res = await fetch(`${apiBase()}/api/quickmatch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rating: myRating() }) });
+      if (res.status === 429) return err((await res.json().catch(() => ({}))).error || 'Too many tables opened. Try again later.');
+      if (!res.ok) return err(res.status === 404 ? 'Quick match is not available right now. Create a room instead.' : `Could not find a game (${res.status}).`);
+      const { code } = await res.json();
+      $('#online-dialog').close();
+      joinRoom(code, name);
+    } else if (choice === 'create') {
+      const res = await fetch(`${apiBase()}/api/rooms`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ listed: $('#online-listed').checked }) });
       if (res.status === 429) return err((await res.json().catch(() => ({}))).error || 'Too many rooms created. Try again later.');
       if (!res.ok) return err(`Could not create a room (${res.status}).`);
       const { code } = await res.json();

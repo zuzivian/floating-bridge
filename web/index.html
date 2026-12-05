@@ -39,6 +39,7 @@
       <button id="btn-read-hand" type="button" aria-keyshortcuts="H">Read my hand <kbd aria-hidden="true">H</kbd></button>
       <button id="btn-describe" type="button" aria-keyshortcuts="T">Describe table <kbd aria-hidden="true">T</kbd></button>
       <button id="btn-settings" type="button" aria-expanded="false" aria-controls="settings">Rules and display</button>
+      <button id="btn-profile" type="button" aria-haspopup="dialog">My profile</button>
       <button id="btn-help" type="button" aria-haspopup="dialog">How to play <kbd aria-hidden="true">?</kbd></button>
       <div id="install-hint" class="install-hint" role="note" hidden>
         <p><strong>Play from your home screen.</strong> In Safari, tap <span class="share-glyph" aria-hidden="true"></span><span class="sr-only">the Share button</span>, then <em>Add to Home Screen</em>. The bots work offline.</p>
@@ -146,6 +147,13 @@
     </aside>
   </main>
 
+  <dialog id="profile-dialog" class="profile" aria-labelledby="profile-title">
+    <h2 id="profile-title" tabindex="-1" autofocus>My profile</h2>
+    <div id="profile-body"></div>
+    <section id="leaderboard" class="board-section" hidden></section>
+    <form method="dialog"><button class="primary">Close</button></form>
+  </dialog>
+
   <dialog id="help-dialog" aria-labelledby="help-title">
     <article class="help">
       <h2 id="help-title" tabindex="-1" autofocus>How to play Floating Bridge</h2>
@@ -183,13 +191,15 @@
       <h3>Playing online</h3>
       <ul>
         <li>There are no time limits. Empty seats are played by bots.</li>
+        <li><strong>Find a game</strong> (under Play online) seats you at a public table with people near your rating, or opens one. It deals by itself a minute after someone sits down, with bots in any empty seats. <strong>Open tables</strong> lists public tables with a free seat; a new room is private unless you tick the box to list it.</li>
         <li><strong>Invite friends</strong> sends the room link from your phone's share sheet (on a computer it copies the link). Joining takes a free seat straight away; to just watch, choose <strong>Stand up</strong>.</li>
         <li>If you lose your connection, a banner says so, and the game reconnects by itself as soon as it can, also when you come back to the app. A bot plays your seat after 90 seconds (the others see the countdown by your name). Open the same invite link on the same device to take your seat back, at any time.</li>
         <li>When it's your turn online, the game plays a short chime and vibrates where the phone allows. Turn this off under <strong>Menu → Rules and display</strong>.</li>
         <li>Anyone with the link can watch. Watchers never see anyone's cards.</li>
         <li><strong>Turn notifications.</strong> Seated in an online room, choose <strong>Menu → Notify me on my turn</strong> to get a notification when it's your turn and the game isn't on screen. On iPhone and iPad this works in the app added to your home screen (iOS 16.4 or later). With notifications on, a bot waits 5 minutes, not 90 seconds, before playing for you.</li>
         <li>Names with offensive words show as “Player”. To stop seeing someone's name, choose <strong>Menu → Hide name</strong>. Only your device changes; the game shows their seat instead.</li>
-        <li><strong>Ratings.</strong> Online hands with at least two people change your rating, shown by your name. Everyone starts at 1200, and a "?" means you've played fewer than 20 rated hands. Making a high contract, or winning by more tricks, earns more. Your rating belongs to this device: there's no account, and clearing the site's data starts you again.</li>
+        <li><strong>Ratings.</strong> Online hands with at least two people change your rating, shown by your name. Everyone starts at 1200, and a "?" means you've played fewer than 20 rated hands. Making a high contract, or winning by more tricks, earns more. Your rating belongs to this device: there's no account, and clearing the site's data starts you again. <strong>Menu → My profile</strong> shows it with your last 50 rated hands.</li>
+        <li><strong>Leaderboard.</strong> In My profile you can join the leaderboard under a nickname. It shows only your nickname and rating, once you've played 20 rated hands, and you can leave at any time. Use <strong>Report</strong> on a nickname that's offensive or pretends to be someone; nicknames reported by several people are hidden until checked.</li>
       </ul>
 
       <h3>Help while you play</h3>
@@ -226,12 +236,21 @@
     <form id="online-form" method="dialog">
       <h2 id="online-title">Play online</h2>
       <label>Your name <input id="online-name" maxlength="20" autocomplete="nickname" required></label>
+      <div class="online-quick">
+        <button id="btn-quick" value="quick" type="submit" class="primary">Find a game</button>
+        <p class="muted">Joins a public table with people near your rating. Bots fill any empty seats after a minute.</p>
+      </div>
+      <section id="lobby-list" class="lobby-list" hidden>
+        <h3>Open tables</h3>
+        <ul id="lobby-tables"></ul>
+      </section>
       <div class="online-choices">
         <button id="btn-create" value="create" type="submit">Create a room</button>
         <span class="muted">or</span>
         <label>Room code <input id="online-code" maxlength="5" size="6" autocapitalize="characters" spellcheck="false"></label>
         <button id="btn-join" value="join" type="submit">Join</button>
       </div>
+      <label class="online-listed"><input type="checkbox" id="online-listed"> List a new room in Open tables, so anyone can join</label>
       <p id="online-error" class="message" role="status" aria-live="polite"></p>
       <button value="cancel" type="submit" formnovalidate class="link">Cancel</button>
     </form>

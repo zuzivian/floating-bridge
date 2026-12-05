@@ -11,8 +11,10 @@ import { fileURLToPath } from 'node:url';
 import { Room, newRoomCode, CODE_RE, MAX_MESSAGE_BYTES } from './room.js';
 import { Limiter, tooManyMessage } from './limiter.js';
 import { acceptWebSocket } from './websocket.js';
-import { RatingStore, memoryStorage, runRatingJobs } from './ratings.js';
+import { RatingStore, memoryStorage, runRatingJobs, playerKey } from './ratings.js';
+import { clientKey } from './limiter.js';
 import { vapidFrom, runPushJobs } from './webpush.js';
+import { LobbyStore, memoryKV } from './lobby.js';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const types = {
@@ -28,11 +30,21 @@ const types = {
   '.md': 'text/plain; charset=utf-8',
 };
 
-export function startServer({ port = 8080, now = Date.now, ratings = new RatingStore(memoryStorage()), vapid = vapidFrom(process.env), pushFetch } = {}) {
+export function startServer({ port = 8080, now = Date.now, ratings = new RatingStore(memoryStorage()), vapid = vapidFrom(process.env), pushFetch, lobby = new LobbyStore(memoryKV()) } = {}) {
   // Push works locally only if VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY are in the environment.
+  const syncLobby = (room, gone = false) => {
+    if (!room.data.listed) return;
+    const summary = gone ? null : room.lobbySummary(now());
+    const key = JSON.stringify(summary);
+    if (key === room.data.lobbySent) return;
+    room.data.lobbySent = key;
+    if (summary) lobby.update(summary, now());
+    else lobby.remove(room.data.code, now());
+  };
   const afterRoom = (room) => {
     runRatingJobs(room, ratings, now());
     runPushJobs(room, vapid, pushFetch ? { fetch: pushFetch } : {});
+    syncLobby(room);
   };
   // Ratings live in memory here (lost on restart); the Worker keeps them in a Durable Object.
   const rooms = new Map(); // code -> { room, timer }
@@ -57,6 +69,7 @@ export function startServer({ port = 8080, now = Date.now, ratings = new RatingS
     entry.timer = setTimeout(() => {
       const { expired } = entry.room.tick(now());
       if (expired) {
+        syncLobby(entry.room, true);
         rooms.delete(code);
         return;
       }
@@ -75,17 +88,75 @@ export function startServer({ port = 8080, now = Date.now, ratings = new RatingS
       res.end(JSON.stringify({ key: vapid ? vapid.publicKey : null }));
       return;
     }
-    if (req.method === 'POST' && path === '/api/rooms') {
-      const v = limiterFor(req).hit('create', now());
-      if (!v.allowed) return tooMany(res, 'create', v);
+    const readJSON = () =>
+      new Promise((resolve) => {
+        let raw = '';
+        req.on('data', (c) => (raw += c).length > 4096 && req.destroy());
+        req.on('end', () => {
+          try {
+            resolve(JSON.parse(raw || '{}'));
+          } catch {
+            resolve({});
+          }
+        });
+      });
+    const sendJSON = (status, obj) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(obj));
+    };
+    const createRoom = (opts) => {
       let code;
       do code = newRoomCode();
       while (rooms.has(code));
-      rooms.set(code, { room: Room.create(code, now()), timer: null });
+      const room = Room.create(code, now(), {}, opts);
+      rooms.set(code, { room, timer: null });
+      syncLobby(room);
       arm(code);
-      res.writeHead(201, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ code }));
-      return;
+      return code;
+    };
+
+    if (req.method === 'POST' && path === '/api/rooms') {
+      const v = limiterFor(req).hit('create', now());
+      if (!v.allowed) return tooMany(res, 'create', v);
+      const body = await readJSON();
+      return sendJSON(201, { code: createRoom({ listed: !!body.listed }) });
+    }
+    if (req.method === 'GET' && path === '/api/lobby') return sendJSON(200, { tables: await lobby.list(now()) });
+
+    // Leaderboard and reports: the same rules as the Worker (ratings live in memory here).
+    if (req.method === 'GET' && path === '/api/leaderboard') return sendJSON(200, { board: await ratings.board() });
+    if (req.method === 'POST' && path === '/api/leaderboard/me') {
+      const body = await readJSON();
+      const key = playerKey(body.pid);
+      if (!key) return sendJSON(400, { error: 'Bad player' });
+      if (body.listed === undefined) return sendJSON(200, await ratings.listing(key));
+      return sendJSON(200, await ratings.setListing(key, { nick: body.nick, listed: !!body.listed }));
+    }
+    if (req.method === 'POST' && path === '/api/report') {
+      const v = limiterFor(req).hit('report', now());
+      if (!v.allowed) return tooMany(res, 'report', v);
+      const body = await readJSON();
+      return sendJSON(200, await ratings.report(body, await clientKey(req.socket.remoteAddress), now()));
+    }
+    if (path.startsWith('/api/admin/')) {
+      const { adminOK } = await import('./worker.js');
+      const headers = new Headers(Object.entries(req.headers).filter(([, v]) => typeof v === 'string'));
+      if (!(await adminOK({ headers }, { ADMIN_TOKEN: process.env.ADMIN_TOKEN }))) return sendJSON(404, { error: 'Not found' });
+      if (req.method === 'GET' && path === '/api/admin/reports') return sendJSON(200, { reports: await ratings.reviewQueue() });
+      if (req.method === 'POST' && path === '/api/admin/resolve') {
+        const body = await readJSON();
+        if (!['hide', 'restore'].includes(body.action)) return sendJSON(400, { error: 'Bad action' });
+        return sendJSON(200, await ratings.resolve(String(body.nick || ''), body.action));
+      }
+      return sendJSON(404, { error: 'Not found' });
+    }
+    if (req.method === 'POST' && path === '/api/quickmatch') {
+      const body = await readJSON();
+      const found = await lobby.match(Number(body.rating), now());
+      if (found && rooms.has(found)) return sendJSON(200, { code: found, opened: false });
+      const v = limiterFor(req).hit('create', now());
+      if (!v.allowed) return tooMany(res, 'create', v);
+      return sendJSON(201, { code: createRoom({ listed: true, quick: true }), opened: true });
     }
     const m = /^\/api\/rooms\/([A-Z0-9]{5})$/.exec(path);
     if (req.method === 'GET' && m) {
@@ -149,7 +220,7 @@ export function startServer({ port = 8080, now = Date.now, ratings = new RatingS
   });
 
   return new Promise((resolveListen) => {
-    server.listen(port, () => resolveListen({ server, rooms, ratings, port: server.address().port }));
+    server.listen(port, () => resolveListen({ server, rooms, ratings, lobby, port: server.address().port }));
   });
 }
 

@@ -1,0 +1,90 @@
+// Browser check for the opt-in leaderboard (headless Chromium).
+//   node scripts/board-check.mjs            (--shots also saves docs/board/*.png)
+// - My profile offers "Join the leaderboard"; a blocked nickname is refused with a message.
+// - After joining (with 20 rated hands seeded on the server), you're on the board under your
+//   nickname, highlighted; Leave works.
+// - Another player can report you: pick a reason, send, "Thanks: reported."
+import { createRequire } from 'node:module';
+import { startServer } from '../server/local.js';
+import { playerKey } from '../server/ratings.js';
+import { PROVISIONAL_GAMES } from '../engine/rating.js';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const ok = (cond, what) => {
+  if (!cond) {
+    console.error('FAIL:', what);
+    process.exit(1);
+  }
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const shots = process.argv.includes('--shots');
+
+const { server, ratings, port } = await startServer({ port: 0, vapid: null });
+const base = `http://localhost:${port}/web/`;
+const b = await chromium.launch();
+const errors = [];
+async function open(name) {
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: shots ? 2 : 1 });
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
+  await p.goto(base);
+  await p.evaluate((n) => localStorage.setItem('fb-name', n), name);
+  return p;
+}
+const pidOf = async (p) => {
+  // The page makes its player ID when it first needs one; opening the profile does.
+  return p.evaluate(() => localStorage.getItem('fb-player-id'));
+};
+const openProfile = async (p) => {
+  await p.click('#btn-menu');
+  await p.click('#btn-profile');
+  await sleep(500);
+};
+
+const ana = await open('Ana');
+await openProfile(ana);
+ok(await ana.isVisible('#leaderboard'), 'leaderboard section shown');
+ok((await ana.textContent('#leaderboard')).includes('Nobody on the board yet'), 'empty board');
+const pid = await pidOf(ana);
+ok(/^[0-9a-f]{32}$/.test(pid || ''), 'device has a player ID');
+// Seed: Ana and three others have played enough rated hands to be established.
+const others = ['1', '2', '3'].map((x) => playerKey(x.repeat(32)));
+const res = { bid: '3H', declarerSide: [0, 2], defenders: [1, 3], needed: 9, declarerTricks: 10, made: true };
+for (let i = 0; i < PROVISIONAL_GAMES; i++) await ratings.rate([playerKey(pid), others[0], others[1], others[2]], res);
+
+await ana.fill('#board-nick', 'f u c k');
+await ana.click('#leaderboard button:has-text("Join the leaderboard")');
+await sleep(400);
+ok((await ana.textContent('#leaderboard .message')).includes('choose another nickname'), 'blocked nickname refused');
+await ana.fill('#board-nick', 'Ana the Bold');
+await ana.click('#leaderboard button:has-text("Join the leaderboard")');
+await sleep(600);
+const txt = await ana.textContent('#leaderboard');
+ok(txt.includes("You're on the board as Ana the Bold"), `joined: ${txt.slice(0, 120)}`);
+ok((await ana.locator('#leaderboard .board-list li.me').count()) === 1, 'own row highlighted');
+ok((await ana.locator('#leaderboard .board-list li.me .board-report').count()) === 0, 'no Report button on your own row');
+if (shots) await ana.locator('#profile-dialog').screenshot({ path: 'docs/board/profile-board-390.png' });
+
+const bo = await open('Bo');
+await openProfile(bo);
+const row = bo.locator('#leaderboard .board-list li', { hasText: 'Ana the Bold' });
+ok((await row.count()) === 1, 'Bo sees Ana on the board');
+await row.locator('.board-report').click();
+await row.locator('select').selectOption('impersonation');
+if (shots) await bo.locator('#leaderboard').screenshot({ path: 'docs/board/report-390.png' });
+await row.locator('button:has-text("Send report")').click();
+await sleep(400);
+ok((await row.textContent()).includes('Thanks: reported.'), 'report sent');
+ok((await ratings.reviewQueue())[0]?.reasons.impersonation === 1, 'report reached the queue');
+
+// Ana leaves the board.
+await ana.click('#leaderboard button:has-text("Leave the board")');
+await sleep(500);
+ok((await ana.textContent('#leaderboard')).includes('Join the leaderboard'), 'left the board');
+ok((await ratings.board()).length === 0, 'and is gone from it');
+
+ok(errors.length === 0, `page errors: ${errors.join('; ')}`);
+console.log('BOARD OK');
+await b.close();
+server.close();
+process.exit(0);

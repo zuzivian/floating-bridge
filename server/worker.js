@@ -6,13 +6,21 @@
 //   POST /api/rooms              → { code }   create a room
 //   GET  /api/rooms/:code        → { exists }
 //   GET  /api/rooms/:code/ws     → WebSocket upgrade into that room
+//   GET  /api/lobby              → { tables: [...] } open tables with a free seat
+//   POST /api/quickmatch         → { code } the best open quick-match table for { rating }, or a new one
+//   POST /api/rooms with { listed: true } lists the new room in the lobby
+//   GET  /api/leaderboard        → { board: [...] } opted-in players with established ratings
+//   POST /api/leaderboard/me     { pid, nick, listed } → list or unlist yourself; { pid } → your listing
+//   POST /api/report             { nick, reason } → report a nickname on the board (rate-limited)
+//   GET  /api/admin/reports, POST /api/admin/resolve: review, only with the ADMIN_TOKEN secret
 //   GET  /api/push/key           → { key } the VAPID public key, or { key: null } while push isn't set up
 // Ratings are not reachable from outside: only RoomDO talks to RatingsDO.
 
 import { Room, newRoomCode, CODE_RE, MAX_MESSAGE_BYTES } from './room.js';
 import { Limiter, clientKey, tooManyMessage } from './limiter.js';
-import { RatingStore, runRatingJobs } from './ratings.js';
+import { RatingStore, runRatingJobs, playerKey } from './ratings.js';
 import { vapidFrom, runPushJobs } from './webpush.js';
+import { LobbyStore } from './lobby.js';
 
 function allowedOrigin(request, env) {
   const origin = request.headers.get('origin');
@@ -22,6 +30,18 @@ function allowedOrigin(request, env) {
     .map((s) => s.trim())
     .filter(Boolean);
   return list.includes(origin) ? origin : false;
+}
+
+/** Bearer ADMIN_TOKEN, compared in constant time (on hashes, so lengths don't leak either). */
+export async function adminOK(request, env) {
+  const want = env.ADMIN_TOKEN;
+  const got = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!want || want.length < 16 || !got) return false;
+  const h = async (x) => new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(x)));
+  const [a, b] = await Promise.all([h(want), h(got)]);
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
 }
 
 function json(body, status, origin, extra = {}) {
@@ -62,16 +82,75 @@ export default {
       return json({ key: vapid ? vapid.publicKey : null }, 200, origin);
     }
 
-    if (request.method === 'POST' && url.pathname === '/api/rooms') {
-      const v = await limit('hit', 'create');
-      if (!v.allowed) return tooMany('create', v);
+    const lobby = env.LOBBY ? env.LOBBY.get(env.LOBBY.idFromName('global')) : null;
+    const createRoom = async ({ listed = false, quick = false } = {}) => {
       for (let attempt = 0; attempt < 5; attempt++) {
         const code = newRoomCode();
         const stub = env.ROOMS.get(env.ROOMS.idFromName(code));
-        const res = await stub.fetch(`https://room/init?code=${code}`, { method: 'POST' });
-        if (res.status === 201) return json({ code }, 201, origin);
+        const res = await stub.fetch(`https://room/init?code=${code}${listed ? '&listed=1' : ''}${quick ? '&quick=1' : ''}`, { method: 'POST' });
+        if (res.status === 201) return code;
       }
-      return json({ error: 'Could not allocate a room code' }, 503, origin);
+      return null;
+    };
+
+    if (request.method === 'POST' && url.pathname === '/api/rooms') {
+      const v = await limit('hit', 'create');
+      if (!v.allowed) return tooMany('create', v);
+      const body = await request.json().catch(() => ({}));
+      const code = await createRoom({ listed: !!body?.listed && !!lobby });
+      return code ? json({ code }, 201, origin) : json({ error: 'Could not allocate a room code' }, 503, origin);
+    }
+
+    // ---------- leaderboard and reports (all in the one RatingsDO) ----------
+    const ratings = env.RATINGS ? env.RATINGS.get(env.RATINGS.idFromName('global')) : null;
+    const askRatings = async (op, body) => (await ratings.fetch(`https://ratings/${op}`, { method: 'POST', body: JSON.stringify(body ?? {}) })).json();
+
+    if (request.method === 'GET' && url.pathname === '/api/leaderboard') {
+      return json(ratings ? await askRatings('board') : { board: [] }, 200, origin);
+    }
+    if (request.method === 'POST' && url.pathname === '/api/leaderboard/me') {
+      if (!ratings) return json({ error: 'Ratings are not available' }, 404, origin);
+      const body = await request.json().catch(() => ({}));
+      const key = playerKey(body?.pid); // the device's secret ID, hashed at once and never stored raw
+      if (!key) return json({ error: 'Bad player' }, 400, origin);
+      if (body.listed === undefined) return json(await askRatings('listing', { key }), 200, origin);
+      return json(await askRatings('setListing', { key, nick: body.nick, listed: !!body.listed }), 200, origin);
+    }
+    if (request.method === 'POST' && url.pathname === '/api/report') {
+      if (!ratings) return json({ error: 'Reports are not available' }, 404, origin);
+      const v = await limit('hit', 'report');
+      if (!v.allowed) return tooMany('report', v);
+      const body = await request.json().catch(() => ({}));
+      const by = await clientKey(request.headers.get('cf-connecting-ip'));
+      return json(await askRatings('report', { nick: body?.nick, reason: body?.reason, by }), 200, origin);
+    }
+    if (url.pathname.startsWith('/api/admin/')) {
+      // Review is dark unless Nat sets the ADMIN_TOKEN secret; a wrong or missing token looks the same as no route.
+      if (!ratings || !(await adminOK(request, env))) return new Response('Not found', { status: 404 });
+      if (request.method === 'GET' && url.pathname === '/api/admin/reports') return json(await askRatings('review'), 200, null);
+      if (request.method === 'POST' && url.pathname === '/api/admin/resolve') {
+        const body = await request.json().catch(() => ({}));
+        return json(await askRatings('resolve', { nick: body?.nick, action: body?.action }), 200, null);
+      }
+      return new Response('Not found', { status: 404 });
+    }
+
+    if (request.method === 'GET' && url.pathname === '/api/lobby') {
+      if (!lobby) return json({ tables: [] }, 200, origin);
+      return json(await (await lobby.fetch('https://lobby/list')).json(), 200, origin);
+    }
+
+    if (request.method === 'POST' && url.pathname === '/api/quickmatch') {
+      if (!lobby) return json({ error: 'Quick match is not available' }, 404, origin);
+      const body = await request.json().catch(() => ({}));
+      const rating = Number(body?.rating);
+      const found = await (await lobby.fetch('https://lobby/match', { method: 'POST', body: JSON.stringify({ rating }) })).json();
+      if (found.code) return json({ code: found.code, opened: false }, 200, origin);
+      // Nobody waiting at a similar level: open a new quick-match table (counts as creating a room).
+      const v = await limit('hit', 'create');
+      if (!v.allowed) return tooMany('create', v);
+      const code = await createRoom({ listed: true, quick: true });
+      return code ? json({ code, opened: true }, 201, origin) : json({ error: 'Could not allocate a room code' }, 503, origin);
     }
 
     const m = /^\/api\/rooms\/([A-Z0-9]{5})(\/ws)?$/.exec(url.pathname);
@@ -158,17 +237,35 @@ export class RoomDO {
     if (store) await runRatingJobs(room, store, this.now());
     else room.takeRatingJobs();
     await runPushJobs(room, vapidFrom(this.env)); // VAPID keys are Worker secrets; without them push is off
+    await this.syncLobby(room);
     await this.state.storage.put('room', room.toJSON());
     const at = room.nextAlarm(this.now());
     if (at == null) await this.state.storage.deleteAlarm();
     else await this.state.storage.setAlarm(at);
   }
 
+  /** A listed room tells the lobby when its public summary changes (and nothing when it doesn't). */
+  async syncLobby(room, gone = false) {
+    const ns = this.env?.LOBBY;
+    if (!ns || !room?.data.listed) return;
+    const summary = gone ? null : room.lobbySummary(this.now());
+    const key = JSON.stringify(summary);
+    if (key === room.data.lobbySent) return;
+    try {
+      const stub = ns.get(ns.idFromName('global'));
+      if (summary) await stub.fetch('https://lobby/update', { method: 'POST', body: key });
+      else await stub.fetch('https://lobby/remove', { method: 'POST', body: JSON.stringify({ code: room.data.code }) });
+      room.data.lobbySent = key;
+    } catch (e) {
+      console.warn('lobby:', e?.message || e); // the lobby is a convenience: never block the room
+    }
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === '/init') {
       if (await this.load()) return new Response('exists', { status: 409 });
-      this.room = Room.create(url.searchParams.get('code'), this.now());
+      this.room = Room.create(url.searchParams.get('code'), this.now(), {}, { listed: url.searchParams.get('listed') === '1', quick: url.searchParams.get('quick') === '1' });
       await this.save();
       return new Response('created', { status: 201 });
     }
@@ -223,6 +320,7 @@ export class RoomDO {
     if (!room) return;
     const { expired } = room.tick(this.now());
     if (expired) {
+      await this.syncLobby(room, true);
       await this.state.storage.deleteAll();
       this.room = null;
       return;
@@ -286,9 +384,43 @@ export class RatingsDO {
       return new Response('Bad JSON', { status: 400 });
     }
     let out;
+    const now = Date.now();
     if (url.pathname === '/lookup' && Array.isArray(body?.keys)) out = await this.store.lookup(body.keys.slice(0, 4));
     else if (url.pathname === '/rate' && Array.isArray(body?.seats) && body.seats.length === 4 && body.result) out = await this.store.rate(body.seats, body.result);
+    else if (url.pathname === '/board') out = { board: await this.store.board() };
+    else if (url.pathname === '/listing' && body?.key) out = await this.store.listing(body.key);
+    else if (url.pathname === '/setListing' && body?.key) out = await this.store.setListing(body.key, body);
+    else if (url.pathname === '/report' && body?.by) out = await this.store.report(body, String(body.by), now);
+    else if (url.pathname === '/review') out = { reports: await this.store.reviewQueue() };
+    else if (url.pathname === '/resolve' && ['hide', 'restore'].includes(body?.action)) out = await this.store.resolve(String(body.nick || ''), body.action);
     else return new Response('Bad request', { status: 400 });
     return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json' } });
+  }
+}
+
+/**
+ * The public lobby: open tables and "find a game". One instance for the service
+ * (idFromName('global')). Holds only lobby summaries (code, seats, people, average rating, playing),
+ * which go stale after 10 minutes without a report. Same constructor(state, env) style as RoomDO.
+ */
+export class LobbyDO {
+  constructor(state) {
+    this.store = new LobbyStore(state.storage);
+  }
+
+  now() {
+    return Date.now();
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    const reply = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
+    if (url.pathname === '/list') return reply({ tables: await this.store.list(this.now()) });
+    const body = await request.json().catch(() => null);
+    if (!body) return reply({ error: 'Bad JSON' }, 400);
+    if (url.pathname === '/update') return reply({ ok: await this.store.update(body, this.now()) });
+    if (url.pathname === '/remove') return (await this.store.remove(String(body.code), this.now()), reply({ ok: true }));
+    if (url.pathname === '/match') return reply({ code: await this.store.match(Number(body.rating), this.now()) });
+    return reply({ error: 'Not found' }, 404);
   }
 }

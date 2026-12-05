@@ -19,6 +19,12 @@ class_name = "LimiterDO"
 name = "RATINGS"
 class_name = "RatingsDO"
 
+# The public lobby (open tables, "find a game"): one instance for the whole service. Holds only
+# table summaries: code, free seats, people, average rating, whether a hand is on.
+[[durable_objects.bindings]]
+name = "LOBBY"
+class_name = "LobbyDO"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RoomDO"]
@@ -31,6 +37,11 @@ new_sqlite_classes = ["LimiterDO"]
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["RatingsDO"]
+
+# Adds LobbyDO (2026-12, public lobby and quick match). Additive, like v3.
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["LobbyDO"]
 
 [vars]
 # Browser origins allowed to create and join rooms (comma-separated). Not a secret.

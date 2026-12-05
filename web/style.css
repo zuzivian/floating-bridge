@@ -521,7 +521,7 @@ dialog h2 { margin-top: 0; font-family: var(--display); font-weight: 900; }
 .help form { margin-top: 16px; }
 #online-form { display: grid; gap: 12px; }
 #online-form h2 { margin: 0; }
-#online-form input {
+#board-nick, .board-report-form select, #online-form input {
   font: inherit;
   margin-left: 6px;
   background: #fff;
@@ -850,3 +850,36 @@ body.four-colour .card.suit-D, body.four-colour .bid.strain-D, body.four-colour 
 .conn-banner button { min-height: 44px; }
 /* While disconnected the table can't act: dim it and hold taps, so nothing looks played that wasn't. */
 body.conn-lost #hand, body.conn-lost #panel { opacity: 0.45; pointer-events: none; }
+
+/* ---------- my profile ---------- */
+.profile { max-width: min(92vw, 420px); }
+.profile-head { display: flex; align-items: center; gap: 16px; margin: 4px 0 8px; }
+.profile-rating { font-family: var(--display); font-weight: 900; font-size: 3rem; line-height: 1; }
+.profile-prov { font-size: 0.5em; vertical-align: super; margin-left: 2px; }
+.profile-spark { margin: 0 0 8px; }
+.profile-spark svg { width: 100%; height: auto; display: block; background: var(--paper); border: var(--line) solid var(--ink); border-radius: 12px; }
+.spark-line { fill: none; stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.profile-recent { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.profile-recent li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 8px; border-left: 6px solid #cfd8d2; border-radius: 6px; }
+.profile-recent li.won { border-left-color: var(--amber); }
+
+/* ---------- play online: find a game, open tables ---------- */
+.online-quick { display: grid; gap: 4px; margin: 8px 0; }
+.online-quick .muted { margin: 0; font-size: 0.9em; }
+.lobby-list h3 { font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; margin: 8px 0 4px; }
+.lobby-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.lobby-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.online-listed { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+.autodeal { font-weight: 700; }
+
+/* ---------- leaderboard ---------- */
+.board-join { display: grid; gap: 6px; }
+.board-join input { min-height: 40px; }
+.board-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; }
+.board-list li { display: grid; grid-template-columns: 2em 1fr auto auto; gap: 8px; align-items: center; padding: 4px 8px; border-radius: 6px; }
+.board-list li.me { background: var(--amber-2); }
+.board-rank { font-weight: 800; text-align: right; }
+.board-nick { overflow-wrap: anywhere; }
+.board-report { font-size: 0.85em; }
+.board-report-form { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.board-section button.link { color: var(--ink); text-decoration-thickness: 2px; }

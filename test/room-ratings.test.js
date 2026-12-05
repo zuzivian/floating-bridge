@@ -69,6 +69,25 @@ async function table(n, { pids = PIDS } = {}) {
 }
 
 describe('ratings in rooms', () => {
+  test('floating partners: each rated seat gains exactly when its real side won, partner revealed or not', async () => {
+    const { room, store, cs } = await table(3);
+    let checked = 0;
+    for (let hand = 0; hand < 6; hand++) {
+      cs[0].say({ t: 'start' });
+      await finishHand(room, store, cs);
+      const s = cs[0].last();
+      const r = s.view.result;
+      if (!s.ratingChange) continue;
+      for (let seat = 0; seat < 3; seat++) {
+        const d = s.ratingChange[seat];
+        if (d === null || d === 0) continue;
+        assert.equal(d > 0, r.winners.includes(seat), `hand ${hand} seat ${seat}: ${d} but winners ${r.winners}`);
+        checked++;
+      }
+    }
+    assert.ok(checked >= 6, `rated seats checked: ${checked}`);
+  });
+
   test('two people: the hand is rated, ratings and changes are shown, player IDs never sent', async () => {
     const { room, store, cs } = await table(2);
     assert.deepEqual(cs[0].last().roster[1].rating, { rating: START_RATING, games: 0 });

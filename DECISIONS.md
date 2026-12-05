@@ -114,3 +114,17 @@ One line per real tradeoff. Newest at the bottom.
   - `test/soak.test.js` is part of `npm test` and takes about 4 seconds. It drives four phones through the real `RoomDO` adapter on a fake Workers runtime, with seeded random hibernation, drops long enough for a bot to take the seat, reconnects and late alarms. After every step it checks seats, hands and progress. Per seed that's about 29 hands, 240 hibernations, 160 drops and 25 bot-covered seats returned to their owners.
   - `scripts/load-phones.mjs` does the same over real WebSockets against an in-process local server. Three runs of 20 hands produced about 270 drops and reconnects and 230 backgrounding events, with no unexpected server errors.
   - Neither found a bug. They stay as guards for the lobby and quick-match work, which adds more joining and leaving.
+- 2026-12-05 · Rating history lives on the device (`web/profile.js`), one entry per rated hand, keyed by room and hand number so reconnects don't double-count, and capped at 50. The server keeps only `{ rating, games }`, so the history needs no schema change and adds nothing to what the server stores about anyone. Stored entries are validated on read. Floating partners are pinned by a test: across rated hands, each seat's change is positive exactly when its real side, partner included, won.
+- 2026-12-05 · Lobby and quick match:
+  - One global `LobbyDO` holds open-table summaries only: code, free seats, people here, average rating, playing. No names, so a public list can't be used to find or bother a particular person.
+  - Rooms report only when their summary changes, and entries go stale after 10 minutes.
+  - Quick match takes the waiting quick table nearest the player's rating, as the device reports it from My profile. A wrong number only affects who you're matched with, so the server doesn't verify it.
+  - With no table to join, it opens a new one, which counts against the same room-creation limit as creating a room.
+  - Quick tables deal by themselves 60 seconds after someone sits down, with bots in empty seats, but only while a person is connected, so bots never play alone.
+  - New rooms stay private unless the creator ticks "list".
+- 2026-12-05 · Leaderboard and Report:
+  - The leaderboard is opt-in, under a moderated, unique nickname, and lists established ratings only (20+ hands), so nobody appears without choosing to.
+  - The device proves it's the player by posting its player ID over HTTPS, exactly as in `hello`. The Worker hashes it at once, and only the hash and nickname are stored.
+  - Reports live in `RatingsDO`, next to the nicknames they're about, instead of a new `ReportsDO`. That avoids a migration, and a report is always about a board entry anyway.
+  - One report per client (hashed address) per nickname, rate-limited to 10 an hour. Three distinct reporters hide a name automatically, so moderation works before anyone reviews.
+  - Review needs an `ADMIN_TOKEN` Worker secret, which is Nat's call. Without it the admin routes 404.
