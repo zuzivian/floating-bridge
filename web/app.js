@@ -503,6 +503,8 @@ const online = {
         online.autoSitDone = false;
         return;
       }
+      // Third refusal in a row: stop trying, and say so where it stays visible while you watch.
+      if (m.message === 'Seat taken' && online.autoSitTries >= 3) online.autoSitGaveUp = true;
       ui.message = m.message;
       render();
       announce(m.message);
@@ -515,6 +517,7 @@ const online = {
     ui.roster = m.roster;
     // The server says how long until a bot plays for each dropped seat; count down from now.
     ui.awayUntil = m.roster.map((r) => (r.botInMs == null ? null : Date.now() + r.botInMs));
+    if (m.you !== null) online.autoSitTries = 0; // seated: any later auto-sit starts its count afresh
     ui.table = m.table ?? null;
     ui.autoDealAt = m.table?.autoDealInMs == null ? null : Date.now() + m.table.autoDealInMs;
     ui.lookingSince = m.table?.lookingForMs == null ? null : Date.now() - m.table.lookingForMs;
@@ -582,6 +585,7 @@ async function joinRoom(code, name) {
   online.name = name;
   online.autoSitDone = false;
   online.autoSitTries = 0; // a fresh join gets its own few tries at a free seat
+  online.autoSitGaveUp = false;
   ui.quickNote = ''; // set again just after, when this join came from Find a game
   online.leaving = false;
   online.retry = 0;
@@ -805,7 +809,9 @@ function render() {
     const full = ui.roster.every((r) => r.human);
     $('#spectator-note').textContent = full
       ? "All four seats are taken, so you're watching. You'll see every trick but nobody's cards."
-      : ui.view && ui.view.phase !== 'done'
+      : online.autoSitGaveUp
+        ? 'Seat taken: someone else sat down at the same moment. Tap Sit here on a free seat to play.'
+        : ui.view && ui.view.phase !== 'done'
         ? "You're watching this hand. Tap Sit here on a free seat to play."
         : "You're watching. Tap Sit here on a free seat to play.";
   }
