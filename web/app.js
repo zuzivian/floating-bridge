@@ -24,6 +24,7 @@ import { newMatch, recordHand, matchOver, matchWinners, standings, cleanMatchLen
 import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { PROVISIONAL_GAMES } from '../engine/rating.js';
 import { matchWindow } from '../engine/matchmaking.js';
+import { shouldAutoSit, chooseSeat, afterSeatTaken } from './autosit.js';
 import { HISTORY_KEY, readHistory, addHand, summarize, sparkline } from './profile.js';
 import { ROOM_SERVER_URL } from './config.js';
 import { shouldShowInstallHint, shouldKeepAwake } from './install.js';
@@ -499,12 +500,13 @@ const online = {
     }
     if (m.t === 'error') {
       // Two friends grabbed the same seat at once: quietly try the next free one (a few times at most).
-      if (m.message === 'Seat taken' && online.autoSitTries && online.autoSitTries < 3) {
-        online.autoSitDone = false;
-        return;
+      if (m.message === 'Seat taken' && online.autoSitTries) {
+        if (afterSeatTaken(online.autoSitTries) === 'retry') {
+          online.autoSitDone = false; // try the next free seat with the next state
+          return;
+        }
+        online.autoSitGaveUp = true; // third refusal: stop, and say so where it stays visible
       }
-      // Third refusal in a row: stop trying, and say so where it stays visible while you watch.
-      if (m.message === 'Seat taken' && online.autoSitTries >= 3) online.autoSitGaveUp = true;
       ui.message = m.message;
       render();
       announce(m.message);
@@ -902,14 +904,11 @@ setInterval(() => {
  * anyone can still just watch. Seats fill opposite the first person, then beside: friends spread round.
  */
 function autoSit(m) {
-  if (online.autoSitDone || m.you !== null || !m.roster || store.get(`fb-watching-${online.code}`) === '1') return;
-  if (m.view && m.view.phase !== 'done') return; // a hand in progress: watch, sit later
+  const watching = store.get(`fb-watching-${online.code}`) === '1';
+  if (!shouldAutoSit({ you: m.you, roster: m.roster, view: m.view, done: online.autoSitDone, watching })) return;
   online.autoSitDone = true;
-  // Only an empty seat, never anyone's: the server refuses a taken seat, and with none free we watch
-  // (the note in the room bar says why).
-  const humans = m.roster.map((r, i) => (r.human ? i : -1)).filter((i) => i >= 0);
-  const h = humans[0] ?? 0;
-  const seat = (humans.length ? [h + 2, h + 1, h + 3] : [0, 2, 1, 3]).map((x) => x % 4).find((x) => !m.roster[x].human);
+  // Only an empty seat, never anyone's: with none free we watch (the note in the room bar says why).
+  const seat = chooseSeat(m.roster);
   if (seat === undefined) return;
   online.autoSitTries = (online.autoSitTries || 0) + 1;
   online.send({ t: 'sit', seat, name: online.name });
