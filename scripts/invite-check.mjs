@@ -4,6 +4,7 @@
 //   with the room link; on a desktop it says "Copy invite link" and copies it.
 // - Joining seats you straight away: the 2nd person opposite the 1st, the 3rd and 4th beside.
 // - Never bumps anyone: a full table means watching, with a note saying so.
+// - An unresolvable seat race stops after 3 tries and shows "Seat taken".
 // - Standing up to watch sticks, even after a reload; joining mid-hand doesn't take a seat.
 import { createRequire } from 'node:module';
 import { startServer } from '../server/local.js';
@@ -113,6 +114,40 @@ await sleep(500);
 const late = await open('late');
 await join(late.p, 'Ed', code);
 ok(!names().includes('Ed'), `no auto-sit during a hand: ${names()}`);
+
+// A seat race that never resolves: the server answers every sit with "Seat taken". Auto-sit gives
+// up after 3 tries and shows the message, instead of retrying for ever.
+{
+  const { server: s2, rooms: rooms2, port: port2 } = await startServer({ port: 0, vapid: null });
+  const code2 = (await (await fetch(`http://localhost:${port2}/api/rooms`, { method: 'POST' })).json()).code;
+  const room2 = rooms2.get(code2).room;
+  const real = room2.message.bind(room2);
+  let sits = 0;
+  room2.message = (id, raw, now) => {
+    const msg = JSON.parse(raw);
+    if (msg.t === 'sit') {
+      sits++;
+      return room2.conns.get(id)?.send({ t: 'error', message: 'Seat taken' });
+    }
+    return real(id, raw, now);
+  };
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => errors.push(`race: ${e.message}`));
+  await p.goto(`http://localhost:${port2}/web/?room=${code2}`);
+  await sleep(300);
+  await p.fill('#online-name', 'Ivy');
+  await p.click('#btn-join');
+  // Each refusal is followed by a state message (someone else's broadcast) that triggers a retry.
+  for (let i = 0; i < 6; i++) {
+    room2.broadcast(Date.now());
+    await sleep(250);
+  }
+  ok(sits === 3, `auto-sit stopped after 3 tries (${sits})`);
+  ok((await p.textContent('#spectator-note')).startsWith('Seat taken'), `and says why, where it stays: "${await p.textContent('#spectator-note')}"`);
+  await ctx.close();
+  s2.close();
+}
 
 ok(errors.length === 0, `page errors: ${errors.join('; ')}`);
 console.log('INVITE OK');
