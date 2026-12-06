@@ -4,3 +4,4 @@ node_modules
 .env
 .env.*
 engine/bots.baseline.js
+e2e-*.png

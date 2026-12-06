@@ -135,3 +135,9 @@ One line per real tradeoff. Newest at the bottom.
   - Provisional players (under 20 rated hands) get 200 extra, because their numbers are still moving.
   - A table's waiting time resets when a hand starts or it fills. The lobby tracks it, so it needs no schema change.
   - Within the window the nearest table wins, then the fuller one.
+- 2026-12-06 · Abandoned seats open up between hands:
+  - A seat whose owner has been gone the usual abandon time (90 s, or 5 min with notifications on) can be taken by anyone, but only when no hand is in progress. Mid-hand the bot plays on and the owner can still reclaim the seat. There's no new, shorter timer.
+  - Once someone else sits there, the old owner loses the seat. Their next visit makes them a spectator, with a note saying why and that they can sit in any free seat. Auto-sit holds off, so they read it and choose. The room remembers only the last 8 such tokens.
+  - **Match standing:** the newcomer inherits the seat's running score, and the match carries on, with a note saying how far in it is and where the seat stands. Starting a new match would wipe the other three players' progress over one person leaving. Floating bridge has no fixed partnerships, so the seat's score is the only standing there is. Empty seats bots played already worked this way.
+  - Someone who sits after a hand was dealt sees that finished hand as a spectator does, and sees no rating change against the seat. It wasn't their hand, and the old owner's change isn't shown next to the new name. Ratings themselves are untouched: who is rated was fixed at the deal, so the leaver's hand still settles, and the newcomer starts rated from the next deal.
+  - The lobby counts abandoned seats as free, so Open tables and "Find a game" offer them. Auto-sit prefers an empty seat to an abandoned one.

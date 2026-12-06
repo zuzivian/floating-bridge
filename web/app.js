@@ -24,7 +24,7 @@ import { newMatch, recordHand, matchOver, matchWinners, standings, cleanMatchLen
 import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { PROVISIONAL_GAMES } from '../engine/rating.js';
 import { matchWindow } from '../engine/matchmaking.js';
-import { shouldAutoSit, chooseSeat, afterSeatTaken } from './autosit.js';
+import { shouldAutoSit, chooseSeat, afterSeatTaken, isFree, joinedText, LOST_SEAT_TEXT } from './autosit.js';
 import { HISTORY_KEY, readHistory, addHand, summarize, sparkline } from './profile.js';
 import { ROOM_SERVER_URL } from './config.js';
 import { shouldShowInstallHint, shouldKeepAwake } from './install.js';
@@ -496,6 +496,12 @@ const online = {
     if (m.t === 'welcome') {
       store.set(`fb-token-${this.code}`, m.token);
       this.lastSeq = -1;
+      // Our seat went to someone else while we were away: say so until we sit again.
+      // Don't quietly seat them elsewhere either: let them read that, and choose.
+      if (m.lostSeat) {
+        online.lostSeat = true;
+        online.autoSitDone = true;
+      }
       return;
     }
     if (m.t === 'error') {
@@ -519,7 +525,11 @@ const online = {
     ui.roster = m.roster;
     // The server says how long until a bot plays for each dropped seat; count down from now.
     ui.awayUntil = m.roster.map((r) => (r.botInMs == null ? null : Date.now() + r.botInMs));
-    if (m.you !== null) online.autoSitTries = 0; // seated: any later auto-sit starts its count afresh
+    if (m.you !== null) {
+      online.autoSitTries = 0; // seated: any later auto-sit starts its count afresh
+      online.lostSeat = false;
+    }
+    ui.joined = m.joined ?? null;
     ui.table = m.table ?? null;
     ui.autoDealAt = m.table?.autoDealInMs == null ? null : Date.now() + m.table.autoDealInMs;
     ui.lookingSince = m.table?.lookingForMs == null ? null : Date.now() - m.table.lookingForMs;
@@ -588,6 +598,8 @@ async function joinRoom(code, name) {
   online.autoSitDone = false;
   online.autoSitTries = 0; // a fresh join gets its own few tries at a free seat
   online.autoSitGaveUp = false;
+  online.lostSeat = false;
+  ui.joined = null;
   ui.quickNote = ''; // set again just after, when this join came from Find a game
   online.leaving = false;
   online.retry = 0;
@@ -808,8 +820,10 @@ function render() {
   const watching = isOnline && ui.me === null && !!ui.roster;
   $('#spectator-note').hidden = !watching;
   if (watching) {
-    const full = ui.roster.every((r) => r.human);
-    $('#spectator-note').textContent = full
+    const full = !ui.roster.some(isFree);
+    $('#spectator-note').textContent = online.lostSeat
+      ? `${LOST_SEAT_TEXT} ${full ? "Every seat is taken just now, so you're watching." : 'Tap Sit here on a free seat to play.'}`
+      : full
       ? "All four seats are taken, so you're watching. You'll see every trick but nobody's cards."
       : online.autoSitGaveUp
         ? 'Seat taken: someone else sat down at the same moment. Tap Sit here on a free seat to play.'
@@ -926,7 +940,7 @@ function renderSeats(v) {
   for (const node of document.querySelectorAll('.seat')) {
     const p = seatAtPos(Number(node.dataset.pos));
     const lastBid = v?.phase === 'bidding' ? v.auction.findLast((a) => a.player === p) : null;
-    const canSit = ui.mode === 'online' && ui.me === null && ui.roster && !ui.roster[p].human;
+    const canSit = ui.mode === 'online' && ui.me === null && ui.roster && isFree(ui.roster[p]);
     const active = !!v && v.turn === p && v.phase !== 'done';
     const role = seatRole(v, p);
     const bot = isBotSeat(p);
@@ -1018,6 +1032,7 @@ function renderPanel(v) {
       el('h3', {}, v ? 'Hand over' : 'Ready when you are'),
       el('p', { class: 'muted' }, 'Empty seats are played by bots. Friends can join with the invite link at any time.'),
       ui.table?.quick && ui.quickNote ? el('p', { class: 'muted quick-note' }, ui.quickNote) : '',
+      ui.joined ? el('p', { class: 'muted joined-note', 'data-joined': '' }, joinedText(ui.joined, ui.config?.scoring === 'points' ? 'points' : 'hands')) : '',
       ui.table?.quick ? el('p', { class: 'looking', 'data-looking': '' }, lookingText()) : '',
       ui.table?.quick ? el('p', { class: 'autodeal', 'data-autodeal': '' }, autoDealText()) : '',
       el(
