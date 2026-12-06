@@ -230,7 +230,7 @@ export class RoomDO {
       if (!res.ok) throw new Error(`ratings ${op}: ${res.status}`);
       return res.json();
     };
-    return { lookup: (keys) => call('lookup', { keys }), rate: (seats, result) => call('rate', { seats, result }) };
+    return { lookup: (keys) => call('lookup', { keys }), rate: (seats, result) => call('rate', { seats, result }), rateHand: (seats, result) => call('rateHand', { seats, result }) };
   }
 
   async save() {
@@ -389,6 +389,7 @@ export class RatingsDO {
     const now = Date.now();
     if (url.pathname === '/lookup' && Array.isArray(body?.keys)) out = await this.store.lookup(body.keys.slice(0, 4));
     else if (url.pathname === '/rate' && Array.isArray(body?.seats) && body.seats.length === 4 && body.result) out = await this.store.rate(body.seats, body.result);
+    else if (url.pathname === '/rateHand' && Array.isArray(body?.seats) && body.seats.length === 4 && body.result) out = await this.store.rateHand(body.seats, body.result);
     else if (url.pathname === '/board') out = { board: await this.store.board() };
     else if (url.pathname === '/listing' && body?.key) out = await this.store.listing(body.key);
     else if (url.pathname === '/setListing' && body?.key) out = await this.store.setListing(body.key, body);

@@ -21,6 +21,7 @@ Status key: ✅ done on `master` · 🟡 built, not yet live · ⬜ not started
 | Play against three bots | ✅ | Tournament-tuned bidding; play heuristics from research. Dec 2026: cautious high bids, honour-keeping discards, and a paired A/B harness (`scripts/bot-ab.mjs`). |
 | Leaderboard and Report | ✅ | Opt-in nicknames, established ratings only; Report queue with auto-hide at 3 reporters. Review needs an `ADMIN_TOKEN` secret (Nat). No migration. |
 | Rating-aware quick match | ✅ | Joins only tables within a rating window (±150, +20 a second of waiting, anyone by about 43 s; provisional players get +200). |
+| Why a rating moved | ✅ | One line on the result card: side averages, the declarers' make chance and the margin multiplier, from the same `explainHand` that computes the change. Unrated hands say so plainly. No migration. |
 | Abandoned seats reopen | ✅ | A seat whose owner has been gone the abandon time can be taken by someone else between hands; the newcomer inherits the seat's match score (with a note), and the leaver comes back as a spectator. The lobby and quick match offer these seats. No migration. |
 | Lobby and quick match | ✅ | Open tables plus "Find a game" (nearest rating, auto-deal after a minute with bots). Adds `LobbyDO`: **Worker schema change, migration v4**. |
 | Match history | ✅ | "This match" in the score panel: one line per hand (bid, side, made or down, tricks against the target, who scored), local and online. |

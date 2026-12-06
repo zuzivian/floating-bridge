@@ -7,7 +7,7 @@
 // (playerKey) and only the hash is kept anywhere: in the room's seats, in rating jobs and here.
 // Nothing else is stored: no names, no rooms, no history, only { rating, games } per key.
 
-import { START_RATING, applyRatings, PROVISIONAL_GAMES } from '../engine/rating.js';
+import { START_RATING, applyRatings, explainHand, PROVISIONAL_GAMES } from '../engine/rating.js';
 import { cleanName, isBlockedName, tidyName } from '../engine/names.js';
 import { sha256 } from './sha256.js';
 
@@ -48,9 +48,20 @@ export class RatingStore {
    * Returns { key: { rating, games, delta } } for each rated seat.
    */
   async rate(seats, result) {
+    return (await this.rateHand(seats, result)).byKey;
+  }
+
+  /**
+   * rate(), plus why the numbers moved: { byKey, why }. `why` is numbers only (no keys or names):
+   * { declMean, defMean, chance, margin, k } from engine/rating.js explainHand, rounded for display.
+   */
+  async rateHand(seats, result) {
     const clean = seats.map(cleanKey);
     const before = await this.lookup(clean.filter(Boolean));
-    const after = applyRatings(clean.map((k) => (k ? before[k] : null)), result);
+    const players = clean.map((k) => (k ? before[k] : null));
+    const after = applyRatings(players, result);
+    const x = explainHand(players, result);
+    const why = { declMean: Math.round(x.declMean), defMean: Math.round(x.defMean), chance: Math.round(x.chance * 100) / 100, margin: x.margin, k: x.k };
     const writes = {};
     const out = {};
     clean.forEach((k, i) => {
@@ -60,7 +71,7 @@ export class RatingStore {
     });
     await this.storage.put(writes);
     await this.refreshBoard(Object.fromEntries(Object.entries(out).map(([k, r]) => [k, r])));
-    return out;
+    return { byKey: out, why };
   }
 
   // ---------- the leaderboard (opt-in) and its reports ----------
@@ -208,7 +219,10 @@ export function memoryStorage() {
 export async function runRatingJobs(room, store, now) {
   for (const job of room.takeRatingJobs()) {
     try {
-      if (job.kind === 'rate') room.setRatings(await store.rate(job.seats, job.result), job.hand, now);
+      if (job.kind === 'rate') {
+        const { byKey, why } = await store.rateHand(job.seats, job.result);
+        room.setRatings(byKey, job.hand, now, why);
+      }
       else room.setRatings(await store.lookup(job.keys), null, now);
     } catch (e) {
       console.warn('ratings:', e?.message || e);

@@ -2,7 +2,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { readHistory, addHand, summarize, sparkline, HISTORY_LIMIT } from '../web/profile.js';
+import { readHistory, addHand, summarize, sparkline, whyText, HISTORY_LIMIT } from '../web/profile.js';
 
 const e = (n, rating, delta, won = delta > 0) => ({ id: `ROOM1:${n}`, at: n, rating, games: n, delta, bid: '2S', won, declaring: n % 2 === 0 });
 
@@ -39,5 +39,24 @@ describe('rating history', () => {
     const flat = sparkline([e(1, 1200, 0), e(2, 1202, 2)]);
     const fy = flat.d.match(/ ([\d.]+)/g).map(Number);
     assert.ok(Math.abs(fy[0] - fy[1]) < 12, 'a 2-point change is not stretched to full height');
+  });
+});
+
+describe('why a rating moved (result card line)', () => {
+  const why = { declMean: 1240, defMean: 1190, chance: 0.57, margin: 1.5, k: [40, 20, 40, 20] };
+  const r = { bid: '4H', declarerSide: [0, 2], defenders: [1, 3], needed: 10, declarerTricks: 12, made: true };
+  test('declaring side, defenders, and a lone declarer', () => {
+    assert.equal(whyText(why, r, 0), 'Your side (1240 vs 1190) had a 57% chance to make 4 hearts. Made, 2 over: counts 1.5×.');
+    assert.equal(whyText(why, r, 1), 'Declarers (1240 vs your 1190) had a 57% chance to make 4 hearts. Made, 2 over: counts 1.5×.');
+    const lone = { bid: '5NT', declarerSide: [0], defenders: [1, 2, 3], needed: 11, declarerTricks: 9, made: false };
+    assert.equal(whyText({ ...why, chance: 0.08, margin: 1.25 }, lone, 0), 'Alone (1240 vs 1190), you had an 8% chance to make 5 no trump. Down 2: counts 1.25×.');
+    assert.equal(whyText({ ...why, margin: 1 }, { ...r, declarerTricks: 10 }, 2), 'Your side (1240 vs 1190) had a 57% chance to make 4 hearts. Made exactly.');
+    assert.equal(whyText({ ...why, margin: 1 }, { ...r, declarerTricks: 9, made: false }, 3).endsWith('Down 1.'), true);
+  });
+  test('nothing rather than anything untrue', () => {
+    assert.equal(whyText(null, r, 0), '');
+    assert.equal(whyText(why, null, 0), '');
+    assert.equal(whyText(why, r, null), '');
+    assert.equal(whyText({ ...why, chance: 0.999 }, r, 0).includes('99%'), true, 'never "100%"');
   });
 });

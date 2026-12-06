@@ -54,19 +54,37 @@ export function isRated(result, humanSeats) {
  * Returns four numbers (0 for bots): the change to add to each seat's rating.
  */
 export function rateHand(players, result) {
+  return explainHand(players, result).deltas;
+}
+
+/**
+ * Everything behind one hand's rating changes, for "why did my rating move?" on the result card.
+ * rateHand is this function's `deltas`, so the explanation and the numbers can't drift apart.
+ * Numbers only:
+ *   declMean, defMean: each side's mean rating (bots at BOT_RATING)
+ *   chance:  the declaring side's expected score, i.e. how likely it was to make the contract
+ *   margin:  marginFactor (1 for a bare make or a one-trick defeat, up to MARGIN_CAP)
+ *   k:       each seat's K (null for bots)
+ *   deltas:  the change to each seat's rating (0 for bots)
+ */
+export function explainHand(players, result) {
   const rating = (p) => players[p]?.rating ?? BOT_RATING;
   const mean = (seats) => seats.reduce((n, p) => n + rating(p), 0) / seats.length;
   const decl = result.declarerSide;
   const defs = result.defenders;
   const level = Number(result.bid[0]);
-  const e = expected(mean(decl), mean(defs), contractEdge(level, decl.length === 1));
-  const swing = marginFactor(result.declarerTricks, result.needed) * ((result.made ? 1 : 0) - e);
+  const declMean = mean(decl);
+  const defMean = mean(defs);
+  const chance = expected(declMean, defMean, contractEdge(level, decl.length === 1));
+  const margin = marginFactor(result.declarerTricks, result.needed);
+  const swing = margin * ((result.made ? 1 : 0) - chance);
   // `swing` is per unit of K for the declaring side as a whole; the defenders lose the same. Each side
   // spreads its share over its members, scaled so a 2-v-2 hand moves each player by K × swing.
+  const k = players.map((r) => (r ? kFor(r.games) : null));
   const deltas = [0, 0, 0, 0];
-  for (const p of decl) if (players[p]) deltas[p] = (kFor(players[p].games) * swing * 2) / decl.length;
-  for (const p of defs) if (players[p]) deltas[p] = (-kFor(players[p].games) * swing * 2) / defs.length;
-  return deltas;
+  for (const p of decl) if (players[p]) deltas[p] = (k[p] * swing * 2) / decl.length;
+  for (const p of defs) if (players[p]) deltas[p] = (-k[p] * swing * 2) / defs.length;
+  return { declMean, defMean, chance, margin, k, deltas };
 }
 
 /** Apply rateHand to stored records, returning new records ({ rating, games }) for people, null for bots. */

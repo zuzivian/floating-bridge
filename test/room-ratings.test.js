@@ -105,11 +105,48 @@ describe('ratings in rooms', () => {
     assert.equal(cs[0].last().ratingChange, null);
   });
 
+  test('why the rating moved: numbers only, and they add up to the change shown', async () => {
+    const { room, store, cs } = await table(2);
+    cs[0].say({ t: 'start' });
+    await finishHand(room, store, cs);
+    const s = cs[0].last();
+    assert.equal(s.rated, true);
+    const w = s.ratingWhy;
+    assert.deepEqual(Object.keys(w).sort(), ['chance', 'declMean', 'defMean', 'k', 'margin']);
+    for (const v of [w.declMean, w.defMean, w.chance, w.margin]) assert.equal(typeof v, 'number');
+    assert.deepEqual(w.k.slice(2), [null, null], 'bots have no K');
+    const r = s.view.result;
+    for (const p of [0, 1]) {
+      const decl = r.declarerSide.includes(p);
+      const size = decl ? r.declarerSide.length : r.defenders.length;
+      const want = ((decl ? 1 : -1) * w.k[p] * w.margin * ((r.made ? 1 : 0) - w.chance) * 2) / size;
+      assert.ok(Math.abs(s.ratingChange[p] - want) <= 1.5, `seat ${p}: ${s.ratingChange[p]} vs ${want} (chance rounded to 2 places)`);
+    }
+    for (const c of cs) for (const m of c.msgs) for (const p of [...PIDS, ...KEYS]) assert.ok(!JSON.stringify(m).includes(p), 'ID leaked');
+    // A spectator is told nothing about rating at all.
+    const w2 = client(room, 9, PIDS[3]);
+    assert.equal(w2.last().rated, null);
+    // The next deal: nothing to explain.
+    cs[0].say({ t: 'start' });
+    assert.equal(cs[0].last().ratingWhy, null);
+    assert.equal(cs[0].last().rated, null);
+  });
+
+  test('a store answer that isn\'t plain numbers is dropped, not shown', () => {
+    const room = Room.create('WHYNO', T());
+    room.setRatings({}, 0, T(), { declMean: 'x', defMean: 1, chance: 0.5, margin: 1, k: [1, 1, 1, 1] });
+    assert.equal(room.data.lastRating.why, null);
+    room.setRatings({}, 0, T(), { declMean: 1200, defMean: 1200, chance: 0.5, margin: 1, k: [20, 40, null, null], extra: 'p:' + 'a'.repeat(32) });
+    assert.deepEqual(room.data.lastRating.why, { declMean: 1200, defMean: 1200, chance: 0.5, margin: 1, k: [20, 40, null, null] });
+  });
+
   test('one person with bots: not rated', async () => {
     const { room, store, cs } = await table(1);
     cs[0].say({ t: 'start' });
     await finishHand(room, store, cs);
     assert.equal(cs[0].last().ratingChange, null);
+    assert.equal(cs[0].last().rated, false, 'said plainly');
+    assert.equal(cs[0].last().ratingWhy, null);
     assert.equal(cs[0].last().roster[0].rating.games, 0);
   });
 
@@ -149,7 +186,7 @@ describe('rating store', () => {
     }
   });
 
-  test('RatingsDO answers lookup and rate, and refuses anything else', async () => {
+  test('RatingsDO answers lookup, rate and rateHand, and refuses anything else', async () => {
     const m = new Map();
     const dobj = new RatingsDO({ storage: { get: async (ks) => new Map(ks.filter((k) => m.has(k)).map((k) => [k, m.get(k)])), put: async (o) => Object.entries(o).forEach(([k, v]) => m.set(k, v)) } });
     const post = (path, body) => dobj.fetch(new Request(`https://ratings${path}`, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) }));
@@ -158,6 +195,10 @@ describe('rating store', () => {
     const result = { bid: '1N', declarerSide: [0], defenders: [1, 2, 3], needed: 7, declarerTricks: 5, made: false };
     const rated = await (await post('/rate', { seats: [KEYS[0], KEYS[1], null, null], result })).json();
     assert.ok(rated[KEYS[0]].delta < 0);
+    const both = await (await post('/rateHand', { seats: [KEYS[0], KEYS[1], null, null], result })).json();
+    assert.ok(both.byKey[KEYS[0]].delta < 0 && both.byKey[KEYS[0]].games === 2);
+    assert.deepEqual(Object.keys(both.why).sort(), ['chance', 'declMean', 'defMean', 'k', 'margin']);
+    assert.equal((await post('/rateHand', { seats: [KEYS[0]], result })).status, 400);
     assert.equal((await post('/rate', { seats: [KEYS[0]], result })).status, 400);
     assert.equal((await post('/nope', {})).status, 400);
     assert.equal((await post('/lookup', '{')).status, 400);

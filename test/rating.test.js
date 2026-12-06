@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { rateHand, applyRatings, expected, contractEdge, marginFactor, kFor, isRated, START_RATING, BOT_RATING, K_PROVISIONAL, K_ESTABLISHED, PROVISIONAL_GAMES } from '../engine/rating.js';
+import { rateHand, explainHand, applyRatings, expected, contractEdge, marginFactor, kFor, isRated, START_RATING, BOT_RATING, K_PROVISIONAL, K_ESTABLISHED, PROVISIONAL_GAMES } from '../engine/rating.js';
 
 const res = (bid, declarerSide, declarerTricks) => {
   const needed = 6 + Number(bid[0]);
@@ -84,5 +84,67 @@ describe('rateHand', () => {
     assert.equal(isRated(res('1C', [0, 2], 7), [0]), false);
     assert.equal(isRated(res('1C', [0, 2], 7), [0, 1]), true);
     assert.equal(isRated(null, [0, 1, 2]), false);
+  });
+});
+
+describe('why a rating moved (explainHand)', () => {
+  // rateHand as it was before explainHand existed, kept here to prove the refactor changed no number.
+  function rateHandBefore(players, result) {
+    const rating = (p) => players[p]?.rating ?? BOT_RATING;
+    const mean = (seats) => seats.reduce((n, p) => n + rating(p), 0) / seats.length;
+    const decl = result.declarerSide;
+    const defs = result.defenders;
+    const e = expected(mean(decl), mean(defs), contractEdge(Number(result.bid[0]), decl.length === 1));
+    const swing = marginFactor(result.declarerTricks, result.needed) * ((result.made ? 1 : 0) - e);
+    const deltas = [0, 0, 0, 0];
+    for (const p of decl) if (players[p]) deltas[p] = (kFor(players[p].games) * swing * 2) / decl.length;
+    for (const p of defs) if (players[p]) deltas[p] = (-kFor(players[p].games) * swing * 2) / defs.length;
+    return deltas;
+  }
+  let seed = 12345;
+  const rnd = (n) => ((seed = (seed * 1103515245 + 12345) % 2147483648) % n);
+  const randomHand = () => {
+    const players = [0, 1, 2, 3].map(() => (rnd(4) === 0 ? null : { rating: 800 + rnd(1000), games: rnd(40) }));
+    const d = rnd(4);
+    const p = rnd(3) === 0 ? d : (d + 1 + rnd(3)) % 4; // sometimes alone
+    const side = d === p ? [d] : [d, p];
+    const level = 1 + rnd(7);
+    return { players, result: res(`${level}${'CDHSN'[rnd(5)]}`, side, rnd(14)) };
+  };
+
+  test('its deltas are rateHand\'s, and match the pre-refactor numbers on 3,000 random hands', () => {
+    for (let i = 0; i < 3000; i++) {
+      const { players, result } = randomHand();
+      const x = explainHand(players, result);
+      assert.deepEqual(x.deltas, rateHand(players, result));
+      assert.deepEqual(x.deltas, rateHandBefore(players, result));
+    }
+  });
+
+  test('the parts recombine into each change: K × margin × (made − chance) × 2 / side size', () => {
+    for (let i = 0; i < 500; i++) {
+      const { players, result } = randomHand();
+      const x = explainHand(players, result);
+      assert.ok(x.chance > 0 && x.chance < 1);
+      assert.equal(x.margin, marginFactor(result.declarerTricks, result.needed));
+      for (let p = 0; p < 4; p++) {
+        if (!players[p]) {
+          assert.equal(x.k[p], null);
+          assert.equal(x.deltas[p], 0);
+          continue;
+        }
+        const decl = result.declarerSide.includes(p);
+        const size = decl ? result.declarerSide.length : result.defenders.length;
+        const want = ((decl ? 1 : -1) * x.k[p] * x.margin * ((result.made ? 1 : 0) - x.chance) * 2) / size;
+        assert.ok(Math.abs(x.deltas[p] - want) < 1e-9);
+      }
+    }
+  });
+
+  test('side means count bots at the bot rating; numbers only', () => {
+    const x = explainHand([est(1400), null, est(1000), null], res('4H', [0, 2], 10));
+    assert.equal(x.declMean, 1200);
+    assert.equal(x.defMean, BOT_RATING);
+    for (const v of [x.declMean, x.defMean, x.chance, x.margin, ...x.k.filter((k) => k !== null), ...x.deltas]) assert.equal(typeof v, 'number');
   });
 });

@@ -78,9 +78,10 @@ describe('abandoned seats', () => {
     dee.msgs.length = 0;
     dee.say({ t: 'sit', seat: 2 });
     assert.equal(dee.last('error').message, 'Seat taken');
-    // The lobby already counts it (the table shows as playing until the hand ends).
-    assert.equal(room.lobbySummary(T()).seatsFree, 2);
+    // Nor does the lobby offer it yet: only the empty seat counts until the hand ends.
+    assert.equal(room.lobbySummary(T()).seatsFree, 1);
     finishHand(room, [ana, bo]);
+    assert.equal(room.lobbySummary(T()).seatsFree, 2, 'once the hand ends, the lobby offers it');
     assert.equal(room.roster(T())[2].open, true);
     assert.equal(ana.last().roster[2].open, true);
     assert.equal(ana.last().roster[0].open, false, 'a present player\'s seat is never open');
@@ -192,6 +193,8 @@ describe('abandoned seats', () => {
     // The seat now shows Dee's name: the leaver's change isn't shown against it, to anyone.
     assert.equal(dee.last().ratingChange[2], null);
     assert.equal(ana.last().ratingChange[2], null);
+    assert.equal(ana.last().rated, true);
+    assert.equal(dee.last().rated, false, 'the newcomer is told the hand was not rated for them');
     assert.equal(dee.last().roster[2].rating.games, 0, 'the newcomer shows their own rating');
     // Standing up and sitting back down in your own seat keeps your own change on show.
     bo.say({ t: 'stand' });

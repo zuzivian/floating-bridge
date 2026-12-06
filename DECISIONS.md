@@ -141,3 +141,9 @@ One line per real tradeoff. Newest at the bottom.
   - **Match standing:** the newcomer inherits the seat's running score, and the match carries on, with a note saying how far in it is and where the seat stands. Starting a new match would wipe the other three players' progress over one person leaving. Floating bridge has no fixed partnerships, so the seat's score is the only standing there is. Empty seats bots played already worked this way.
   - Someone who sits after a hand was dealt sees that finished hand as a spectator does, and sees no rating change against the seat. It wasn't their hand, and the old owner's change isn't shown next to the new name. Ratings themselves are untouched: who is rated was fixed at the deal, so the leaver's hand still settles, and the newcomer starts rated from the next deal.
   - The lobby counts abandoned seats as free, so Open tables and "Find a game" offer them. Auto-sit prefers an empty seat to an abandoned one.
+- 2026-12-06 · "Why did my rating move?":
+  - The result card shows one short line under your rating change: the side averages, how likely the declarers were to make the contract, and the margin multiplier. K is left out, because "new: settles after 20 hands" already covers it.
+  - The line comes from `explainHand` in engine/rating.js, and `rateHand` is now just its `deltas`, so the words and the number can't disagree. A test checks the numbers against the pre-refactor formula on 3,000 random hands.
+  - The store returns the explanation alongside the new ratings (new `rateHand` route on RatingsDO; `rate` is kept). The room keeps it only if every field is a finite number: no keys, names or IDs.
+  - Unrated hands get a plain "Not rated" line (too few people seated from the deal) and never an explanation. A newcomer's seat shows nothing.
+  - The lobby counts a seat as free only if `sit` would accept it now (Sinny's review of #58). An abandoned seat mid-hand shows up when the hand ends.
