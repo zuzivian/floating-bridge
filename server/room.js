@@ -19,6 +19,8 @@ import { cleanSubscription } from './webpush.js';
 export const BOT_DELAY_MS = 800;
 export const TRICK_PAUSE_MS = 1500;
 export const ABANDON_MS = 90_000;
+// The most recent owners of given-away seats remembered, to tell them on their return.
+const LOST_SEATS_MAX = 8;
 // Quick-match tables deal by themselves this long after someone sits down (or after a hand ends), with bots in any empty seats.
 export const AUTO_DEAL_MS = 60_000;
 // A player who turned on notifications gets longer before a bot takes over: they're being told it's their turn.
@@ -161,6 +163,26 @@ export class Room {
     return s.disconnectedAt != null && now - s.disconnectedAt >= this.abandonMs(s);
   }
 
+  /**
+   * A seat anyone may sit in: empty, or held by someone a bot has been playing for (gone for
+   * abandonMs) while no hand is in progress. Mid-hand the bot plays on and the owner can still reclaim it.
+   */
+  isOpenSeat(i, now) {
+    const d = this.data;
+    if (!d.seats[i]) return true;
+    if (d.game && d.game.phase !== 'done') return false;
+    return this.isBotSeat(i, now);
+  }
+
+  /** The owner of an abandoned seat loses it; their next visit says so (as a spectator). */
+  releaseSeat(i) {
+    const d = this.data;
+    const old = d.seats[i];
+    d.seats[i] = null;
+    if (!old?.token) return;
+    d.lostSeats = [...(d.lostSeats || []).filter((t) => t !== old.token), old.token].slice(-LOST_SEATS_MAX);
+  }
+
   // ---------- messages ----------
 
   message(connId, raw, now) {
@@ -192,8 +214,12 @@ export class Room {
         const i = msg.seat;
         if (!Number.isInteger(i) || i < 0 || i > 3) return reply({ t: 'error', message: 'Bad seat' });
         if (seat !== null) return reply({ t: 'error', message: 'You are already seated' });
-        if (d.seats[i]) return reply({ t: 'error', message: 'Seat taken' });
+        if (d.seats[i] && !this.isOpenSeat(i, now)) return reply({ t: 'error', message: 'Seat taken' });
+        const takeover = !!d.seats[i];
+        if (takeover) this.releaseSeat(i);
         d.seats[i] = { token: c.token, name: cleanName(msg.name ?? c.name), disconnectedAt: null, pkey: this.freeKey(c.pkey), rating: null };
+        // The hand on the table (if any) was dealt before they sat: see stateFor and ratingChangesNow.
+        if (d.game) d.seats[i].since = d.handNo;
         this.lookupRating(d.seats[i]);
         break;
       }
@@ -253,6 +279,9 @@ export class Room {
     c.pkey = playerKey(msg.pid); // only the hash is kept, even in memory
     c.bind?.(token);
     const seat = this.seatOf(token);
+    // Someone whose seat was given away while they were gone: told once, then they watch (or sit elsewhere).
+    const lost = seat === null && (this.data.lostSeats || []).includes(token);
+    if (lost) this.data.lostSeats = this.data.lostSeats.filter((t) => t !== token);
     if (seat !== null) {
       const s = this.data.seats[seat];
       s.disconnectedAt = null; // reclaim
@@ -262,7 +291,7 @@ export class Room {
       }
     }
     this.data.lastActivity = now;
-    c.send({ t: 'welcome', token, code: this.data.code, seat });
+    c.send({ t: 'welcome', token, code: this.data.code, seat, ...(lost ? { lostSeat: true } : {}) });
     this.broadcast(now);
   }
 
@@ -394,7 +423,8 @@ export class Room {
     const rated = seated.map((s) => s.rating?.rating).filter(Number.isFinite);
     return {
       code: d.code,
-      seatsFree: d.seats.filter((s) => !s).length,
+      // Seats a newcomer could take: empty ones, and ones a bot has taken over for someone long gone.
+      seatsFree: d.seats.filter((s, i) => !s || this.isBotSeat(i, now)).length,
       humans: seated.filter((s) => this.isConnected(s.token)).length,
       avgRating: rated.length ? rated.reduce((a, b) => a + b, 0) / rated.length : null,
       playing: !!d.game && d.game.phase !== 'done',
@@ -482,6 +512,7 @@ export class Room {
       human: !!s,
       connected: s ? this.isConnected(s.token) : false,
       bot: this.isBotSeat(i, now),
+      open: this.isOpenSeat(i, now), // anyone may sit here now (empty, or abandoned between hands)
       rating: s?.rating ?? null, // { rating, games } once known; never the player ID
       // A person who has dropped out: how long until a bot plays for them (counted down by the page).
       botInMs: s && s.disconnectedAt != null && !this.isConnected(s.token) ? Math.max(0, s.disconnectedAt + this.abandonMs(s) - now) : null,
@@ -492,6 +523,10 @@ export class Room {
   stateFor(token, now) {
     const d = this.data;
     const you = this.seatOf(token);
+    // Sat down after this hand was dealt: once it's over, its cards (a washed deal's included) were someone
+    // else's, so see it as a spectator would. Mid-hand, sitting in a bot's seat takes over its cards as before.
+    const newcomer = you !== null && d.seats[you].since === d.handNo;
+    const spectatorView = newcomer && d.game?.phase === 'done';
     const spectators = [...this.conns.values()].filter((c) => c.token && this.seatOf(c.token) === null).length;
     return {
       t: 'state',
@@ -504,7 +539,7 @@ export class Room {
       handNo: d.handNo,
       tally: d.match.tally,
       match: { length: d.match.length, hands: d.match.hands, over: matchOver(d.match), winners: matchWinners(d.match), history: d.match.history || [] },
-      ratingChange: d.lastRating && d.lastRating.hand === d.handNo ? d.lastRating.deltas : null,
+      ratingChange: d.lastRating && d.lastRating.hand === d.handNo ? this.ratingChangesNow(d.lastRating.deltas) : null,
       table: {
         listed: !!d.listed,
         quick: !!d.quick,
@@ -512,8 +547,19 @@ export class Room {
         lookingForMs: d.waitingSince == null ? null : Math.max(0, now - d.waitingSince),
       },
       pushOn: you !== null && !!d.seats[you]?.push, // whether your seat has notifications on (never the subscription itself)
-      view: d.game ? playerView(d.game, you) : null,
+      view: d.game ? playerView(d.game, spectatorView ? null : you) : null,
+      // What a newcomer inherited: the seat's place in the running match (DECISIONS.md).
+      joined: newcomer && d.match.hands > 0 && !matchOver(d.match) ? { score: d.match.tally[you], rank: 1 + d.match.tally.filter((t) => t > d.match.tally[you]).length, hands: d.match.hands, length: d.match.length } : null,
     };
+  }
+
+  /** Last hand's rating changes, blanked for seats someone else has taken since (it wasn't their hand). */
+  ratingChangesNow(deltas) {
+    const d = this.data;
+    return deltas.map((x, i) => {
+      const s = d.seats[i];
+      return s?.since === d.handNo && s.pkey !== d.ratedSeats?.[i] ? null : x;
+    });
   }
 
   broadcast(now) {

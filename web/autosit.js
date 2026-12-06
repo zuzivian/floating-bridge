@@ -12,14 +12,19 @@ export function shouldAutoSit({ you, roster, view, done, watching }) {
   return !view || view.phase === 'done';
 }
 
+/** A seat anyone may sit in now: empty, or (server's `open`) left by someone long gone, between hands. */
+export const isFree = (r) => !r.human || !!r.open;
+
 /**
- * The seat to take: only an empty one, never anyone's. Opposite the first person, then beside;
- * an empty table starts at seat 0. Undefined when the table is full (then we watch).
+ * The seat to take: an empty one first, else one its owner abandoned (the server says `open`), never
+ * a present player's. Opposite the first person, then beside; an empty table starts at seat 0.
+ * Undefined when no seat is free (then we watch).
  */
 export function chooseSeat(roster) {
-  const humans = roster.map((r, i) => (r.human ? i : -1)).filter((i) => i >= 0);
-  const h = humans[0] ?? 0;
-  return (humans.length ? [h + 2, h + 1, h + 3] : [0, 2, 1, 3]).map((x) => x % 4).find((x) => !roster[x].human);
+  const people = roster.map((r, i) => (isFree(r) ? -1 : i)).filter((i) => i >= 0);
+  const h = people[0] ?? 0;
+  const order = (people.length ? [h + 2, h + 1, h + 3] : [0, 2, 1, 3]).map((x) => x % 4);
+  return order.find((x) => !roster[x].human) ?? order.find((x) => isFree(roster[x]));
 }
 
 /**
@@ -29,3 +34,19 @@ export function chooseSeat(roster) {
 export function afterSeatTaken(tries) {
   return tries > 0 && tries < MAX_TRIES ? 'retry' : 'give-up';
 }
+
+const ORDINAL = ['', '1st', '2nd', '3rd', '4th'];
+
+/**
+ * The note for someone who sat down in a match already under way (the server's `joined`): the seat's
+ * score carries on (DECISIONS.md). `unit` is 'points' or 'hands' (the table's scoring).
+ */
+export function joinedText(j, unit = 'hands') {
+  if (!j) return '';
+  const so = j.length ? `${j.hands} of ${j.length} hands` : `${j.hands} hand${j.hands === 1 ? '' : 's'}`;
+  const score = unit === 'points' ? `${j.score} point${Math.abs(j.score) === 1 ? '' : 's'}` : `${j.score} hand${j.score === 1 ? '' : 's'} won`;
+  return `You've joined a match in progress, ${so} in. This seat's score carries on: ${score}, ${ORDINAL[j.rank] || `${j.rank}th`} of 4.`;
+}
+
+/** The note for someone whose seat was given away while they were gone (welcome's `lostSeat`). */
+export const LOST_SEAT_TEXT = 'You were away long enough that your seat went to another player.';

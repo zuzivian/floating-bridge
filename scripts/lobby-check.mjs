@@ -4,8 +4,13 @@
 // - Another player sees it under Open tables and joins with one tap.
 // - A third "Find a game" lands at the same table instead of opening a new one, and is told so.
 // - An established player far from that table's rating gets their own table (rating-aware match).
+// - A fourth player fills the table, then leaves for good: once the abandon time has passed, the
+//   lobby offers that seat again and "Find a game" seats a newcomer in it. The leaver, coming back,
+//   is told their seat went to someone else.
 import { createRequire } from 'node:module';
 import { startServer } from '../server/local.js';
+import { ABANDON_MS } from '../server/room.js';
+import { LobbyStore, memoryKV } from '../server/lobby.js';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const ok = (cond, what) => {
@@ -17,7 +22,8 @@ const ok = (cond, what) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const shots = process.argv.includes('--shots');
 
-const { server, rooms, port } = await startServer({ port: 0, vapid: null });
+const lobby = new LobbyStore(memoryKV());
+const { server, rooms, port } = await startServer({ port: 0, vapid: null, lobby });
 const base = `http://localhost:${port}/web/`;
 const b = await chromium.launch();
 const errors = [];
@@ -84,6 +90,35 @@ await dee.click('#btn-quick');
 await sleep(900);
 ok((await dee.textContent('#room-code')).trim() !== code, 'a far-apart player is not dropped into the beginners\' table');
 ok(rooms.size === 2, `a second table opened (${rooms.size})`);
+
+// Eve fills the last seat, then leaves for good.
+const eve = await open('Eve');
+await eve.click('#btn-quick');
+await sleep(900);
+ok((await eve.textContent('#room-code')).trim() === code, 'Eve matched to the table');
+ok(room.toJSON().seats.every(Boolean), 'the table is full');
+const eveSeat = room.toJSON().seats.findIndex((s) => s.name === 'Eve');
+await eve.goto('about:blank'); // gone (her device keeps its seat token)
+await sleep(500);
+ok((await lobby.list(Date.now())).every((t) => t.code !== code), 'a full table is not offered');
+// Her abandon time passes (moved back rather than waited out). In the server, the room's alarm at
+// that moment re-sends the table's summary to the lobby; here we do that step directly.
+room.data.seats[eveSeat].disconnectedAt -= ABANDON_MS + 1;
+await lobby.update(room.lobbySummary(Date.now()), Date.now());
+ok((await lobby.list(Date.now())).some((t) => t.code === code && t.seatsFree === 1), 'the lobby offers her seat again');
+const fay = await open('Fay');
+await fay.click('#btn-quick');
+await sleep(1200);
+ok((await fay.textContent('#room-code')).trim() === code, 'Fay matched to that table');
+ok(room.toJSON().seats[eveSeat]?.name === 'Fay', `Fay sat in Eve's old seat (${room.toJSON().seats[eveSeat]?.name})`);
+if (shots) await fay.screenshot({ path: 'docs/lobby/took-seat-390.png' });
+// Eve comes back to the room link: she watches, and is told why.
+await eve.goto(`${base}?room=${code}`);
+await sleep(1200);
+const note = await eve.textContent('#spectator-note');
+ok(await eve.isVisible('#spectator-note') && note.includes('your seat went to another player'), `Eve is told: "${note}"`);
+ok(!room.toJSON().seats.some((s) => s?.name === 'Eve'), 'Eve is watching, not seated');
+if (shots) await eve.screenshot({ path: 'docs/lobby/lost-seat-390.png' });
 
 // Anyone can deal sooner than the countdown.
 await ana.locator('#panel button.primary').click();

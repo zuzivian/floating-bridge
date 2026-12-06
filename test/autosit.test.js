@@ -2,7 +2,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { shouldAutoSit, chooseSeat, afterSeatTaken, MAX_TRIES } from '../web/autosit.js';
+import { shouldAutoSit, chooseSeat, afterSeatTaken, joinedText, MAX_TRIES } from '../web/autosit.js';
 
 const seat = (human) => ({ human });
 const empty = [seat(false), seat(false), seat(false), seat(false)];
@@ -27,12 +27,17 @@ describe('auto-sit', () => {
     assert.equal(afterSeatTaken(0), 'give-up');
   });
 
-  test('seats: only empty ones; opposite the first person, then beside; none when full', () => {
+  test('seats: empty ones first, then abandoned ones; opposite the first person, then beside; none when full', () => {
     assert.equal(chooseSeat(empty), 0);
     assert.equal(chooseSeat([seat(true), seat(false), seat(false), seat(false)]), 2);
     assert.equal(chooseSeat([seat(true), seat(false), seat(true), seat(false)]), 1);
     assert.equal(chooseSeat([seat(false), seat(true), seat(false), seat(false)]), 3, 'opposite seat 1 is seat 3');
     assert.equal(chooseSeat([seat(true), seat(true), seat(true), seat(true)]), undefined);
+    // A seat left by someone long gone (server's `open`): taken only when no seat is empty.
+    const gone = { ...seat(true), open: true };
+    assert.equal(chooseSeat([seat(true), seat(true), gone, seat(true)]), 2);
+    assert.equal(chooseSeat([seat(true), gone, seat(true), seat(false)]), 3, 'an empty seat before an abandoned one');
+    assert.equal(chooseSeat([gone, seat(true), seat(true), seat(true)]), 0);
   });
 
   test('when to try: not seated, not watching on purpose, no hand on, once per join', () => {
@@ -44,5 +49,11 @@ describe('auto-sit', () => {
     assert.equal(shouldAutoSit({ ...base, view: { phase: 'play' } }), false, 'hand in progress');
     assert.equal(shouldAutoSit({ ...base, view: { phase: 'done' } }), true, 'between hands');
     assert.equal(shouldAutoSit({ ...base, roster: null }), false);
+  });
+
+  test('the note for joining a match in progress says where the seat stands', () => {
+    assert.equal(joinedText(null), '');
+    assert.equal(joinedText({ score: 2, rank: 1, hands: 3, length: 4 }), "You've joined a match in progress, 3 of 4 hands in. This seat's score carries on: 2 hands won, 1st of 4.");
+    assert.equal(joinedText({ score: -1, rank: 4, hands: 1, length: 0 }, 'points'), "You've joined a match in progress, 1 hand in. This seat's score carries on: -1 point, 4th of 4.");
   });
 });
