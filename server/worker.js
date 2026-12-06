@@ -146,8 +146,8 @@ export default {
       if (!lobby) return json({ error: 'Quick match is not available' }, 404, origin);
       const body = await request.json().catch(() => ({}));
       const rating = Number(body?.rating);
-      const found = await (await lobby.fetch('https://lobby/match', { method: 'POST', body: JSON.stringify({ rating }) })).json();
-      if (found.code) return json({ code: found.code, opened: false }, 200, origin);
+      const found = await (await lobby.fetch('https://lobby/match', { method: 'POST', body: JSON.stringify({ rating, provisional: !!body?.provisional }) })).json();
+      if (found.code) return json({ code: found.code, opened: false, gap: found.gap }, 200, origin);
       // Nobody waiting at a similar level: open a new quick-match table (counts as creating a room).
       const v = await limit('hit', 'create');
       if (!v.allowed) return tooMany('create', v);
@@ -422,7 +422,7 @@ export class LobbyDO {
     if (!body) return reply({ error: 'Bad JSON' }, 400);
     if (url.pathname === '/update') return reply({ ok: await this.store.update(body, this.now()) });
     if (url.pathname === '/remove') return (await this.store.remove(String(body.code), this.now()), reply({ ok: true }));
-    if (url.pathname === '/match') return reply({ code: await this.store.match(Number(body.rating), this.now()) });
+    if (url.pathname === '/match') return reply((await this.store.match(Number(body.rating), this.now(), { provisional: !!body.provisional })) ?? { code: null });
     return reply({ error: 'Not found' }, 404);
   }
 }

@@ -154,8 +154,8 @@ export function startServer({ port = 8080, now = Date.now, ratings = new RatingS
     }
     if (req.method === 'POST' && path === '/api/quickmatch') {
       const body = await readJSON();
-      const found = await lobby.match(Number(body.rating), now());
-      if (found && rooms.has(found)) return sendJSON(200, { code: found, opened: false });
+      const found = await lobby.match(Number(body.rating), now(), { provisional: !!body.provisional });
+      if (found && rooms.has(found.code)) return sendJSON(200, { code: found.code, opened: false, gap: found.gap });
       const v = limiterFor(req).hit('create', now());
       if (!v.allowed) return tooMany(res, 'create', v);
       return sendJSON(201, { code: createRoom({ listed: true, quick: true }), opened: true });

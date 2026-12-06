@@ -23,6 +23,7 @@ import { contractProgress, statusItems, seatRole, handRecap } from '../engine/su
 import { newMatch, recordHand, matchOver, matchWinners, standings, cleanMatchLength } from '../engine/match.js';
 import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { PROVISIONAL_GAMES } from '../engine/rating.js';
+import { matchWindow } from '../engine/matchmaking.js';
 import { HISTORY_KEY, readHistory, addHand, summarize, sparkline } from './profile.js';
 import { ROOM_SERVER_URL } from './config.js';
 import { shouldShowInstallHint, shouldKeepAwake } from './install.js';
@@ -500,7 +501,6 @@ const online = {
       // Two friends grabbed the same seat at once: quietly try the next free one (a few times at most).
       if (m.message === 'Seat taken' && online.autoSitTries && online.autoSitTries < 3) {
         online.autoSitDone = false;
-  online.autoSitTries = 0;
         return;
       }
       ui.message = m.message;
@@ -517,6 +517,7 @@ const online = {
     ui.awayUntil = m.roster.map((r) => (r.botInMs == null ? null : Date.now() + r.botInMs));
     ui.table = m.table ?? null;
     ui.autoDealAt = m.table?.autoDealInMs == null ? null : Date.now() + m.table.autoDealInMs;
+    ui.lookingSince = m.table?.lookingForMs == null ? null : Date.now() - m.table.lookingForMs;
     autoSit(m);
     ui.pushOn = !!m.pushOn;
     if (m.you !== null && !m.pushOn) notify.resend();
@@ -580,6 +581,8 @@ async function joinRoom(code, name) {
   online.code = code;
   online.name = name;
   online.autoSitDone = false;
+  online.autoSitTries = 0; // a fresh join gets its own few tries at a free seat
+  ui.quickNote = ''; // set again just after, when this join came from Find a game
   online.leaving = false;
   online.retry = 0;
   ui.mode = 'online';
@@ -602,6 +605,7 @@ async function joinRoom(code, name) {
 
 function leaveRoom() {
   online.leaving = true;
+  ui.quickNote = '';
   clearTimeout(online.timer);
   online.ws?.close();
   online.ws = null;
@@ -868,8 +872,20 @@ function autoDealText() {
   const left = ui.autoDealAt - Date.now();
   return left > 0 ? `Quick match: dealing in ${mmss(left)}, or tap Deal now.` : 'Quick match: dealing…';
 }
+/**
+ * While a quick table has free seats, say who it's looking for and how wide the net is now:
+ * "Looking for players near 1450 (±230)… widening", the same window the lobby matches with.
+ */
+function lookingText() {
+  if (ui.lookingSince == null) return '';
+  const rated = (ui.roster || []).filter((r) => r.human).map((r) => r.rating?.rating).filter(Number.isFinite);
+  const near = rated.length ? Math.round(rated.reduce((a, b) => a + b, 0) / rated.length) : 1200;
+  const w = matchWindow(Date.now() - ui.lookingSince);
+  return w === Infinity ? 'Looking for anyone to join: the range is fully open now.' : `Looking for players near ${near} (±${Math.round(w)})… widening.`;
+}
 // Tick the countdowns once a second, touching only those tags.
 setInterval(() => {
+  for (const p of document.querySelectorAll('[data-looking]')) p.textContent = lookingText();
   for (const p of document.querySelectorAll('[data-autodeal]')) p.textContent = autoDealText();
   for (const tag of document.querySelectorAll('[data-away]')) tag.textContent = awayText(Number(tag.dataset.away));
 }, 1000);
@@ -996,6 +1012,8 @@ function renderPanel(v) {
     panel.append(
       el('h3', {}, v ? 'Hand over' : 'Ready when you are'),
       el('p', { class: 'muted' }, 'Empty seats are played by bots. Friends can join with the invite link at any time.'),
+      ui.table?.quick && ui.quickNote ? el('p', { class: 'muted quick-note' }, ui.quickNote) : '',
+      ui.table?.quick ? el('p', { class: 'looking', 'data-looking': '' }, lookingText()) : '',
       ui.table?.quick ? el('p', { class: 'autodeal', 'data-autodeal': '' }, autoDealText()) : '',
       el(
         'div',
@@ -1557,6 +1575,8 @@ async function loadLobby() {
 
 /** This device's rating, for matching: the latest from My profile, else 1200. */
 const myRating = () => summarize(readHistory(store.get(HISTORY_KEY)))?.rating ?? 1200;
+/** Still settling (few rated hands): matched more loosely. */
+const myProvisional = () => (summarize(readHistory(store.get(HISTORY_KEY)))?.games ?? 0) < PROVISIONAL_GAMES;
 $('#btn-online').addEventListener('click', () => openOnlineDialog());
 $('#btn-push').addEventListener('click', () => notify.toggle());
 
@@ -1807,12 +1827,15 @@ $('#online-form').addEventListener('submit', async (e) => {
   if (!navigator.onLine) return err(OFFLINE_ONLINE);
   try {
     if (choice === 'quick') {
-      const res = await fetch(`${apiBase()}/api/quickmatch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rating: myRating() }) });
+      const res = await fetch(`${apiBase()}/api/quickmatch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rating: myRating(), provisional: myProvisional() }) });
       if (res.status === 429) return err((await res.json().catch(() => ({}))).error || 'Too many tables opened. Try again later.');
       if (!res.ok) return err(res.status === 404 ? 'Quick match is not available right now. Create a room instead.' : `Could not find a game (${res.status}).`);
-      const { code } = await res.json();
+      const { code, opened, gap } = await res.json();
       $('#online-dialog').close();
       joinRoom(code, name);
+      ui.quickNote = opened
+        ? 'New quick table: players near your rating can join, and the range widens while you wait.'
+        : `Matched with a table ${gap ? `about ${gap} points from` : 'at'} your rating.`;
     } else if (choice === 'create') {
       const res = await fetch(`${apiBase()}/api/rooms`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ listed: $('#online-listed').checked }) });
       if (res.status === 429) return err((await res.json().catch(() => ({}))).error || 'Too many rooms created. Try again later.');

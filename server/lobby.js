@@ -7,6 +7,10 @@ export const STALE_MS = 10 * 60 * 1000; // a table that hasn't reported in this 
 export const MAX_TABLES = 200;
 export const LIST_LIMIT = 20;
 
+// Rating-aware matching: the widening window lives in engine/matchmaking.js (the page shows it too).
+import { matchWindow } from '../engine/matchmaking.js';
+export { matchWindow, MATCH_WINDOW_START, MATCH_WINDOW_GROWTH, MATCH_WINDOW_ANYONE, PROVISIONAL_EXTRA } from '../engine/matchmaking.js';
+
 const CODE_RE = /^[A-Z0-9]{5}$/;
 
 /** A room's report, checked and trimmed (rooms are trusted, but the shape is still enforced). */
@@ -44,8 +48,12 @@ export class LobbyStore {
     const s = cleanSummary(summary);
     if (!s) return false;
     const tables = await this.tables();
+    const prev = tables[s.code];
+    // How long it has been waiting for players: reset whenever a hand starts, or it fills up.
+    const waiting = !s.playing && s.seatsFree > 0;
+    const since = waiting ? (prev?.waitingSince != null && !prev.playing && prev.seatsFree > 0 ? prev.waitingSince : now) : null;
     if (s.humans === 0) delete tables[s.code];
-    else tables[s.code] = { ...s, at: now };
+    else tables[s.code] = { ...s, at: now, waitingSince: since };
     await this.save(tables, now);
     return true;
   }
@@ -62,18 +70,24 @@ export class LobbyStore {
       .filter((t) => now - t.at < STALE_MS && t.seatsFree > 0)
       .sort((a, b) => a.playing - b.playing || b.humans - a.humans || b.at - a.at)
       .slice(0, LIST_LIMIT)
-      .map(({ at, ...t }) => t);
+      .map(({ at, waitingSince, ...t }) => t);
   }
 
   /**
-   * "Find a game": the quick-match table with a free seat, no hand on, and at least one person
-   * waiting, whose average rating is nearest the player's. Null if there's none (open a new one).
+   * "Find a game": among waiting quick tables (a free seat, no hand on, someone there), those whose
+   * average rating is within the widening window of the player's; the nearest wins, then the one
+   * with more people. Returns { code, gap, window } or null (then open a new table, which waits in
+   * its turn and widens until someone comes).
    */
-  async match(rating, now) {
+  async match(rating, now, { provisional = false } = {}) {
     const r = Number.isFinite(rating) ? rating : 1200;
-    const fits = Object.values(await this.tables()).filter((t) => t.quick && now - t.at < STALE_MS && t.seatsFree > 0 && !t.playing && t.humans > 0);
-    fits.sort((a, b) => Math.abs((a.avgRating ?? 1200) - r) - Math.abs((b.avgRating ?? 1200) - r) || b.humans - a.humans);
-    return fits[0]?.code ?? null;
+    const fits = Object.values(await this.tables())
+      .filter((t) => t.quick && now - t.at < STALE_MS && t.seatsFree > 0 && !t.playing && t.humans > 0)
+      .map((t) => ({ t, gap: Math.abs((t.avgRating ?? 1200) - r), window: matchWindow(now - (t.waitingSince ?? t.at), provisional) }))
+      .filter((x) => x.gap <= x.window);
+    fits.sort((a, b) => a.gap - b.gap || b.t.humans - a.t.humans);
+    const best = fits[0];
+    return best ? { code: best.t.code, gap: Math.round(best.gap), window: best.window === Infinity ? null : Math.round(best.window) } : null;
   }
 }
 
