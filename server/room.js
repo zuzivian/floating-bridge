@@ -55,6 +55,14 @@ function cleanConfig(cfg = {}) {
   return out;
 }
 
+/** The rating explanation as stored and sent: finite numbers only, whatever the store returned. */
+function cleanWhy(w) {
+  const num = (x) => (Number.isFinite(x) ? x : null);
+  if (!w || typeof w !== 'object') return null;
+  const out = { declMean: num(w.declMean), defMean: num(w.defMean), chance: num(w.chance), margin: num(w.margin), k: Array.isArray(w.k) && w.k.length === 4 ? w.k.map(num) : null };
+  return Object.values(out).some((v) => v === null) ? null : out;
+}
+
 export class Room {
   /** @param {object} data serialisable room data (see Room.create) */
   constructor(data) {
@@ -379,7 +387,7 @@ export class Room {
    * Ratings back from the store: { key: { rating, games, delta? } }. Seats holding those IDs show the
    * new numbers; for a rated hand (`hand` set), each seat's change is kept for the result card.
    */
-  setRatings(byKey, hand, now) {
+  setRatings(byKey, hand, now, why = null) {
     const d = this.data;
     let changed = false;
     const deltas = [null, null, null, null];
@@ -393,7 +401,7 @@ export class Room {
       (d.ratedSeats || []).forEach((p, i) => {
         if (p && byKey[p]) deltas[i] = Math.round(byKey[p].delta);
       });
-      d.lastRating = { hand, deltas };
+      d.lastRating = { hand, deltas, why: cleanWhy(why) };
       changed = true;
     }
     if (changed) this.broadcast(now);
@@ -423,8 +431,9 @@ export class Room {
     const rated = seated.map((s) => s.rating?.rating).filter(Number.isFinite);
     return {
       code: d.code,
-      // Seats a newcomer could take: empty ones, and ones a bot has taken over for someone long gone.
-      seatsFree: d.seats.filter((s, i) => !s || this.isBotSeat(i, now)).length,
+      // Seats a newcomer could take now: empty ones, and (between hands) ones a bot has taken over for
+      // someone long gone. A mid-hand abandoned seat opens when the hand ends, and the lobby hears then.
+      seatsFree: d.seats.filter((s, i) => this.isOpenSeat(i, now)).length,
       humans: seated.filter((s) => this.isConnected(s.token)).length,
       avgRating: rated.length ? rated.reduce((a, b) => a + b, 0) / rated.length : null,
       playing: !!d.game && d.game.phase !== 'done',
@@ -524,7 +533,8 @@ export class Room {
     const d = this.data;
     const you = this.seatOf(token);
     // Sat down after this hand was dealt: once it's over, its cards (a washed deal's included) were someone
-    // else's, so see it as a spectator would. Mid-hand, sitting in a bot's seat takes over its cards as before.
+    // else's, so see it as a spectator would. Mid-hand, sitting in an empty (bot-played) seat takes over
+    // its cards as before; an abandoned seat can't be taken mid-hand (isOpenSeat).
     const newcomer = you !== null && d.seats[you].since === d.handNo;
     const spectatorView = newcomer && d.game?.phase === 'done';
     const spectators = [...this.conns.values()].filter((c) => c.token && this.seatOf(c.token) === null).length;
@@ -540,6 +550,10 @@ export class Room {
       tally: d.match.tally,
       match: { length: d.match.length, hands: d.match.hands, over: matchOver(d.match), winners: matchWinners(d.match), history: d.match.history || [] },
       ratingChange: d.lastRating && d.lastRating.hand === d.handNo ? this.ratingChangesNow(d.lastRating.deltas) : null,
+      // Why those numbers moved (numbers only; the page shows it only beside your own change).
+      ratingWhy: d.lastRating && d.lastRating.hand === d.handNo ? d.lastRating.why ?? null : null,
+      // Whether the finished hand on the table counts for your rating: false says "not rated" plainly.
+      rated: this.handRatedFor(you),
       table: {
         listed: !!d.listed,
         quick: !!d.quick,
@@ -551,6 +565,18 @@ export class Room {
       // What a newcomer inherited: the seat's place in the running match (DECISIONS.md).
       joined: newcomer && d.match.hands > 0 && !matchOver(d.match) ? { score: d.match.tally[you], rank: 1 + d.match.tally.filter((t) => t > d.match.tally[you]).length, hands: d.match.hands, length: d.match.length } : null,
     };
+  }
+
+  /**
+   * For a finished hand: true if it is rated for this seat's player, false if it isn't (too few people,
+   * or they sat down after the deal); null when there's nothing to say (no finished, scored hand; watching).
+   */
+  handRatedFor(you) {
+    const d = this.data;
+    if (you === null || d.game?.phase !== 'done' || !d.game.result) return null;
+    const rated = (d.ratedSeats || []).filter(Boolean);
+    const mine = d.ratedSeats?.[you];
+    return isRated(d.game.result, rated) && !!mine && mine === d.seats[you].pkey;
   }
 
   /** Last hand's rating changes, blanked for seats someone else has taken since (it wasn't their hand). */

@@ -25,7 +25,7 @@ import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { PROVISIONAL_GAMES } from '../engine/rating.js';
 import { matchWindow } from '../engine/matchmaking.js';
 import { shouldAutoSit, chooseSeat, afterSeatTaken, isFree, joinedText, LOST_SEAT_TEXT } from './autosit.js';
-import { HISTORY_KEY, readHistory, addHand, summarize, sparkline } from './profile.js';
+import { HISTORY_KEY, readHistory, addHand, summarize, sparkline, whyText } from './profile.js';
 import { ROOM_SERVER_URL } from './config.js';
 import { shouldShowInstallHint, shouldKeepAwake } from './install.js';
 
@@ -538,6 +538,8 @@ const online = {
     if (m.you !== null && !m.pushOn) notify.resend();
     const ratingArrived = !!m.ratingChange && !ui.ratingChange;
     ui.ratingChange = m.ratingChange ?? null;
+    ui.ratingWhy = m.ratingWhy ?? null;
+    ui.rated = m.rated ?? null;
     if (m.ratingChange && m.you !== null && m.ratingChange[m.you] != null) recordRatedHand(m);
     if (m.match) syncMatch({ ...m.match, tally: m.tally });
     else {
@@ -608,6 +610,8 @@ async function joinRoom(code, name) {
   ui.me = null;
   ui.roster = null;
   ui.ratingChange = null;
+  ui.ratingWhy = null;
+  ui.rated = null;
   ui.tally = [0, 0, 0, 0];
   ui.match = null;
   ui.message = '';
@@ -634,6 +638,8 @@ function leaveRoom() {
   ui.me = 0;
   ui.roster = null;
   ui.ratingChange = null;
+  ui.ratingWhy = null;
+  ui.rated = null;
   ui.tally = [0, 0, 0, 0];
   ui.handsPlayed = 0;
   local.match = null; // back to the table: a fresh local match
@@ -1272,15 +1278,24 @@ const joinNames = (seats) => {
 /** "Your rating: 1212 (+12)" on the result card, for a rated online hand. */
 function ratingFact() {
   const me = ui.me;
-  const d = ui.mode === 'online' && me !== null ? ui.ratingChange?.[me] : null;
+  if (ui.mode !== 'online' || me === null) return '';
+  const d = ui.ratingChange?.[me];
   const r = ui.roster?.[me]?.rating;
-  if (d == null || !r) return '';
+  if (d == null || !r) {
+    // Said plainly when the hand doesn't count for you; nothing while a rated hand's numbers are on their way.
+    return ui.rated === false
+      ? el('div', { class: 'rating-fact' }, el('dt', {}, 'Rating'), el('dd', { class: 'muted' }, 'Not rated: a hand counts only with two or more people seated from the deal.'))
+      : '';
+  }
   const sign = d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '±0';
+  const why = whyText(ui.ratingWhy, ui.view?.result, me);
   return el(
     'div',
     { class: 'rating-fact' },
     el('dt', {}, 'Rating'),
     el('dd', {}, el('strong', {}, ratingText(r)), ` (${sign})`, r.games < PROVISIONAL_GAMES ? el('span', { class: 'muted' }, ` · new: settles after ${PROVISIONAL_GAMES} hands`) : ''),
+    // Why it moved, on its own line across the card (side averages, the make chance, the margin).
+    why ? el('dd', { class: 'rating-why muted', 'data-rating-why': '' }, why) : '',
   );
 }
 

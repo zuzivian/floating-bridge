@@ -4,6 +4,8 @@
 // is anonymous, so the history lives on the device: one entry per rated online hand, written when
 // the hand's rating change arrives. Clearing site data clears it, like the rating itself.
 
+import { bidName } from '../engine/cards.js';
+
 export const HISTORY_KEY = 'fb-rating-history';
 export const HISTORY_LIMIT = 50;
 
@@ -53,4 +55,31 @@ export function sparkline(history, width = 280, height = 64, pad = 4) {
   const y = (v) => height - pad - ((v - min) * (height - 2 * pad)) / span;
   const d = ys.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(' ');
   return { d, min, max, first: ys[0], last: ys.at(-1) };
+}
+
+/**
+ * "Why did my rating move?": two short sentences under the change on the result card.
+ *   why:    the server's numbers ({ declMean, defMean, chance, margin, k })
+ *   result: the hand's result (bid, declarerSide, needed, declarerTricks, made)
+ *   seat:   yours
+ * Ratings shown are side averages (a lone declarer's own).
+ * Empty when there's nothing true to say (no explanation, or you weren't in the hand).
+ */
+export function whyText(why, result, seat) {
+  if (!why || !result || seat == null) return '';
+  const decl = result.declarerSide.includes(seat);
+  if (!decl && !result.defenders?.includes(seat)) return '';
+  const pct = Math.min(99, Math.max(1, Math.round(why.chance * 100)));
+  const alone = result.declarerSide.length === 1;
+  const a = /^(8|11|18)/.test(String(pct)) ? 'an' : 'a';
+  const chance = `had ${a} ${pct}% chance to make ${bidName(result.bid)}`;
+  const first = !decl
+    ? `Declarers (${why.declMean} vs your ${why.defMean}) ${chance}.`
+    : alone
+      ? `Alone (${why.declMean} vs ${why.defMean}), you ${chance}.`
+      : `Your side (${why.declMean} vs ${why.defMean}) ${chance}.`;
+  const by = result.made ? result.declarerTricks - result.needed : result.needed - result.declarerTricks;
+  const outcome = result.made ? (by > 0 ? `Made, ${by} over` : 'Made exactly') : `Down ${by}`;
+  const counts = why.margin > 1 ? `: counts ${why.margin}×` : '';
+  return `${first} ${outcome}${counts}.`;
 }

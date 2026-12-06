@@ -600,6 +600,8 @@ dialog.result { width: min(92vw, 440px); padding: 0; overflow: hidden; }
 .result-facts div { display: flex; gap: 10px; align-items: baseline; }
 .result-facts dt { min-width: 5.5em; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-2); }
 .result-facts dd { margin: 0; font-weight: 600; }
+.result-facts .rating-fact { flex-wrap: wrap; row-gap: 2px; }
+.result-facts .rating-why { flex-basis: 100%; font-size: 0.85rem; font-weight: 400; line-height: 1.35; }
 .result-match {
   margin: 6px 0 10px;
   padding: 8px 12px;

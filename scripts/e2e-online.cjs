@@ -97,6 +97,15 @@ async function act(page) {
     await b.screenshot({ path: 'e2e-result-b.png' });
     console.log('A:', (await a.textContent('#result-body')).replace(/\s+/g, ' '));
     console.log('B:', (await b.textContent('#result-body')).replace(/\s+/g, ' '));
+    // "Why did my rating move?": a short line under each person's change (B's phone is 390 px wide).
+    for (const [name, p] of [['A', a], ['B', b]]) {
+      await p.waitForSelector('[data-rating-why]', { timeout: 5000 });
+      const why = await p.textContent('[data-rating-why]');
+      if (!/% chance to make .+\. (Made|Down)/.test(why)) throw new Error(`${name}: rating explanation reads "${why}"`);
+      const lines = await p.$eval('[data-rating-why]', (e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)));
+      console.log(`${name} why (${lines} lines):`, why);
+      if (lines > 3) throw new Error(`${name}: rating explanation wraps to ${lines} lines`);
+    }
     if (!reconnected) throw new Error('never reconnected');
     if (errors.length) throw new Error('console errors:\n' + errors.join('\n'));
     console.log('E2E OK');
