@@ -501,8 +501,6 @@ const online = {
       // Two friends grabbed the same seat at once: quietly try the next free one (a few times at most).
       if (m.message === 'Seat taken' && online.autoSitTries && online.autoSitTries < 3) {
         online.autoSitDone = false;
-  ui.quickNote = '';
-  online.autoSitTries = 0;
         return;
       }
       ui.message = m.message;
@@ -583,6 +581,8 @@ async function joinRoom(code, name) {
   online.code = code;
   online.name = name;
   online.autoSitDone = false;
+  online.autoSitTries = 0; // a fresh join gets its own few tries at a free seat
+  ui.quickNote = ''; // set again just after, when this join came from Find a game
   online.leaving = false;
   online.retry = 0;
   ui.mode = 'online';
@@ -605,6 +605,7 @@ async function joinRoom(code, name) {
 
 function leaveRoom() {
   online.leaving = true;
+  ui.quickNote = '';
   clearTimeout(online.timer);
   online.ws?.close();
   online.ws = null;
