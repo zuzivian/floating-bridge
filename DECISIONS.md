@@ -129,3 +129,9 @@ One line per real tradeoff. Newest at the bottom.
   - One report per client (hashed address) per nickname, rate-limited to 10 an hour. Three distinct reporters hide a name automatically, so moderation works before anyone reviews.
   - Review needs an `ADMIN_TOKEN` Worker secret, which is Nat's call. Without it the admin routes 404.
 - 2026-12-05 · When a device has no local history (from before My profile, or after clearing storage), the profile shows the rating the server holds for it. That comes from `POST /api/leaderboard/me`, which looks the device up by its hashed key and returns only its own `{ rating, games }`, rate-limited to 120 an hour per client. History starts from the next rated hand.
+- 2026-12-06 · Rating-aware quick match:
+  - A player joins a waiting quick table only if its average rating is within a window. The window starts at ±150 and grows by 20 a second while the table waits, so it fits anyone after about 43 seconds, before the 60-second auto-deal with bots.
+  - Close matches happen when there are people to match, and a lone player still never waits more than a minute.
+  - Provisional players (under 20 rated hands) get 200 extra, because their numbers are still moving.
+  - A table's waiting time resets when a hand starts or it fills. The lobby tracks it, so it needs no schema change.
+  - Within the window the nearest table wins, then the fuller one.

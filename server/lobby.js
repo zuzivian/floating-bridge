@@ -7,6 +7,21 @@ export const STALE_MS = 10 * 60 * 1000; // a table that hasn't reported in this 
 export const MAX_TABLES = 200;
 export const LIST_LIMIT = 20;
 
+// Rating-aware quick match. A player joins a waiting table only if its average rating is within a
+// window of theirs; the window starts narrow and widens the longer the table has been waiting, so
+// close matches happen when there are people to match and nobody waits long when there aren't. It
+// reaches "anyone" before a quick table deals itself with bots (AUTO_DEAL_MS, 60 s).
+export const MATCH_WINDOW_START = 150; // rating points either side, for a table that has just opened
+export const MATCH_WINDOW_GROWTH = 20; // points added per second the table has waited
+export const MATCH_WINDOW_ANYONE = 1000; // at this width, anyone fits (about 43 s of waiting)
+export const PROVISIONAL_EXTRA = 200; // a player still settling (few rated hands) is matched more loosely
+
+/** How far apart a player and a table may be, given how long the table has waited. */
+export function matchWindow(waitedMs, provisional = false) {
+  const w = MATCH_WINDOW_START + (MATCH_WINDOW_GROWTH * Math.max(0, waitedMs)) / 1000 + (provisional ? PROVISIONAL_EXTRA : 0);
+  return w >= MATCH_WINDOW_ANYONE ? Infinity : w;
+}
+
 const CODE_RE = /^[A-Z0-9]{5}$/;
 
 /** A room's report, checked and trimmed (rooms are trusted, but the shape is still enforced). */
@@ -44,8 +59,12 @@ export class LobbyStore {
     const s = cleanSummary(summary);
     if (!s) return false;
     const tables = await this.tables();
+    const prev = tables[s.code];
+    // How long it has been waiting for players: reset whenever a hand starts, or it fills up.
+    const waiting = !s.playing && s.seatsFree > 0;
+    const since = waiting ? (prev?.waitingSince != null && !prev.playing && prev.seatsFree > 0 ? prev.waitingSince : now) : null;
     if (s.humans === 0) delete tables[s.code];
-    else tables[s.code] = { ...s, at: now };
+    else tables[s.code] = { ...s, at: now, waitingSince: since };
     await this.save(tables, now);
     return true;
   }
@@ -62,18 +81,24 @@ export class LobbyStore {
       .filter((t) => now - t.at < STALE_MS && t.seatsFree > 0)
       .sort((a, b) => a.playing - b.playing || b.humans - a.humans || b.at - a.at)
       .slice(0, LIST_LIMIT)
-      .map(({ at, ...t }) => t);
+      .map(({ at, waitingSince, ...t }) => t);
   }
 
   /**
-   * "Find a game": the quick-match table with a free seat, no hand on, and at least one person
-   * waiting, whose average rating is nearest the player's. Null if there's none (open a new one).
+   * "Find a game": among waiting quick tables (a free seat, no hand on, someone there), those whose
+   * average rating is within the widening window of the player's; the nearest wins, then the one
+   * with more people. Returns { code, gap, window } or null (then open a new table, which waits in
+   * its turn and widens until someone comes).
    */
-  async match(rating, now) {
+  async match(rating, now, { provisional = false } = {}) {
     const r = Number.isFinite(rating) ? rating : 1200;
-    const fits = Object.values(await this.tables()).filter((t) => t.quick && now - t.at < STALE_MS && t.seatsFree > 0 && !t.playing && t.humans > 0);
-    fits.sort((a, b) => Math.abs((a.avgRating ?? 1200) - r) - Math.abs((b.avgRating ?? 1200) - r) || b.humans - a.humans);
-    return fits[0]?.code ?? null;
+    const fits = Object.values(await this.tables())
+      .filter((t) => t.quick && now - t.at < STALE_MS && t.seatsFree > 0 && !t.playing && t.humans > 0)
+      .map((t) => ({ t, gap: Math.abs((t.avgRating ?? 1200) - r), window: matchWindow(now - (t.waitingSince ?? t.at), provisional) }))
+      .filter((x) => x.gap <= x.window);
+    fits.sort((a, b) => a.gap - b.gap || b.t.humans - a.t.humans);
+    const best = fits[0];
+    return best ? { code: best.t.code, gap: Math.round(best.gap), window: best.window === Infinity ? null : Math.round(best.window) } : null;
   }
 }
 

@@ -2,7 +2,8 @@
 //   node scripts/lobby-check.mjs            (--shots also saves docs/lobby/*.png)
 // - "Find a game" opens a quick-match table and seats you; the panel counts down to the auto-deal.
 // - Another player sees it under Open tables and joins with one tap.
-// - A third "Find a game" lands at the same table instead of opening a new one.
+// - A third "Find a game" lands at the same table instead of opening a new one, and is told so.
+// - An established player far from that table's rating gets their own table (rating-aware match).
 import { createRequire } from 'node:module';
 import { startServer } from '../server/local.js';
 
@@ -20,8 +21,15 @@ const { server, rooms, port } = await startServer({ port: 0, vapid: null });
 const base = `http://localhost:${port}/web/`;
 const b = await chromium.launch();
 const errors = [];
-async function open(name) {
+async function open(name, rating = null) {
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: shots ? 2 : 1 });
+  if (rating) {
+    // An established player at this rating, as their device's history would say.
+    await ctx.addInitScript((r) => {
+      const h = Array.from({ length: 25 }, (_, i) => ({ id: `OLD:${i}`, at: i, rating: r, games: i + 1, delta: 0, bid: '2S', won: true, declaring: false }));
+      localStorage.setItem('fb-rating-history', JSON.stringify(h));
+    }, rating);
+  }
   const p = await ctx.newPage();
   p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   await p.goto(base);
@@ -40,6 +48,7 @@ const code = (await ana.textContent('#room-code')).trim();
 const room = rooms.get(code).room;
 ok(room.toJSON().quick && room.toJSON().listed, 'a quick, listed table');
 ok(room.toJSON().seats[0]?.name === 'Ana', 'Ana seated');
+ok((await ana.textContent('.quick-note')).startsWith('New quick table'), 'Ana is told she opened a table');
 const countdown = await ana.textContent('[data-autodeal]');
 ok(/^Quick match: dealing in 0:(5\d|60|[0-5]\d)|^Quick match: dealing in 1:00/.test(countdown), `countdown: "${countdown}"`);
 if (shots) await ana.screenshot({ path: 'docs/lobby/quick-table-390.png' });
@@ -60,7 +69,16 @@ await sleep(300);
 await cy.click('#btn-quick');
 await sleep(900);
 ok((await cy.textContent('#room-code')).trim() === code, 'Cy matched to the same table, not a new one');
+ok((await cy.textContent('.quick-note')).startsWith('Matched with a table'), `Cy is told she was matched: "${await cy.textContent('.quick-note')}"`);
 ok(rooms.size === 1, `one table only (${rooms.size})`);
+
+// An established 1800 is too far from a fresh table of new players: they get their own table.
+const dee = await open('Dee', 1800);
+await sleep(300);
+await dee.click('#btn-quick');
+await sleep(900);
+ok((await dee.textContent('#room-code')).trim() !== code, 'a far-apart player is not dropped into the beginners\' table');
+ok(rooms.size === 2, `a second table opened (${rooms.size})`);
 
 // Anyone can deal sooner than the countdown.
 await ana.locator('#panel button.primary').click();

@@ -500,6 +500,7 @@ const online = {
       // Two friends grabbed the same seat at once: quietly try the next free one (a few times at most).
       if (m.message === 'Seat taken' && online.autoSitTries && online.autoSitTries < 3) {
         online.autoSitDone = false;
+  ui.quickNote = '';
   online.autoSitTries = 0;
         return;
       }
@@ -996,6 +997,7 @@ function renderPanel(v) {
     panel.append(
       el('h3', {}, v ? 'Hand over' : 'Ready when you are'),
       el('p', { class: 'muted' }, 'Empty seats are played by bots. Friends can join with the invite link at any time.'),
+      ui.table?.quick && ui.quickNote ? el('p', { class: 'muted quick-note' }, ui.quickNote) : '',
       ui.table?.quick ? el('p', { class: 'autodeal', 'data-autodeal': '' }, autoDealText()) : '',
       el(
         'div',
@@ -1557,6 +1559,8 @@ async function loadLobby() {
 
 /** This device's rating, for matching: the latest from My profile, else 1200. */
 const myRating = () => summarize(readHistory(store.get(HISTORY_KEY)))?.rating ?? 1200;
+/** Still settling (few rated hands): matched more loosely. */
+const myProvisional = () => (summarize(readHistory(store.get(HISTORY_KEY)))?.games ?? 0) < PROVISIONAL_GAMES;
 $('#btn-online').addEventListener('click', () => openOnlineDialog());
 $('#btn-push').addEventListener('click', () => notify.toggle());
 
@@ -1807,12 +1811,15 @@ $('#online-form').addEventListener('submit', async (e) => {
   if (!navigator.onLine) return err(OFFLINE_ONLINE);
   try {
     if (choice === 'quick') {
-      const res = await fetch(`${apiBase()}/api/quickmatch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rating: myRating() }) });
+      const res = await fetch(`${apiBase()}/api/quickmatch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rating: myRating(), provisional: myProvisional() }) });
       if (res.status === 429) return err((await res.json().catch(() => ({}))).error || 'Too many tables opened. Try again later.');
       if (!res.ok) return err(res.status === 404 ? 'Quick match is not available right now. Create a room instead.' : `Could not find a game (${res.status}).`);
-      const { code } = await res.json();
+      const { code, opened, gap } = await res.json();
       $('#online-dialog').close();
       joinRoom(code, name);
+      ui.quickNote = opened
+        ? 'New quick table: players near your rating can join, and the range widens while you wait.'
+        : `Matched with a table ${gap ? `about ${gap} points from` : 'at'} your rating.`;
     } else if (choice === 'create') {
       const res = await fetch(`${apiBase()}/api/rooms`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ listed: $('#online-listed').checked }) });
       if (res.status === 429) return err((await res.json().catch(() => ({}))).error || 'Too many rooms created. Try again later.');

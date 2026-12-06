@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { LobbyStore, memoryKV, cleanSummary, STALE_MS } from '../server/lobby.js';
+import { LobbyStore, memoryKV, cleanSummary, STALE_MS, matchWindow, MATCH_WINDOW_START, MATCH_WINDOW_GROWTH, PROVISIONAL_EXTRA } from '../server/lobby.js';
 import { Room, AUTO_DEAL_MS } from '../server/room.js';
 import worker, { LobbyDO, LimiterDO } from '../server/worker.js';
 
@@ -46,9 +46,9 @@ describe('lobby store', () => {
     await lobby.update(sum('PRIVT', { avgRating: 1400, quick: false }), T0);
     await lobby.update(sum('PLAYS', { avgRating: 1400, playing: true }), T0);
     await lobby.update(sum('FULLS', { avgRating: 1400, seatsFree: 0, humans: 4 }), T0);
-    assert.equal(await lobby.match(1400, T0 + 1), 'NEARS');
-    assert.equal(await lobby.match(1000, T0 + 1), 'LOWER');
-    assert.equal(await lobby.match(NaN, T0 + 1), 'LOWER', 'no rating counts as 1200');
+    assert.equal((await lobby.match(1400, T0 + 1))?.code, 'NEARS');
+    assert.equal((await lobby.match(1000, T0 + 1))?.code, 'LOWER');
+    assert.equal((await lobby.match(NaN, T0 + 1))?.code, 'LOWER', 'no rating counts as 1200 (150 from LOWER)');
     assert.equal(await lobby.match(1400, T0 + STALE_MS + 1), null, 'stale tables are not matched');
   });
 });
@@ -137,7 +137,7 @@ describe('LobbyDO and routes', () => {
     assert.deepEqual(await (await post('/update', sum('ABCDE'))).json(), { ok: true });
     assert.deepEqual(await (await post('/update', { code: 'nope' })).json(), { ok: false });
     assert.equal((await (await dobj.fetch(new Request('https://lobby/list'))).json()).tables[0].code, 'ABCDE');
-    assert.deepEqual(await (await post('/match', { rating: 1200 })).json(), { code: 'ABCDE' });
+    assert.equal((await (await post('/match', { rating: 1200 })).json()).code, 'ABCDE');
     await post('/remove', { code: 'ABCDE' });
     assert.deepEqual((await (await dobj.fetch(new Request('https://lobby/list'))).json()).tables, []);
     assert.equal((await post('/update', '{')).status, 400);
@@ -164,7 +164,8 @@ describe('LobbyDO and routes', () => {
     assert.match(inits.at(-1), /init\?code=[A-Z0-9]{5}&listed=1&quick=1$/);
     // That table reports someone waiting; the next player is matched to it.
     await lobbyDO.fetch(new Request('https://lobby/update', { method: 'POST', body: JSON.stringify(sum(code, { humans: 1, seatsFree: 3, avgRating: 1300 })) }));
-    assert.deepEqual(await (await call('POST', '/api/quickmatch', { rating: 1250 })).json(), { code, opened: false });
+    const second = await (await call('POST', '/api/quickmatch', { rating: 1250 })).json();
+    assert.deepEqual({ code: second.code, opened: second.opened, gap: second.gap }, { code, opened: false, gap: 50 });
     // A plain room can ask to be listed; by default it isn't.
     await call('POST', '/api/rooms', { listed: true });
     assert.match(inits.at(-1), /&listed=1$/);
@@ -185,12 +186,13 @@ describe('local server end to end', () => {
     const { server, port } = await startServer({ port: 0, vapid: null });
     const base = `http://localhost:${port}`;
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    let ws = null;
     try {
       const qm = async () => (await fetch(`${base}/api/quickmatch`, { method: 'POST', body: JSON.stringify({ rating: 1200 }) })).json();
       const a = await qm();
       assert.equal(a.opened, true);
       // Ana joins over a real socket and sits down, as a phone would.
-      const ws = new WebSocket(`ws://localhost:${port}/api/rooms/${a.code}/ws`);
+      ws = new WebSocket(`ws://localhost:${port}/api/rooms/${a.code}/ws`);
       await new Promise((r) => (ws.onopen = r));
       ws.send(JSON.stringify({ t: 'hello', name: 'Ana' }));
       ws.send(JSON.stringify({ t: 'sit', seat: 0 }));
@@ -199,13 +201,57 @@ describe('local server end to end', () => {
       assert.deepEqual(tables.map((t) => [t.code, t.humans, t.seatsFree, t.quick]), [[a.code, 1, 3, true]]);
       assert.ok(!JSON.stringify(tables).includes('Ana'), 'no names in the lobby');
       const b = await qm();
-      assert.deepEqual(b, { code: a.code, opened: false }, 'second player matched to the waiting table');
+      assert.equal(b.code, a.code, 'second player matched to the waiting table');
+      assert.equal(b.opened, false);
       // Ana leaves: the table drops out of the list.
       ws.close();
       await sleep(200);
       assert.deepEqual((await (await fetch(`${base}/api/lobby`)).json()).tables, []);
     } finally {
+      ws?.close(); // an open socket would keep server.close() waiting if an assertion failed
+      server.closeAllConnections?.();
       server.close();
     }
+  });
+});
+
+describe('rating-aware quick match', () => {
+  test('the window starts narrow, widens with waiting, and reaches anyone before the auto-deal', () => {
+    assert.equal(matchWindow(0), MATCH_WINDOW_START);
+    assert.equal(matchWindow(10_000), MATCH_WINDOW_START + 10 * MATCH_WINDOW_GROWTH);
+    assert.equal(matchWindow(10_000, true), MATCH_WINDOW_START + 10 * MATCH_WINDOW_GROWTH + PROVISIONAL_EXTRA);
+    assert.equal(matchWindow(AUTO_DEAL_MS - 5_000), Infinity, 'anyone fits before bots would take the seats');
+  });
+
+  test('a far-apart player opens their own table; after waiting, the gap is bridged', async () => {
+    const lobby = new LobbyStore(memoryKV());
+    await lobby.update(sum('HIGHS', { humans: 1, seatsFree: 3, avgRating: 1700 }), T0);
+    assert.equal(await lobby.match(1200, T0 + 1000), null, '500 apart: too far for a fresh table');
+    assert.equal(await lobby.match(1200, T0 + 1000, { provisional: true }), null, 'still too far, even provisional');
+    // The table keeps reporting while it waits; its waiting time is kept, not reset.
+    await lobby.update(sum('HIGHS', { humans: 1, seatsFree: 3, avgRating: 1700 }), T0 + 10_000);
+    const later = await lobby.match(1200, T0 + 20_000);
+    assert.equal(later?.code, 'HIGHS', 'after 20 s the window is 550');
+    assert.equal(later.gap, 500);
+  });
+
+  test('close tables are preferred; a hand starting resets the wait', async () => {
+    const lobby = new LobbyStore(memoryKV());
+    await lobby.update(sum('NEARS', { avgRating: 1260 }), T0);
+    await lobby.update(sum('FARAW', { avgRating: 1390 }), T0 - 60_000); // waited long: wide open
+    assert.equal((await lobby.match(1250, T0 + 1))?.code, 'NEARS', 'nearest fitting table wins');
+    // NEARS starts a hand, then finishes: it waits afresh (narrow window again).
+    await lobby.update(sum('NEARS', { avgRating: 1260, playing: true }), T0 + 5_000);
+    await lobby.update(sum('NEARS', { avgRating: 1260 }), T0 + 90_000);
+    assert.equal((await lobby.match(1500, T0 + 90_001))?.code ?? null, 'FARAW', 'NEARS is narrow again; FARAW still wide');
+  });
+
+  test('two strangers far apart: first opens, second opens too, then a third in between finds one', async () => {
+    const lobby = new LobbyStore(memoryKV());
+    await lobby.update(sum('AAAAA', { humans: 1, seatsFree: 3, avgRating: 1000 }), T0);
+    assert.equal(await lobby.match(1600, T0 + 2_000), null);
+    await lobby.update(sum('BBBBB', { humans: 1, seatsFree: 3, avgRating: 1600 }), T0 + 2_000);
+    const mid = await lobby.match(1290, T0 + 10_000); // A waited 10 s (window 350, gap 290) beats B (window 310, gap 310)
+    assert.equal(mid?.code, 'AAAAA');
   });
 });
