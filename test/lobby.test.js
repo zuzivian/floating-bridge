@@ -104,6 +104,19 @@ describe('rooms in the lobby', () => {
     assert.equal(a.last().table.autoDealInMs, null);
   });
 
+  test('a quick table with free seats reports how long it has been looking; not once full or dealing', () => {
+    let clock = T0;
+    const room = Room.create('LOOKS', clock, { washRule: 'off' }, { quick: true });
+    const a = client(room, 1, () => clock);
+    a.say({ t: 'sit', seat: 0 });
+    assert.equal(a.last().table.lookingForMs, 0);
+    clock += 12_000;
+    a.say({ t: 'name', name: 'Ana' }); // any broadcast
+    assert.equal(a.last().table.lookingForMs, 12_000);
+    a.say({ t: 'start' });
+    assert.equal(a.last().table.lookingForMs, null, 'dealing: not looking');
+  });
+
   test('no auto-deal for private tables, or when everyone has gone', () => {
     let clock = T0;
     const priv = Room.create('PRIVT', clock);

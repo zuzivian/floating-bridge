@@ -412,6 +412,10 @@ export class Room {
     const someoneHere = d.seats.some((s) => s && this.isConnected(s.token));
     if (!d.quick || !idle || !someoneHere) d.autoDealAt = null;
     else if (d.autoDealAt == null) d.autoDealAt = now + AUTO_DEAL_MS;
+    // How long this quick table has been looking for players (the page shows the widening range).
+    const looking = d.quick && idle && someoneHere && d.seats.some((s) => !s);
+    if (!looking) d.waitingSince = null;
+    else if (d.waitingSince == null) d.waitingSince = now;
   }
 
   // ---------- bots and timers ----------
@@ -501,7 +505,12 @@ export class Room {
       tally: d.match.tally,
       match: { length: d.match.length, hands: d.match.hands, over: matchOver(d.match), winners: matchWinners(d.match), history: d.match.history || [] },
       ratingChange: d.lastRating && d.lastRating.hand === d.handNo ? d.lastRating.deltas : null,
-      table: { listed: !!d.listed, quick: !!d.quick, autoDealInMs: d.autoDealAt == null ? null : Math.max(0, d.autoDealAt - now) },
+      table: {
+        listed: !!d.listed,
+        quick: !!d.quick,
+        autoDealInMs: d.autoDealAt == null ? null : Math.max(0, d.autoDealAt - now),
+        lookingForMs: d.waitingSince == null ? null : Math.max(0, now - d.waitingSince),
+      },
       pushOn: you !== null && !!d.seats[you]?.push, // whether your seat has notifications on (never the subscription itself)
       view: d.game ? playerView(d.game, you) : null,
     };

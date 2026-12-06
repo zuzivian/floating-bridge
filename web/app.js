@@ -23,6 +23,7 @@ import { contractProgress, statusItems, seatRole, handRecap } from '../engine/su
 import { newMatch, recordHand, matchOver, matchWinners, standings, cleanMatchLength } from '../engine/match.js';
 import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { PROVISIONAL_GAMES } from '../engine/rating.js';
+import { matchWindow } from '../engine/matchmaking.js';
 import { HISTORY_KEY, readHistory, addHand, summarize, sparkline } from './profile.js';
 import { ROOM_SERVER_URL } from './config.js';
 import { shouldShowInstallHint, shouldKeepAwake } from './install.js';
@@ -518,6 +519,7 @@ const online = {
     ui.awayUntil = m.roster.map((r) => (r.botInMs == null ? null : Date.now() + r.botInMs));
     ui.table = m.table ?? null;
     ui.autoDealAt = m.table?.autoDealInMs == null ? null : Date.now() + m.table.autoDealInMs;
+    ui.lookingSince = m.table?.lookingForMs == null ? null : Date.now() - m.table.lookingForMs;
     autoSit(m);
     ui.pushOn = !!m.pushOn;
     if (m.you !== null && !m.pushOn) notify.resend();
@@ -869,8 +871,20 @@ function autoDealText() {
   const left = ui.autoDealAt - Date.now();
   return left > 0 ? `Quick match: dealing in ${mmss(left)}, or tap Deal now.` : 'Quick match: dealing…';
 }
+/**
+ * While a quick table has free seats, say who it's looking for and how wide the net is now:
+ * "Looking for players near 1450 (±230)… widening", the same window the lobby matches with.
+ */
+function lookingText() {
+  if (ui.lookingSince == null) return '';
+  const rated = (ui.roster || []).filter((r) => r.human).map((r) => r.rating?.rating).filter(Number.isFinite);
+  const near = rated.length ? Math.round(rated.reduce((a, b) => a + b, 0) / rated.length) : 1200;
+  const w = matchWindow(Date.now() - ui.lookingSince);
+  return w === Infinity ? 'Looking for anyone to join: the range is fully open now.' : `Looking for players near ${near} (±${Math.round(w)})… widening.`;
+}
 // Tick the countdowns once a second, touching only those tags.
 setInterval(() => {
+  for (const p of document.querySelectorAll('[data-looking]')) p.textContent = lookingText();
   for (const p of document.querySelectorAll('[data-autodeal]')) p.textContent = autoDealText();
   for (const tag of document.querySelectorAll('[data-away]')) tag.textContent = awayText(Number(tag.dataset.away));
 }, 1000);
@@ -998,6 +1012,7 @@ function renderPanel(v) {
       el('h3', {}, v ? 'Hand over' : 'Ready when you are'),
       el('p', { class: 'muted' }, 'Empty seats are played by bots. Friends can join with the invite link at any time.'),
       ui.table?.quick && ui.quickNote ? el('p', { class: 'muted quick-note' }, ui.quickNote) : '',
+      ui.table?.quick ? el('p', { class: 'looking', 'data-looking': '' }, lookingText()) : '',
       ui.table?.quick ? el('p', { class: 'autodeal', 'data-autodeal': '' }, autoDealText()) : '',
       el(
         'div',
