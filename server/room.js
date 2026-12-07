@@ -16,6 +16,7 @@ import { isRated } from '../engine/rating.js';
 import { playerKey, PLAYER_ID_RE, publicRating } from './ratings.js';
 import { cleanSubscription } from './webpush.js';
 import { sameNet } from './limiter.js';
+import { isReaction, REACTION_GAP_MS } from '../engine/reactions.js';
 
 export const BOT_DELAY_MS = 800;
 export const TRICK_PAUSE_MS = 1500;
@@ -77,6 +78,8 @@ export class Room {
     this.ratingJobs = [];
     /** Notifications for the adapter to send (see takePushJobs). Not saved: a lost one is only a missed nudge. */
     this.pushJobs = [];
+    /** When each seat last reacted (not saved: a restart only forgets a 3-second gap). */
+    this.reactedAt = new Map();
   }
 
   static create(code, now, config = {}, { listed = false, quick = false } = {}) {
@@ -246,6 +249,18 @@ export class Room {
         if (msg.sub !== null && !sub) return reply({ t: 'error', message: 'Bad push subscription' });
         d.seats[seat].push = sub;
         break;
+      }
+      case 'react': {
+        // A fixed reaction, by index: seated players only, and only between hands (mid-hand, even a
+        // fixed "Nice!" could tell a partner something). Sent to everyone at once; never stored.
+        if (seat === null) return reply({ t: 'error', message: 'Sit down to react' });
+        if (!isReaction(msg.i)) return reply({ t: 'error', message: 'Bad reaction' });
+        if (d.game && d.game.phase !== 'done') return reply({ t: 'error', message: 'Reactions are for between hands' });
+        const last = this.reactedAt.get(seat);
+        if (last != null && now - last < REACTION_GAP_MS) return reply({ t: 'error', message: 'One reaction at a time' });
+        this.reactedAt.set(seat, now);
+        for (const other of this.conns.values()) if (other.token) other.send({ t: 'react', seat, i: msg.i });
+        return; // nothing to save or re-send: reactions aren't part of the room's state
       }
       case 'visible':
         // The page reports when it's hidden (app in the background, screen locked, another tab).
