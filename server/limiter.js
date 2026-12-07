@@ -61,7 +61,11 @@ export class Limiter {
   }
 }
 
-/** A stable, non-reversible key for a client address, so raw IPs are never stored. */
+/**
+ * A stable key for a client address, used only to name its LimiterDO (rate limits): it is never
+ * stored or sent by us. It is a plain hash, so it isn't secret; anything kept in storage about a
+ * client uses a salted HMAC instead (netKey, reporterKeys).
+ */
 export async function clientKey(ip) {
   const bytes = new TextEncoder().encode(`floating-bridge:${ip || 'unknown'}`);
   const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
@@ -112,6 +116,18 @@ export function netKeys(ip, salts) {
     .map((d) => netKey(ip, salts[d]))
     .filter(Boolean);
   return keys.length ? keys : null;
+}
+
+/**
+ * A leaderboard reporter's keys, under each of the ratings store's current salts (newest first): the
+ * same HMAC as netKey, but loopback and unknown addresses get keys too, so one-report-per-client
+ * still holds on the local server. Prefixed "r:" so they're never confused with network keys.
+ */
+export function reporterKeys(ip, salts) {
+  const addr = typeof ip === 'string' && ip ? ip : 'unknown';
+  return Object.keys(salts || {})
+    .sort((a, b) => b - a)
+    .map((d) => `r:${toHex(hmacSha256(fromHex(salts[d]), new TextEncoder().encode(addr)).slice(0, 8))}`);
 }
 
 /** Whether two seats' key lists share a key (the same network under a common salt). */

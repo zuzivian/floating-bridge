@@ -12,7 +12,7 @@ import { Room, newRoomCode, CODE_RE, MAX_MESSAGE_BYTES } from './room.js';
 import { Limiter, tooManyMessage } from './limiter.js';
 import { acceptWebSocket } from './websocket.js';
 import { RatingStore, memoryStorage, runRatingJobs, playerKey } from './ratings.js';
-import { clientKey, netKeys, rotateSalts } from './limiter.js';
+import { netKeys, rotateSalts } from './limiter.js';
 import { vapidFrom, runPushJobs } from './webpush.js';
 import { LobbyStore, memoryKV } from './lobby.js';
 
@@ -150,7 +150,7 @@ export function startServer({ port = 8080, now = Date.now, netOf, ratings = new 
       const v = limiterFor(req).hit('report', now());
       if (!v.allowed) return tooMany(res, 'report', v);
       const body = await readJSON();
-      return sendJSON(200, await ratings.report(body, await clientKey(req.socket.remoteAddress), now()));
+      return sendJSON(200, await ratings.reportFrom(body, req.socket.remoteAddress, now()));
     }
     if (path.startsWith('/api/admin/')) {
       const { adminOK } = await import('./worker.js');
