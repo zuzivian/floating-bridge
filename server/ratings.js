@@ -7,7 +7,7 @@
 // (playerKey) and only the hash is kept anywhere: in the room's seats, in rating jobs and here.
 // Nothing else is stored: no names, no rooms, no history, only { rating, games } per key.
 
-import { START_RATING, applyRatings, explainHand, PROVISIONAL_GAMES } from '../engine/rating.js';
+import { START_RATING, explainHand, PROVISIONAL_GAMES } from '../engine/rating.js';
 import { cleanName, isBlockedName, tidyName } from '../engine/names.js';
 import { sha256 } from './sha256.js';
 
@@ -23,6 +23,27 @@ export function playerKey(pid) {
 }
 
 const fresh = () => ({ rating: START_RATING, games: 0 });
+
+// Farming guard (see rateHand): how much rating may move one way between two people in a day.
+export const PAIR_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const PAIR_FLOW_MAX = 150;
+export const PAIRS_MAX = 5000; // pairs remembered at once; the oldest go first
+
+/** A pair's stored id: a hash of the two (already hashed) player keys, in sorted order. */
+export function pairId(a, b) {
+  const [x, y] = a < b ? [a, b] : [b, a];
+  return `q:${hex(sha256(new TextEncoder().encode(`fb-pair:${x}|${y}`)).slice(0, 16))}`;
+}
+
+/** Drop pairs whose day is over: nothing is kept longer than PAIR_WINDOW_MS. */
+function prunePairs(pairs, now) {
+  return Object.fromEntries(Object.entries(pairs).filter(([, p]) => p && Number.isFinite(p.start) && now - p.start < PAIR_WINDOW_MS));
+}
+
+function capPairs(pairs) {
+  const e = Object.entries(pairs);
+  return e.length <= PAIRS_MAX ? pairs : Object.fromEntries(e.sort((a, b) => b[1].start - a[1].start).slice(0, PAIRS_MAX));
+}
 const cleanKey = (k) => (typeof k === 'string' && PLAYER_KEY_RE.test(k) ? k : null);
 
 /** Public form of a record: what rooms show next to a name. */
@@ -53,21 +74,44 @@ export class RatingStore {
 
   /**
    * rate(), plus why the numbers moved: { byKey, why }. `why` is numbers only (no keys or names):
-   * { declMean, defMean, chance, margin, k } from engine/rating.js explainHand, rounded for display.
+   * { declMean, defMean, chance, margin, k, held } from engine/rating.js explainHand, rounded for display.
+   *
+   * Farming guard: for each pair of people on opposite sides, the store keeps how much rating has moved
+   * between them in the last PAIR_WINDOW_MS (under a hash of the two keys). Once PAIR_FLOW_MAX has gone
+   * one way, a hand that would move more the same way is held for both of them: no change, no game
+   * counted (`held`). Everyone else at the table is rated as usual (DECISIONS.md).
    */
-  async rateHand(seats, result) {
+  async rateHand(seats, result, now = Date.now()) {
     const clean = seats.map(cleanKey);
     const before = await this.lookup(clean.filter(Boolean));
     const players = clean.map((k) => (k ? before[k] : null));
-    const after = applyRatings(players, result);
     const x = explainHand(players, result);
-    const why = { declMean: Math.round(x.declMean), defMean: Math.round(x.defMean), chance: Math.round(x.chance * 100) / 100, margin: x.margin, k: x.k };
-    const writes = {};
+    const pairs = prunePairs((await this.storage.get(['pairs'])).get('pairs') || {}, now);
+    const held = [false, false, false, false];
+    const opposed = [];
+    for (const p of result.declarerSide) {
+      for (const q of result.defenders) {
+        if (!clean[p] || !clean[q] || clean[p] === clean[q]) continue;
+        const [a, b] = clean[p] < clean[q] ? [p, q] : [q, p];
+        const id = pairId(clean[a], clean[b]);
+        const toA = x.deltas[a]; // what a gains this hand (b, opposite, loses)
+        const flow = pairs[id]?.flow ?? 0;
+        if (Math.sign(flow) === Math.sign(toA) && toA !== 0 && Math.abs(flow) >= PAIR_FLOW_MAX) held[p] = held[q] = true;
+        opposed.push({ a, b, id, toA });
+      }
+    }
+    for (const { a, b, id, toA } of opposed) {
+      if (held[a] || held[b]) continue;
+      pairs[id] = { start: pairs[id]?.start ?? now, flow: (pairs[id]?.flow ?? 0) + toA };
+    }
+    const why = { declMean: Math.round(x.declMean), defMean: Math.round(x.defMean), chance: Math.round(x.chance * 100) / 100, margin: x.margin, k: x.k, held };
+    const writes = { pairs: capPairs(pairs) };
     const out = {};
     clean.forEach((k, i) => {
       if (!k) return;
-      writes[k] = after[i];
-      out[k] = { ...after[i], delta: after[i].rating - before[k].rating };
+      const r = held[i] ? before[k] : { rating: before[k].rating + x.deltas[i], games: before[k].games + 1 };
+      writes[k] = r;
+      out[k] = { ...r, delta: r.rating - before[k].rating };
     });
     await this.storage.put(writes);
     await this.refreshBoard(Object.fromEntries(Object.entries(out).map(([k, r]) => [k, r])));
@@ -220,7 +264,7 @@ export async function runRatingJobs(room, store, now) {
   for (const job of room.takeRatingJobs()) {
     try {
       if (job.kind === 'rate') {
-        const { byKey, why } = await store.rateHand(job.seats, job.result);
+        const { byKey, why } = await store.rateHand(job.seats, job.result, now);
         room.setRatings(byKey, job.hand, now, why);
       }
       else room.setRatings(await store.lookup(job.keys), null, now);

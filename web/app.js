@@ -25,7 +25,7 @@ import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { PROVISIONAL_GAMES } from '../engine/rating.js';
 import { matchWindow } from '../engine/matchmaking.js';
 import { shouldAutoSit, chooseSeat, afterSeatTaken, isFree, joinedText, LOST_SEAT_TEXT } from './autosit.js';
-import { HISTORY_KEY, readHistory, addHand, summarize, sparkline, whyText } from './profile.js';
+import { HISTORY_KEY, readHistory, addHand, summarize, sparkline, whyText, notRatedText } from './profile.js';
 import { ROOM_SERVER_URL } from './config.js';
 import { shouldShowInstallHint, shouldKeepAwake } from './install.js';
 
@@ -540,7 +540,9 @@ const online = {
     ui.ratingChange = m.ratingChange ?? null;
     ui.ratingWhy = m.ratingWhy ?? null;
     ui.rated = m.rated ?? null;
-    if (m.ratingChange && m.you !== null && m.ratingChange[m.you] != null) recordRatedHand(m);
+    ui.notRated = m.notRated ?? null;
+    // A held change (farming guard) counted no game on the server, so it isn't a rated hand here either.
+    if (m.ratingChange && m.you !== null && m.ratingChange[m.you] != null && !m.ratingWhy?.held?.[m.you]) recordRatedHand(m);
     if (m.match) syncMatch({ ...m.match, tally: m.tally });
     else {
       ui.match = null;
@@ -612,6 +614,7 @@ async function joinRoom(code, name) {
   ui.ratingChange = null;
   ui.ratingWhy = null;
   ui.rated = null;
+  ui.notRated = null;
   ui.tally = [0, 0, 0, 0];
   ui.match = null;
   ui.message = '';
@@ -640,6 +643,7 @@ function leaveRoom() {
   ui.ratingChange = null;
   ui.ratingWhy = null;
   ui.rated = null;
+  ui.notRated = null;
   ui.tally = [0, 0, 0, 0];
   ui.handsPlayed = 0;
   local.match = null; // back to the table: a fresh local match
@@ -1283,9 +1287,8 @@ function ratingFact() {
   const r = ui.roster?.[me]?.rating;
   if (d == null || !r) {
     // Said plainly when the hand doesn't count for you; nothing while a rated hand's numbers are on their way.
-    return ui.rated === false
-      ? el('div', { class: 'rating-fact' }, el('dt', {}, 'Rating'), el('dd', { class: 'muted' }, 'Not rated: a hand counts only with two or more people seated from the deal.'))
-      : '';
+    const text = ui.rated === false ? notRatedText(ui.notRated) : '';
+    return text ? el('div', { class: 'rating-fact' }, el('dt', {}, 'Rating'), el('dd', { class: 'muted', 'data-not-rated': '' }, text)) : '';
   }
   const sign = d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '±0';
   const why = whyText(ui.ratingWhy, ui.view?.result, me);
@@ -1862,7 +1865,7 @@ $('#online-form').addEventListener('submit', async (e) => {
   if (!navigator.onLine) return err(OFFLINE_ONLINE);
   try {
     if (choice === 'quick') {
-      const res = await fetch(`${apiBase()}/api/quickmatch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rating: myRating(), provisional: myProvisional() }) });
+      const res = await fetch(`${apiBase()}/api/quickmatch`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ rating: myRating(), provisional: myProvisional(), pid: playerId() }) });
       if (res.status === 429) return err((await res.json().catch(() => ({}))).error || 'Too many tables opened. Try again later.');
       if (!res.ok) return err(res.status === 404 ? 'Quick match is not available right now. Create a room instead.' : `Could not find a game (${res.status}).`);
       const { code, opened, gap } = await res.json();
@@ -1872,7 +1875,7 @@ $('#online-form').addEventListener('submit', async (e) => {
         ? 'New quick table: players near your rating can join, and the range widens while you wait.'
         : `Matched with a table ${gap ? `about ${gap} points from` : 'at'} your rating.`;
     } else if (choice === 'create') {
-      const res = await fetch(`${apiBase()}/api/rooms`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ listed: $('#online-listed').checked }) });
+      const res = await fetch(`${apiBase()}/api/rooms`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ listed: $('#online-listed').checked, pid: playerId() }) });
       if (res.status === 429) return err((await res.json().catch(() => ({}))).error || 'Too many rooms created. Try again later.');
       if (!res.ok) return err(`Could not create a room (${res.status}).`);
       const { code } = await res.json();

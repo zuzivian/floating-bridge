@@ -58,3 +58,19 @@ export function sha256(bytes) {
   h.forEach((x, i) => ov.setUint32(i * 4, x));
   return out;
 }
+
+/** HMAC-SHA256 (RFC 2104) of `message` under `key`, both byte arrays; 32 bytes. */
+export function hmacSha256(key, message) {
+  let k = key.length > 64 ? sha256(key) : key;
+  const block = new Uint8Array(64);
+  block.set(k);
+  const inner = new Uint8Array(64 + message.length);
+  const outer = new Uint8Array(64 + 32);
+  for (let i = 0; i < 64; i++) {
+    inner[i] = block[i] ^ 0x36;
+    outer[i] = block[i] ^ 0x5c;
+  }
+  inner.set(message, 64);
+  outer.set(sha256(inner), 64);
+  return sha256(outer);
+}

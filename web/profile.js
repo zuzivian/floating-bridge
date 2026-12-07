@@ -69,6 +69,7 @@ export function whyText(why, result, seat) {
   if (!why || !result || seat == null) return '';
   const decl = result.declarerSide.includes(seat);
   if (!decl && !result.defenders?.includes(seat)) return '';
+  if (why.held?.[seat]) return HELD_TEXT;
   const pct = Math.min(99, Math.max(1, Math.round(why.chance * 100)));
   const alone = result.declarerSide.length === 1;
   const a = /^(8|11|18)/.test(String(pct)) ? 'an' : 'a';
@@ -82,4 +83,17 @@ export function whyText(why, result, seat) {
   const outcome = result.made ? (by > 0 ? `Made, ${by} over` : 'Made exactly') : `Down ${by}`;
   const counts = why.margin > 1 ? `: counts ${why.margin}×` : '';
   return `${first} ${outcome}${counts}.`;
+}
+
+/** Your change was held by the farming guard (server/ratings.js rateHand). */
+export const HELD_TEXT = 'Held at ±0: a lot of rating has already moved between you and one opponent today.';
+
+/**
+ * The plain line for a finished hand that doesn't count for you (the server's `notRated`), or '' when
+ * there's nothing to say (you sat down after the deal: that hand wasn't yours).
+ */
+export function notRatedText(reason) {
+  if (reason === 'people') return 'Not rated: a hand counts only with two or more people seated from the deal.';
+  if (reason === 'network') return "Not rated: players on the same network aren't rated against each other.";
+  return '';
 }

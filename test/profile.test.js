@@ -2,7 +2,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { readHistory, addHand, summarize, sparkline, whyText, HISTORY_LIMIT } from '../web/profile.js';
+import { readHistory, addHand, summarize, sparkline, whyText, notRatedText, HELD_TEXT, HISTORY_LIMIT } from '../web/profile.js';
 
 const e = (n, rating, delta, won = delta > 0) => ({ id: `ROOM1:${n}`, at: n, rating, games: n, delta, bid: '2S', won, declaring: n % 2 === 0 });
 
@@ -58,5 +58,14 @@ describe('why a rating moved (result card line)', () => {
     assert.equal(whyText(why, null, 0), '');
     assert.equal(whyText(why, r, null), '');
     assert.equal(whyText({ ...why, chance: 0.999 }, r, 0).includes('99%'), true, 'never "100%"');
+  });
+
+  test('a held change and unrated hands say why, plainly', () => {
+    assert.equal(whyText({ ...why, held: [true, false, false, false] }, r, 0), HELD_TEXT);
+    assert.notEqual(whyText({ ...why, held: [true, false, false, false] }, r, 1), HELD_TEXT, 'only for the held seat');
+    assert.match(notRatedText('people'), /two or more people/);
+    assert.match(notRatedText('network'), /same network/);
+    assert.equal(notRatedText('late'), '', "nothing for a hand that wasn't yours");
+    assert.equal(notRatedText(null), '');
   });
 });

@@ -2,8 +2,11 @@
 // and how many failed room-code lookups (guesses) it may make, per fixed one-hour window.
 // Pure and time-injected so the Cloudflare and Node servers share it and tests can drive it.
 
+import { hmacSha256 } from './sha256.js';
+
 export const LIMITS = Object.freeze({
   create: Object.freeze({ max: 10, windowMs: 60 * 60 * 1000 }),
+  createPlayer: Object.freeze({ max: 6, windowMs: 60 * 60 * 1000 }), // tables one player (device ID) opens, on any network
   failedJoin: Object.freeze({ max: 20, windowMs: 60 * 60 * 1000 }),
   report: Object.freeze({ max: 10, windowMs: 60 * 60 * 1000 }), // leaderboard reports per client
   profile: Object.freeze({ max: 120, windowMs: 60 * 60 * 1000 }), // your own rating / leaderboard listing
@@ -65,10 +68,60 @@ export async function clientKey(ip) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
 }
 
+// ---------- network keys ----------
+//
+// A room can tell when two seats share a network (one person with two devices) without holding the
+// address: each socket's address becomes HMAC-SHA256(salt, address), cut to 8 bytes. The salt is 32
+// random bytes made by the server and kept only in that room's own storage (local dev: in memory). It
+// never appears in the repo, logs or anything sent. IPv4 has only 2^32 addresses, so an unsalted or
+// public-prefix hash could be reversed in minutes; without the salt these keys can't be.
+// Salts rotate each UTC day; a room keeps today's and yesterday's, and a socket gets a key under each,
+// so seats that sat down either side of midnight still compare.
+
+export const NET_SALT_BYTES = 32;
+const dayOf = (now) => Math.floor(now / 86_400_000);
+const toHex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+const fromHex = (h) => Uint8Array.from(h.match(/../g), (x) => parseInt(x, 16));
+const randomHex = () => toHex(globalThis.crypto.getRandomValues(new Uint8Array(NET_SALT_BYTES)));
+
+/**
+ * The room's salts after rotating for `now`: { [utcDay]: hex }, holding today's (new if need be) and
+ * yesterday's if it exists. Older ones are dropped. Pure apart from the random bytes for a new salt.
+ */
+export function rotateSalts(salts, now, random = randomHex) {
+  const today = dayOf(now);
+  const out = {};
+  const prev = salts?.[today - 1];
+  if (typeof prev === 'string' && /^[0-9a-f]{64}$/.test(prev)) out[today - 1] = prev;
+  const cur = salts?.[today];
+  out[today] = typeof cur === 'string' && /^[0-9a-f]{64}$/.test(cur) ? cur : random();
+  return out;
+}
+
+/** One network key: HMAC-SHA256(salt, address), first 8 bytes. Null for an unknown or loopback address. */
+export function netKey(ip, saltHex) {
+  if (typeof ip !== 'string' || !ip || ip === 'unknown' || /^(127\.|::1$|::ffff:127\.)/.test(ip)) return null;
+  if (typeof saltHex !== 'string' || !/^[0-9a-f]{64}$/.test(saltHex)) throw new Error('netKey needs a salt');
+  return `n:${toHex(hmacSha256(fromHex(saltHex), new TextEncoder().encode(ip)).slice(0, 8))}`;
+}
+
+/** A socket's network keys under each of the room's current salts (newest first), or null. */
+export function netKeys(ip, salts) {
+  const keys = Object.keys(salts || {})
+    .sort((a, b) => b - a)
+    .map((d) => netKey(ip, salts[d]))
+    .filter(Boolean);
+  return keys.length ? keys : null;
+}
+
+/** Whether two seats' key lists share a key (the same network under a common salt). */
+export const sameNet = (a, b) => !!a && !!b && a.some((k) => b.includes(k));
+
 export function tooManyMessage(bucket, retryAfterSec) {
   const mins = Math.max(1, Math.ceil(retryAfterSec / 60));
   const when = `Try again in about ${mins} minute${mins === 1 ? '' : 's'}.`;
   if (bucket === 'create') return `Too many rooms created from this network. ${when}`;
+  if (bucket === 'createPlayer') return `You've opened a lot of tables this hour. ${when}`;
   if (bucket === 'report') return `Too many reports from this network. ${when}`;
   if (bucket === 'profile') return `Too many profile requests from this network. ${when}`;
   return `Too many unknown room codes from this network. ${when}`;
