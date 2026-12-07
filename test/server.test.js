@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import { startServer } from '../server/local.js';
 import worker, { RoomDO, LimiterDO } from '../server/worker.js';
+import { netKey } from '../server/limiter.js';
 
 // ---------- local Node server over real sockets ----------
 
@@ -146,7 +147,7 @@ describe('Durable Object adapter (fake runtime)', () => {
   after(() => delete globalThis.WebSocketPair);
 
   const RealResponse = globalThis.Response;
-  function upgrade(dobj) {
+  function upgrade(dobj, headers = {}) {
     // Node's Response rejects status 101; capture what the DO returns instead.
     globalThis.Response = class {
       constructor(body, init = {}) {
@@ -154,7 +155,7 @@ describe('Durable Object adapter (fake runtime)', () => {
         this.webSocket = init.webSocket;
       }
     };
-    return dobj.fetch(new Request('https://room/ws')).finally(() => (globalThis.Response = RealResponse));
+    return dobj.fetch(new Request('https://room/ws', { headers })).finally(() => (globalThis.Response = RealResponse));
   }
 
   test('init, connect, play, hibernate, reconnect', async () => {
@@ -169,7 +170,7 @@ describe('Durable Object adapter (fake runtime)', () => {
     const server = state.sockets[0];
     await dobj.webSocketMessage(server, JSON.stringify({ t: 'hello', name: 'Ana' }));
     const token = server.sent.find((m) => m.t === 'welcome').token;
-    assert.deepEqual(server.att, { id: '1', token });
+    assert.deepEqual(server.att, { id: '1', token, net: null });
     await dobj.webSocketMessage(server, JSON.stringify({ t: 'sit', seat: 0 }));
     await dobj.webSocketMessage(server, JSON.stringify({ t: 'start', config: { washRule: 'off' } }));
     const hand = server.sent.findLast((m) => m.t === 'state').view.hand;
@@ -190,6 +191,25 @@ describe('Durable Object adapter (fake runtime)', () => {
     assert.equal(s2.sent.find((m) => m.t === 'welcome').seat, 0);
     assert.deepEqual(s2.sent.findLast((m) => m.t === 'state').view.hand.length > 0, true);
     assert.equal(state.store.get('room').seats[0].disconnectedAt, null);
+  });
+
+  test('the client network is kept only as a hashed key, across hibernation', async () => {
+    const state = new FakeState();
+    let dobj = new RoomDO(state, {});
+    await dobj.fetch(new Request('https://room/init?code=ABCDE', { method: 'POST' }));
+    await upgrade(dobj, { 'cf-connecting-ip': '203.0.113.7' });
+    const ws = state.sockets[0];
+    assert.equal(ws.att.net, netKey('203.0.113.7'));
+    await dobj.webSocketMessage(ws, JSON.stringify({ t: 'hello', name: 'Ana' }));
+    assert.equal(ws.att.net, netKey('203.0.113.7'), 'kept when the token is bound');
+    await dobj.webSocketMessage(ws, JSON.stringify({ t: 'sit', seat: 0 }));
+    dobj = new RoomDO(state, {}); // hibernation
+    await dobj.load();
+    assert.equal(dobj.room.conns.get('1').net, netKey('203.0.113.7'));
+    assert.equal(state.store.get('room').seats[0].net, netKey('203.0.113.7'));
+    const everything = JSON.stringify([...state.store.values(), ws.att, ws.sent]);
+    assert.ok(!everything.includes('203.0.113'), 'the address itself is never stored or sent');
+    assert.ok(!JSON.stringify(ws.sent).includes(netKey('203.0.113.7')), 'nor is its key sent to the client');
   });
 
   test('unknown room is 404 and idle rooms are deleted by the alarm', async () => {

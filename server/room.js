@@ -60,7 +60,10 @@ function cleanWhy(w) {
   const num = (x) => (Number.isFinite(x) ? x : null);
   if (!w || typeof w !== 'object') return null;
   const out = { declMean: num(w.declMean), defMean: num(w.defMean), chance: num(w.chance), margin: num(w.margin), k: Array.isArray(w.k) && w.k.length === 4 ? w.k.map(num) : null };
-  return Object.values(out).some((v) => v === null) ? null : out;
+  if (Object.values(out).some((v) => v === null)) return null;
+  // Seats whose change was held by the farming guard (server/ratings.js): booleans only.
+  out.held = Array.isArray(w.held) && w.held.length === 4 ? w.held.map((h) => h === true) : [false, false, false, false];
+  return out;
 }
 
 export class Room {
@@ -225,7 +228,7 @@ export class Room {
         if (d.seats[i] && !this.isOpenSeat(i, now)) return reply({ t: 'error', message: 'Seat taken' });
         const takeover = !!d.seats[i];
         if (takeover) this.releaseSeat(i);
-        d.seats[i] = { token: c.token, name: cleanName(msg.name ?? c.name), disconnectedAt: null, pkey: this.freeKey(c.pkey), rating: null };
+        d.seats[i] = { token: c.token, name: cleanName(msg.name ?? c.name), disconnectedAt: null, pkey: this.freeKey(c.pkey), rating: null, net: c.net ?? null };
         // The hand on the table (if any) was dealt before they sat: see stateFor and ratingChangesNow.
         if (d.game) d.seats[i].since = d.handNo;
         this.lookupRating(d.seats[i]);
@@ -293,6 +296,7 @@ export class Room {
     if (seat !== null) {
       const s = this.data.seats[seat];
       s.disconnectedAt = null; // reclaim
+      if (c.net) s.net = c.net; // the network they're on now
       if (!s.pkey && c.pkey) {
         s.pkey = this.freeKey(c.pkey);
         this.lookupRating(s);
@@ -417,7 +421,11 @@ export class Room {
     d.handNo += 1;
     d.game = newGame({ seed: newSeed(), dealer: d.dealer, config: d.config });
     // Who is rated for this hand is fixed when it is dealt, so standing up mid-hand doesn't dodge a loss.
-    d.ratedSeats = d.seats.map((s) => s?.pkey ?? null);
+    // Seats on the same network as another rated seat aren't rated (one person with two devices could
+    // otherwise feed one rating from the other); the rest of the table still is (DECISIONS.md).
+    const nets = d.seats.map((s) => (s?.pkey && s.net ? s.net : null));
+    d.netHeld = nets.map((n) => !!n && nets.filter((m) => m === n).length > 1);
+    d.ratedSeats = d.seats.map((s, i) => (d.netHeld[i] ? null : s?.pkey ?? null));
     d.botDueAt = now + BOT_DELAY_MS;
     d.autoDealAt = null;
   }
@@ -554,6 +562,7 @@ export class Room {
       ratingWhy: d.lastRating && d.lastRating.hand === d.handNo ? d.lastRating.why ?? null : null,
       // Whether the finished hand on the table counts for your rating: false says "not rated" plainly.
       rated: this.handRatedFor(you),
+      notRated: this.notRatedReason(you),
       table: {
         listed: !!d.listed,
         quick: !!d.quick,
@@ -572,11 +581,21 @@ export class Room {
    * or they sat down after the deal); null when there's nothing to say (no finished, scored hand; watching).
    */
   handRatedFor(you) {
+    return this.notRatedReason(you) === null ? (you === null || this.data.game?.phase !== 'done' || !this.data.game.result ? null : true) : false;
+  }
+
+  /**
+   * Why a finished hand isn't rated for this seat: 'network' (another rated seat was on the same
+   * network), 'late' (sat down after the deal), 'people' (fewer than two people rated), or null.
+   */
+  notRatedReason(you) {
     const d = this.data;
     if (you === null || d.game?.phase !== 'done' || !d.game.result) return null;
-    const rated = (d.ratedSeats || []).filter(Boolean);
     const mine = d.ratedSeats?.[you];
-    return isRated(d.game.result, rated) && !!mine && mine === d.seats[you].pkey;
+    if (d.seats[you].since === d.handNo) return 'late';
+    if (d.netHeld?.[you]) return 'network';
+    const counted = !!mine && mine === d.seats[you].pkey && isRated(d.game.result, (d.ratedSeats || []).filter(Boolean));
+    return counted ? null : 'people';
   }
 
   /** Last hand's rating changes, blanked for seats someone else has taken since (it wasn't their hand). */

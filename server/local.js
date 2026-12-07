@@ -12,7 +12,7 @@ import { Room, newRoomCode, CODE_RE, MAX_MESSAGE_BYTES } from './room.js';
 import { Limiter, tooManyMessage } from './limiter.js';
 import { acceptWebSocket } from './websocket.js';
 import { RatingStore, memoryStorage, runRatingJobs, playerKey } from './ratings.js';
-import { clientKey } from './limiter.js';
+import { clientKey, netKey } from './limiter.js';
 import { vapidFrom, runPushJobs } from './webpush.js';
 import { LobbyStore, memoryKV } from './lobby.js';
 
@@ -30,7 +30,7 @@ const types = {
   '.md': 'text/plain; charset=utf-8',
 };
 
-export function startServer({ port = 8080, now = Date.now, ratings = new RatingStore(memoryStorage()), vapid = vapidFrom(process.env), pushFetch, lobby = new LobbyStore(memoryKV()) } = {}) {
+export function startServer({ port = 8080, now = Date.now, netOf = (req) => netKey(req.socket.remoteAddress), ratings = new RatingStore(memoryStorage()), vapid = vapidFrom(process.env), pushFetch, lobby = new LobbyStore(memoryKV()) } = {}) {
   // Push works locally only if VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY are in the environment.
   const syncLobby = (room, gone = false) => {
     if (!room.data.listed) return;
@@ -53,6 +53,13 @@ export function startServer({ port = 8080, now = Date.now, ratings = new RatingS
     const key = req.socket.remoteAddress || 'unknown';
     if (!limiters.has(key)) limiters.set(key, new Limiter());
     return limiters.get(key);
+  };
+  const playerLimiters = new Map(); // hashed player key -> Limiter (the createPlayer cap)
+  const playerLimit = (pid) => {
+    const key = playerKey(pid);
+    if (!key) return { allowed: true };
+    if (!playerLimiters.has(key)) playerLimiters.set(key, new Limiter());
+    return playerLimiters.get(key).hit('createPlayer', now());
   };
   const tooMany = (res, bucket, v) => {
     res.writeHead(429, { 'content-type': 'application/json', 'retry-after': String(v.retryAfterSec) });
@@ -116,9 +123,11 @@ export function startServer({ port = 8080, now = Date.now, ratings = new RatingS
     };
 
     if (req.method === 'POST' && path === '/api/rooms') {
+      const body = await readJSON();
+      const pv = playerLimit(body.pid);
+      if (!pv.allowed) return tooMany(res, 'createPlayer', pv);
       const v = limiterFor(req).hit('create', now());
       if (!v.allowed) return tooMany(res, 'create', v);
-      const body = await readJSON();
       return sendJSON(201, { code: createRoom({ listed: !!body.listed }) });
     }
     if (req.method === 'GET' && path === '/api/lobby') return sendJSON(200, { tables: await lobby.list(now()) });
@@ -156,6 +165,8 @@ export function startServer({ port = 8080, now = Date.now, ratings = new RatingS
       const body = await readJSON();
       const found = await lobby.match(Number(body.rating), now(), { provisional: !!body.provisional });
       if (found && rooms.has(found.code)) return sendJSON(200, { code: found.code, opened: false, gap: found.gap });
+      const pv = playerLimit(body.pid);
+      if (!pv.allowed) return tooMany(res, 'createPlayer', pv);
       const v = limiterFor(req).hit('create', now());
       if (!v.allowed) return tooMany(res, 'create', v);
       return sendJSON(201, { code: createRoom({ listed: true, quick: true }), opened: true });
@@ -207,7 +218,8 @@ export function startServer({ port = 8080, now = Date.now, ratings = new RatingS
     const ws = acceptWebSocket(req, socket, { maxPayload: MAX_MESSAGE_BYTES });
     if (!ws) return;
     const id = String(nextConnId++);
-    const ok = entry.room.connect(id, { send: (obj) => ws.send(JSON.stringify(obj)) }, now());
+    // Loopback (every local player) has no network key, so same-network holds never apply here.
+    const ok = entry.room.connect(id, { send: (obj) => ws.send(JSON.stringify(obj)), net: netOf(req) }, now());
     if (!ok) return ws.close(1013);
     ws.onmessage = (text) => {
       entry.room.message(id, text, now());

@@ -17,7 +17,7 @@
 // Ratings are not reachable from outside: only RoomDO talks to RatingsDO.
 
 import { Room, newRoomCode, CODE_RE, MAX_MESSAGE_BYTES } from './room.js';
-import { Limiter, clientKey, tooManyMessage } from './limiter.js';
+import { Limiter, clientKey, netKey, tooManyMessage } from './limiter.js';
 import { RatingStore, runRatingJobs, playerKey } from './ratings.js';
 import { vapidFrom, runPushJobs } from './webpush.js';
 import { LobbyStore } from './lobby.js';
@@ -74,6 +74,13 @@ export default {
     // Per-client limits live in one LimiterDO per (hashed) client address.
     const limiter = env.LIMITER.get(env.LIMITER.idFromName(await clientKey(request.headers.get('cf-connecting-ip'))));
     const limit = async (op, bucket) => (await limiter.fetch(`https://limiter/${op}?bucket=${bucket}`, { method: 'POST' })).json();
+    // Opening tables is also capped per player (device ID, hashed), whatever network they're on.
+    const playerLimit = async (pid) => {
+      const key = playerKey(pid);
+      if (!key) return { allowed: true };
+      const stub = env.LIMITER.get(env.LIMITER.idFromName(key));
+      return (await stub.fetch('https://limiter/hit?bucket=createPlayer', { method: 'POST' })).json();
+    };
     const tooMany = (bucket, v) =>
       json({ error: tooManyMessage(bucket, v.retryAfterSec) }, 429, origin, { 'retry-after': String(v.retryAfterSec) });
 
@@ -94,9 +101,11 @@ export default {
     };
 
     if (request.method === 'POST' && url.pathname === '/api/rooms') {
+      const body = await request.json().catch(() => ({}));
+      const pv = await playerLimit(body?.pid);
+      if (!pv.allowed) return tooMany('createPlayer', pv);
       const v = await limit('hit', 'create');
       if (!v.allowed) return tooMany('create', v);
-      const body = await request.json().catch(() => ({}));
       const code = await createRoom({ listed: !!body?.listed && !!lobby });
       return code ? json({ code }, 201, origin) : json({ error: 'Could not allocate a room code' }, 503, origin);
     }
@@ -149,6 +158,8 @@ export default {
       const found = await (await lobby.fetch('https://lobby/match', { method: 'POST', body: JSON.stringify({ rating, provisional: !!body?.provisional }) })).json();
       if (found.code) return json({ code: found.code, opened: false, gap: found.gap }, 200, origin);
       // Nobody waiting at a similar level: open a new quick-match table (counts as creating a room).
+      const pv = await playerLimit(body?.pid);
+      if (!pv.allowed) return tooMany('createPlayer', pv);
       const v = await limit('hit', 'create');
       if (!v.allowed) return tooMany('create', v);
       const code = await createRoom({ listed: true, quick: true });
@@ -201,14 +212,16 @@ export class RoomDO {
       const att = ws.deserializeAttachment() || {};
       if (!att.id) continue;
       this.nextId = Math.max(this.nextId, Number(att.id) + 1);
-      this.room.attach(att.id, this.connFor(ws, att.id), att.token ?? null, this.now());
+      this.room.attach(att.id, this.connFor(ws, att.id, att.net ?? null), att.token ?? null, this.now());
     }
     this.room.reconcile(this.now());
     return this.room;
   }
 
-  connFor(ws, id) {
+  /** `net`: the hashed network key (limiter.js netKey), kept in the socket's attachment across hibernation. */
+  connFor(ws, id, net = null) {
     return {
+      net,
       send: (obj) => {
         try {
           ws.send(JSON.stringify(obj));
@@ -216,7 +229,7 @@ export class RoomDO {
           /* socket already closed */
         }
       },
-      bind: (token) => ws.serializeAttachment({ id, token }),
+      bind: (token) => ws.serializeAttachment({ id, token, net }),
     };
   }
 
@@ -280,8 +293,10 @@ export class RoomDO {
       const [client, server] = Object.values(pair);
       this.state.acceptWebSocket(server);
       const id = String(this.nextId++);
-      server.serializeAttachment({ id, token: null });
-      if (!room.connect(id, this.connFor(server, id), this.now())) {
+      // The client's network, hashed at once: the address itself is never stored.
+      const net = netKey(request.headers.get('cf-connecting-ip'));
+      server.serializeAttachment({ id, token: null, net });
+      if (!room.connect(id, this.connFor(server, id, net), this.now())) {
         server.close(1013, 'Room is full');
       }
       await this.save();

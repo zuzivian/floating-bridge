@@ -2,8 +2,11 @@
 // and how many failed room-code lookups (guesses) it may make, per fixed one-hour window.
 // Pure and time-injected so the Cloudflare and Node servers share it and tests can drive it.
 
+import { sha256 } from './sha256.js';
+
 export const LIMITS = Object.freeze({
   create: Object.freeze({ max: 10, windowMs: 60 * 60 * 1000 }),
+  createPlayer: Object.freeze({ max: 6, windowMs: 60 * 60 * 1000 }), // tables one player (device ID) opens, on any network
   failedJoin: Object.freeze({ max: 20, windowMs: 60 * 60 * 1000 }),
   report: Object.freeze({ max: 10, windowMs: 60 * 60 * 1000 }), // leaderboard reports per client
   profile: Object.freeze({ max: 120, windowMs: 60 * 60 * 1000 }), // your own rating / leaderboard listing
@@ -65,10 +68,22 @@ export async function clientKey(ip) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
 }
 
+/**
+ * A short, salted, one-way key for the network a socket came from, so a room can tell when two seats
+ * share one (rating farming with a second device) without ever holding the address. Null when unknown,
+ * or for a loopback address (the local dev server, where every test player shares one).
+ */
+export function netKey(ip) {
+  if (typeof ip !== 'string' || !ip || ip === 'unknown' || /^(127\.|::1$|::ffff:127\.)/.test(ip)) return null;
+  const h = sha256(new TextEncoder().encode(`fb-net:${ip}`));
+  return `n:${[...h.slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
 export function tooManyMessage(bucket, retryAfterSec) {
   const mins = Math.max(1, Math.ceil(retryAfterSec / 60));
   const when = `Try again in about ${mins} minute${mins === 1 ? '' : 's'}.`;
   if (bucket === 'create') return `Too many rooms created from this network. ${when}`;
+  if (bucket === 'createPlayer') return `You've opened a lot of tables this hour. ${when}`;
   if (bucket === 'report') return `Too many reports from this network. ${when}`;
   if (bucket === 'profile') return `Too many profile requests from this network. ${when}`;
   return `Too many unknown room codes from this network. ${when}`;

@@ -112,7 +112,7 @@ describe('ratings in rooms', () => {
     const s = cs[0].last();
     assert.equal(s.rated, true);
     const w = s.ratingWhy;
-    assert.deepEqual(Object.keys(w).sort(), ['chance', 'declMean', 'defMean', 'k', 'margin']);
+    assert.deepEqual(Object.keys(w).sort(), ['chance', 'declMean', 'defMean', 'held', 'k', 'margin']);
     for (const v of [w.declMean, w.defMean, w.chance, w.margin]) assert.equal(typeof v, 'number');
     assert.deepEqual(w.k.slice(2), [null, null], 'bots have no K');
     const r = s.view.result;
@@ -137,7 +137,7 @@ describe('ratings in rooms', () => {
     room.setRatings({}, 0, T(), { declMean: 'x', defMean: 1, chance: 0.5, margin: 1, k: [1, 1, 1, 1] });
     assert.equal(room.data.lastRating.why, null);
     room.setRatings({}, 0, T(), { declMean: 1200, defMean: 1200, chance: 0.5, margin: 1, k: [20, 40, null, null], extra: 'p:' + 'a'.repeat(32) });
-    assert.deepEqual(room.data.lastRating.why, { declMean: 1200, defMean: 1200, chance: 0.5, margin: 1, k: [20, 40, null, null] });
+    assert.deepEqual(room.data.lastRating.why, { declMean: 1200, defMean: 1200, chance: 0.5, margin: 1, k: [20, 40, null, null], held: [false, false, false, false] });
   });
 
   test('one person with bots: not rated', async () => {
@@ -179,11 +179,18 @@ describe('rating store', () => {
     const out = await store.rate([KEYS[0], KEYS[1], KEYS[2], null], result);
     assert.ok(out[KEYS[0]].delta > 0 && out[KEYS[1]].delta < 0);
     assert.deepEqual(await store.rate([PIDS[0], 'junk', null, null], result), {}, 'raw IDs and junk are not keys');
-    assert.equal(storage.size(), 3);
+    assert.equal(storage.size(), 4, 'three players and the pair index');
     for (const k of storage.keys()) {
+      if (k === 'pairs') continue;
       assert.match(k, /^p:[0-9a-f]{32}$/);
       for (const p of PIDS) assert.ok(!k.includes(p));
     }
+    const pairs = (await storage.get(['pairs'])).get('pairs');
+    for (const [id, v] of Object.entries(pairs)) {
+      assert.match(id, /^q:[0-9a-f]{32}$/, 'pairs are kept under a hash of the two keys');
+      assert.deepEqual(Object.keys(v).sort(), ['flow', 'start']);
+    }
+    for (const k of [...KEYS, ...PIDS]) assert.ok(!JSON.stringify(pairs).includes(k), 'no player key in the pair index');
   });
 
   test('RatingsDO answers lookup, rate and rateHand, and refuses anything else', async () => {
@@ -197,7 +204,7 @@ describe('rating store', () => {
     assert.ok(rated[KEYS[0]].delta < 0);
     const both = await (await post('/rateHand', { seats: [KEYS[0], KEYS[1], null, null], result })).json();
     assert.ok(both.byKey[KEYS[0]].delta < 0 && both.byKey[KEYS[0]].games === 2);
-    assert.deepEqual(Object.keys(both.why).sort(), ['chance', 'declMean', 'defMean', 'k', 'margin']);
+    assert.deepEqual(Object.keys(both.why).sort(), ['chance', 'declMean', 'defMean', 'held', 'k', 'margin']);
     assert.equal((await post('/rateHand', { seats: [KEYS[0]], result })).status, 400);
     assert.equal((await post('/rate', { seats: [KEYS[0]], result })).status, 400);
     assert.equal((await post('/nope', {})).status, 400);
