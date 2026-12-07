@@ -24,6 +24,7 @@ import { newMatch, recordHand, matchOver, matchWinners, standings, cleanMatchLen
 import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { PROVISIONAL_GAMES } from '../engine/rating.js';
 import { matchWindow } from '../engine/matchmaking.js';
+import { REACTIONS, REACTION_SHOW_MS } from '../engine/reactions.js';
 import { shouldAutoSit, chooseSeat, afterSeatTaken, isFree, joinedText, LOST_SEAT_TEXT } from './autosit.js';
 import { HISTORY_KEY, readHistory, addHand, summarize, sparkline, whyText, notRatedText } from './profile.js';
 import { ROOM_SERVER_URL } from './config.js';
@@ -504,6 +505,10 @@ const online = {
       }
       return;
     }
+    if (m.t === 'react') {
+      showReaction(m.seat, m.i);
+      return;
+    }
     if (m.t === 'error') {
       // Two friends grabbed the same seat at once: quietly try the next free one (a few times at most).
       if (m.message === 'Seat taken' && online.autoSitTries) {
@@ -604,6 +609,8 @@ async function joinRoom(code, name) {
   online.autoSitGaveUp = false;
   online.lostSeat = false;
   ui.joined = null;
+  ui.reactions = [null, null, null, null];
+  ui.reactOpen = false;
   ui.quickNote = ''; // set again just after, when this join came from Find a game
   online.leaving = false;
   online.retry = 0;
@@ -820,6 +827,9 @@ function render() {
   }
   const canNotify = isOnline && ui.me !== null && notify.supported && !!notify.key;
   $('#btn-push').hidden = !canNotify;
+  $('#btn-mute-reactions').hidden = !isOnline;
+  $('#btn-mute-reactions').textContent = reactionsMuted() ? 'Show reactions' : 'Mute reactions';
+  $('#btn-mute-reactions').setAttribute('aria-pressed', String(reactionsMuted()));
   $('#btn-push').textContent = ui.pushOn ? 'Turn notifications off' : 'Notify me on my turn';
   $('#btn-push').setAttribute('aria-pressed', String(!!ui.pushOn));
   $('#online-bar').hidden = !isOnline;
@@ -945,6 +955,65 @@ function isBotSeat(p) {
   return ui.mode === 'local' ? !local.humans.includes(p) : !!ui.roster?.[p]?.bot;
 }
 
+// ---------- quick reactions ----------
+// A fixed set (engine/reactions.js), between hands only; the server sends { t: 'react', seat, i }.
+// Shown for a moment at the sender's seat and read out; Menu → Mute reactions turns them off here,
+// and a hidden name's reactions are never shown.
+
+const MUTE_KEY = 'fb-mute-reactions';
+const reactionsMuted = () => store.get(MUTE_KEY) === '1';
+// Original glyphs, one per reaction, drawn on a 16-unit grid in currentColor.
+const REACTION_GLYPHS = [
+  '<path d="M8 1.8l1.8 4 4.3.4-3.3 2.9 1 4.2L8 11.1l-3.8 2.2 1-4.2L1.9 6.2l4.3-.4z"/>', // Nice!: a star
+  '<path d="M2.5 8.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>', // Well played: a tick
+  '<path d="M7 2h2l-.4 7.5h-1.2zM8 11.4a1.3 1.3 0 110 2.6 1.3 1.3 0 010-2.6z"/>', // Oops: a mark
+  '<path d="M8 14S1.5 9.8 1.5 5.6A3.2 3.2 0 018 4a3.2 3.2 0 016.5 1.6C14.5 9.8 8 14 8 14z"/>', // Thanks: a heart
+  '<path d="M3 10.5c1.5-1.8 3.2-2.7 5-2.7s3.5.9 5 2.7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="5" cy="5" r="1.2"/><circle cx="11" cy="5" r="1.2"/>', // Sorry: a frown
+  '<circle cx="8" cy="4.6" r="2.6"/><circle cx="8" cy="11.4" r="2.6"/><circle cx="4.6" cy="8" r="2.6"/><circle cx="11.4" cy="8" r="2.6"/>', // Good luck: a four-leaf clover
+];
+function reactionGlyph(i) {
+  const g = el('span', { class: 'react-glyph', 'aria-hidden': 'true' });
+  g.innerHTML = `<svg viewBox="0 0 16 16" focusable="false" fill="currentColor">${REACTION_GLYPHS[i]}</svg>`;
+  return g;
+}
+
+function showReaction(seat, i) {
+  if (!Number.isInteger(seat) || seat < 0 || seat > 3 || !REACTIONS[i]) return;
+  const r = ui.roster?.[seat];
+  if (reactionsMuted() || (r?.name && hiddenNames.has(r.name))) return;
+  ui.reactions ??= [null, null, null, null];
+  const until = Date.now() + REACTION_SHOW_MS;
+  ui.reactions[seat] = { i, until };
+  announce(`${seat === ui.me ? 'You' : nameOf(seat)}: ${REACTIONS[i]}`);
+  setTimeout(() => {
+    if (ui.reactions?.[seat]?.until === until) {
+      ui.reactions[seat] = null;
+      render();
+    }
+  }, REACTION_SHOW_MS + 20);
+  render();
+}
+
+/** "React" and the fixed row, for the between-hands panel. */
+function reactionsEl() {
+  if (reactionsMuted()) return '';
+  const open = !!ui.reactOpen;
+  return el(
+    'div',
+    { class: 'reactions' },
+    el('button', { type: 'button', class: 'react-toggle', 'data-key': 'react', 'aria-expanded': String(open), onclick: () => ((ui.reactOpen = !open), render()) }, 'React'),
+    open
+      ? el(
+          'div',
+          { class: 'react-row', role: 'group', 'aria-label': 'Reactions' },
+          REACTIONS.map((label, i) =>
+            el('button', { type: 'button', class: 'react-btn', 'data-key': `react:${i}`, onclick: () => ((ui.reactOpen = false), online.send({ t: 'react', i })) }, reactionGlyph(i), label),
+          ),
+        )
+      : '',
+  );
+}
+
 /** A seat shows each fact once: name, a bot glyph if a bot plays it, its role, dealer disc, tricks as pips. */
 function renderSeats(v) {
   for (const node of document.querySelectorAll('.seat')) {
@@ -982,6 +1051,9 @@ function renderSeats(v) {
       ),
       tricks ? el('div', { class: 'pips', 'aria-hidden': 'true' }, Array.from({ length: tricks }, () => el('i'))) : '',
       lastBid ? el('div', { class: 'seat-bid' }, bidLabel(lastBid.bid)) : '',
+      ui.mode === 'online' && ui.reactions?.[p] && ui.reactions[p].until > Date.now()
+        ? el('div', { class: 'react-bubble', 'data-reaction': String(p), 'aria-hidden': 'true' }, reactionGlyph(ui.reactions[p].i), REACTIONS[ui.reactions[p].i])
+        : '',
       canSit
         ? el('button', { type: 'button', class: 'sit', 'data-key': `sit:${p}`, onclick: () => (store.set(`fb-watching-${online.code}`, '0'), online.send({ t: 'sit', seat: p, name: online.name })) }, 'Sit here')
         : '',
@@ -1050,6 +1122,7 @@ function renderPanel(v) {
         { class: 'panel-actions' },
         el('button', { type: 'button', class: 'primary', 'data-key': 'deal', onclick: () => online.send({ t: 'start', config: readConfig() }) }, v ? 'Deal next hand' : 'Deal'),
       ),
+      reactionsEl(),
     );
     return;
   }
@@ -1617,6 +1690,11 @@ const myRating = () => summarize(readHistory(store.get(HISTORY_KEY)))?.rating ??
 const myProvisional = () => (summarize(readHistory(store.get(HISTORY_KEY)))?.games ?? 0) < PROVISIONAL_GAMES;
 $('#btn-online').addEventListener('click', () => openOnlineDialog());
 $('#btn-push').addEventListener('click', () => notify.toggle());
+$('#btn-mute-reactions').addEventListener('click', () => {
+  store.set(MUTE_KEY, reactionsMuted() ? '0' : '1');
+  ui.reactions = [null, null, null, null];
+  render();
+});
 
 // ---------- my profile: this device's rating and its history ----------
 
