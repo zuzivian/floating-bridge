@@ -17,7 +17,7 @@
 // Ratings are not reachable from outside: only RoomDO talks to RatingsDO.
 
 import { Room, newRoomCode, CODE_RE, MAX_MESSAGE_BYTES } from './room.js';
-import { Limiter, clientKey, netKey, tooManyMessage } from './limiter.js';
+import { Limiter, clientKey, netKeys, rotateSalts, tooManyMessage } from './limiter.js';
 import { RatingStore, runRatingJobs, playerKey } from './ratings.js';
 import { vapidFrom, runPushJobs } from './webpush.js';
 import { LobbyStore } from './lobby.js';
@@ -218,7 +218,15 @@ export class RoomDO {
     return this.room;
   }
 
-  /** `net`: the hashed network key (limiter.js netKey), kept in the socket's attachment across hibernation. */
+  /** This room's network-key salts (limiter.js), rotated by UTC day; kept beside the room, never in it. */
+  async netSalts() {
+    const had = (await this.state.storage.get('netSalts')) || {};
+    const salts = rotateSalts(had, this.now());
+    if (JSON.stringify(salts) !== JSON.stringify(had)) await this.state.storage.put('netSalts', salts);
+    return salts;
+  }
+
+  /** `net`: the socket's network keys (limiter.js netKeys), kept in the socket's attachment across hibernation. */
   connFor(ws, id, net = null) {
     return {
       net,
@@ -293,8 +301,8 @@ export class RoomDO {
       const [client, server] = Object.values(pair);
       this.state.acceptWebSocket(server);
       const id = String(this.nextId++);
-      // The client's network, hashed at once: the address itself is never stored.
-      const net = netKey(request.headers.get('cf-connecting-ip'));
+      // The client's network, keyed at once under this room's secret salts: the address is never stored.
+      const net = netKeys(request.headers.get('cf-connecting-ip'), await this.netSalts());
       server.serializeAttachment({ id, token: null, net });
       if (!room.connect(id, this.connFor(server, id, net), this.now())) {
         server.close(1013, 'Room is full');

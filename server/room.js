@@ -15,6 +15,7 @@ export { cleanName };
 import { isRated } from '../engine/rating.js';
 import { playerKey, PLAYER_ID_RE, publicRating } from './ratings.js';
 import { cleanSubscription } from './webpush.js';
+import { sameNet } from './limiter.js';
 
 export const BOT_DELAY_MS = 800;
 export const TRICK_PAUSE_MS = 1500;
@@ -423,8 +424,8 @@ export class Room {
     // Who is rated for this hand is fixed when it is dealt, so standing up mid-hand doesn't dodge a loss.
     // Seats on the same network as another rated seat aren't rated (one person with two devices could
     // otherwise feed one rating from the other); the rest of the table still is (DECISIONS.md).
-    const nets = d.seats.map((s) => (s?.pkey && s.net ? s.net : null));
-    d.netHeld = nets.map((n) => !!n && nets.filter((m) => m === n).length > 1);
+    const nets = d.seats.map((s) => (s?.pkey && Array.isArray(s.net) ? s.net : null));
+    d.netHeld = nets.map((n, i) => !!n && nets.some((m, j) => j !== i && sameNet(n, m)));
     d.ratedSeats = d.seats.map((s, i) => (d.netHeld[i] ? null : s?.pkey ?? null));
     d.botDueAt = now + BOT_DELAY_MS;
     d.autoDealAt = null;

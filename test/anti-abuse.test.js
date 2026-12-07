@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 
 import { Room } from '../server/room.js';
 import { RatingStore, memoryStorage, runRatingJobs, playerKey, pairId, PAIR_FLOW_MAX, PAIR_WINDOW_MS } from '../server/ratings.js';
-import { LIMITS, netKey } from '../server/limiter.js';
+import { LIMITS, netKey, netKeys, rotateSalts, sameNet } from '../server/limiter.js';
 import { startServer } from '../server/local.js';
 import { legalPlays } from '../engine/rules.js';
 
@@ -120,9 +120,10 @@ async function finishHand(room, store, cs) {
 }
 
 describe('farming guard: seats on one network are not rated against each other', () => {
-  const home = netKey('198.51.100.20');
-  const away = netKey('203.0.113.9');
-  const third = netKey('192.0.2.44');
+  const salts = rotateSalts({}, clock);
+  const home = netKeys('198.51.100.20', salts);
+  const away = netKeys('203.0.113.9', salts);
+  const third = netKeys('192.0.2.44', salts);
 
   test('two devices on one network, with bots: nobody is rated, and they are told why', async () => {
     const room = Room.create('NETAA', T(), { washRule: 'off' });
@@ -137,7 +138,7 @@ describe('farming guard: seats on one network are not rated against each other',
       assert.equal(c.last().ratingChange, null);
     }
     assert.equal((await store.lookup([KEYS[0]]))[KEYS[0]].games, 0);
-    for (const c of cs) for (const m of c.msgs) assert.ok(!JSON.stringify(m).includes(home), 'the network key is never sent');
+    for (const c of cs) for (const m of c.msgs) assert.ok(!JSON.stringify(m).includes(home[0]), 'the network key is never sent');
   });
 
   test('the rest of the table is still rated', async () => {
@@ -163,9 +164,58 @@ describe('farming guard: seats on one network are not rated against each other',
     cs[0].say({ t: 'start' });
     await finishHand(room, store, cs);
     for (const c of cs) assert.equal(c.last().rated, true);
-    assert.equal(netKey('127.0.0.1'), null);
-    assert.equal(netKey('::1'), null);
-    assert.match(netKey('198.51.100.20'), /^n:[0-9a-f]{16}$/);
+    assert.deepEqual(netKeys('127.0.0.1', salts), null);
+    assert.deepEqual(netKeys('::1', salts), null);
+    assert.match(netKeys('198.51.100.20', salts)[0], /^n:[0-9a-f]{16}$/);
+  });
+});
+
+describe('network keys: HMAC under a secret, rotating salt', () => {
+  const DAY = 86_400_000;
+  const ip = '198.51.100.20';
+
+  test('the key for one address differs under two salts, and needs a salt at all', () => {
+    const a = rotateSalts({}, clock);
+    const b = rotateSalts({}, clock);
+    assert.notEqual(Object.values(a)[0], Object.values(b)[0], 'salts are random');
+    assert.notEqual(netKeys(ip, a)[0], netKeys(ip, b)[0]);
+    assert.equal(netKeys(ip, a)[0], netKeys(ip, a)[0], 'and stable under one salt');
+    assert.throws(() => netKey(ip), /needs a salt/);
+    assert.throws(() => netKey(ip, 'fb-net:'), /needs a salt/, 'a public prefix is not a salt');
+  });
+
+  test('salts rotate by UTC day; only today\'s and yesterday\'s are kept', () => {
+    const day0 = rotateSalts({}, 10 * DAY);
+    const day1 = rotateSalts(day0, 11 * DAY);
+    const day2 = rotateSalts(day1, 12 * DAY);
+    assert.deepEqual(Object.keys(day1).sort(), ['10', '11']);
+    assert.equal(day1[10], day0[10], "yesterday's salt is kept for a day");
+    assert.deepEqual(Object.keys(day2).sort(), ['11', '12'], 'older ones are dropped');
+    assert.deepEqual(rotateSalts(day2, 12 * DAY + 5000), day2, 'no new salt within a day');
+  });
+
+  test('seats either side of midnight still compare; different networks never do', () => {
+    const before = rotateSalts({}, 10 * DAY + DAY - 1000);
+    const after = rotateSalts(before, 11 * DAY + 1000);
+    const late = netKeys(ip, before); // sat down just before midnight: one key
+    const early = netKeys(ip, after); // just after: keys under today's and yesterday's salts
+    assert.equal(late.length, 1);
+    assert.equal(early.length, 2);
+    assert.ok(sameNet(late, early));
+    assert.ok(!sameNet(netKeys('203.0.113.9', after), early));
+  });
+
+  test('neither the address nor the salt reaches anything a client is sent', () => {
+    const s = rotateSalts({}, clock);
+    const room = Room.create('NETDD', T(), { washRule: 'off' });
+    const c = client(room, 1, PIDS[0], netKeys(ip, s));
+    c.say({ t: 'sit', seat: 0 });
+    c.say({ t: 'start' });
+    const sent = JSON.stringify(c.msgs);
+    assert.ok(!sent.includes(ip) && !sent.includes('198.51.100'));
+    assert.ok(!sent.includes(Object.values(s)[0]), 'no salt');
+    assert.ok(!sent.includes(netKeys(ip, s)[0]), 'no key either');
+    assert.ok(!JSON.stringify(room.toJSON()).includes(Object.values(s)[0]), 'the salt is not even in room state');
   });
 });
 

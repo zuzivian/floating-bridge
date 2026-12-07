@@ -12,7 +12,7 @@ import { Room, newRoomCode, CODE_RE, MAX_MESSAGE_BYTES } from './room.js';
 import { Limiter, tooManyMessage } from './limiter.js';
 import { acceptWebSocket } from './websocket.js';
 import { RatingStore, memoryStorage, runRatingJobs, playerKey } from './ratings.js';
-import { clientKey, netKey } from './limiter.js';
+import { clientKey, netKeys, rotateSalts } from './limiter.js';
 import { vapidFrom, runPushJobs } from './webpush.js';
 import { LobbyStore, memoryKV } from './lobby.js';
 
@@ -30,7 +30,10 @@ const types = {
   '.md': 'text/plain; charset=utf-8',
 };
 
-export function startServer({ port = 8080, now = Date.now, netOf = (req) => netKey(req.socket.remoteAddress), ratings = new RatingStore(memoryStorage()), vapid = vapidFrom(process.env), pushFetch, lobby = new LobbyStore(memoryKV()) } = {}) {
+export function startServer({ port = 8080, now = Date.now, netOf, ratings = new RatingStore(memoryStorage()), vapid = vapidFrom(process.env), pushFetch, lobby = new LobbyStore(memoryKV()) } = {}) {
+  // Network keys: a per-process random salt (rotated by day), held in memory only.
+  let salts = {};
+  netOf ??= (req) => netKeys(req.socket.remoteAddress, (salts = rotateSalts(salts, now())));
   // Push works locally only if VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY are in the environment.
   const syncLobby = (room, gone = false) => {
     if (!room.data.listed) return;

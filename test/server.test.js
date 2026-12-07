@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { startServer } from '../server/local.js';
 import worker, { RoomDO, LimiterDO } from '../server/worker.js';
-import { netKey } from '../server/limiter.js';
+import { netKeys } from '../server/limiter.js';
 
 // ---------- local Node server over real sockets ----------
 
@@ -193,23 +193,31 @@ describe('Durable Object adapter (fake runtime)', () => {
     assert.equal(state.store.get('room').seats[0].disconnectedAt, null);
   });
 
-  test('the client network is kept only as a hashed key, across hibernation', async () => {
+  test('the client network is kept only as keys under the room\'s secret salt, across hibernation', async () => {
     const state = new FakeState();
     let dobj = new RoomDO(state, {});
     await dobj.fetch(new Request('https://room/init?code=ABCDE', { method: 'POST' }));
     await upgrade(dobj, { 'cf-connecting-ip': '203.0.113.7' });
     const ws = state.sockets[0];
-    assert.equal(ws.att.net, netKey('203.0.113.7'));
+    const salts = state.store.get('netSalts');
+    assert.equal(Object.keys(salts).length, 1, 'a salt for today, made by the room');
+    assert.match(Object.values(salts)[0], /^[0-9a-f]{64}$/);
+    const keys = netKeys('203.0.113.7', salts);
+    assert.deepEqual(ws.att.net, keys);
     await dobj.webSocketMessage(ws, JSON.stringify({ t: 'hello', name: 'Ana' }));
-    assert.equal(ws.att.net, netKey('203.0.113.7'), 'kept when the token is bound');
+    assert.deepEqual(ws.att.net, keys, 'kept when the token is bound');
     await dobj.webSocketMessage(ws, JSON.stringify({ t: 'sit', seat: 0 }));
     dobj = new RoomDO(state, {}); // hibernation
     await dobj.load();
-    assert.equal(dobj.room.conns.get('1').net, netKey('203.0.113.7'));
-    assert.equal(state.store.get('room').seats[0].net, netKey('203.0.113.7'));
-    const everything = JSON.stringify([...state.store.values(), ws.att, ws.sent]);
+    assert.deepEqual(dobj.room.conns.get('1').net, keys);
+    assert.deepEqual(state.store.get('room').seats[0].net, keys);
+    // A second socket from the same network, same day: same salt, same key.
+    await upgrade(dobj, { 'cf-connecting-ip': '203.0.113.7' });
+    assert.deepEqual(state.sockets[1].att.net, keys);
+    const everything = JSON.stringify([state.store.get('room'), ws.att, ws.sent]);
     assert.ok(!everything.includes('203.0.113'), 'the address itself is never stored or sent');
-    assert.ok(!JSON.stringify(ws.sent).includes(netKey('203.0.113.7')), 'nor is its key sent to the client');
+    assert.ok(!JSON.stringify([ws.sent, state.store.get('room')]).includes(Object.values(salts)[0]), 'the salt is never sent, nor kept in the room');
+    assert.ok(!JSON.stringify(ws.sent).includes(keys[0]), 'nor is the key sent to the client');
   });
 
   test('unknown room is 404 and idle rooms are deleted by the alarm', async () => {
