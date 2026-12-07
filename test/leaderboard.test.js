@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { RatingStore, memoryStorage, playerKey, REPORTS_TO_HIDE } from '../server/ratings.js';
 import { PROVISIONAL_GAMES } from '../engine/rating.js';
 import worker, { RatingsDO, LimiterDO } from '../server/worker.js';
+import { clientKey, reporterKeys, rotateSalts } from '../server/limiter.js';
 
 const K = ['a', 'b', 'c', 'd'].map((x) => playerKey(x.repeat(32)));
 const result = { bid: '2S', declarerSide: [0, 2], defenders: [1, 3], needed: 8, declarerTricks: 9, made: true };
@@ -162,5 +163,74 @@ describe('profile: your own rating from the server', () => {
     let last;
     for (let i = 0; i < 121; i++) last = await call(env, 'POST', '/api/leaderboard/me', { pid: 'f'.repeat(32) });
     assert.equal(last.status, 429);
+  });
+});
+
+describe('reporter keys: HMAC under a secret, rotating salt', () => {
+  const DAY = 86_400_000;
+  const listed = async () => {
+    const storage = memoryStorage();
+    const store = new RatingStore(storage);
+    for (let i = 0; i < PROVISIONAL_GAMES; i++) await store.rate(K, result);
+    await store.setListing(K[0], { nick: 'Rude', listed: true });
+    return { store, storage };
+  };
+  const everything = async (storage) => JSON.stringify(await storage.get(storage.keys()), (k, v) => (v instanceof Map ? [...v] : v));
+
+  test('only salted keys are stored: never the address, nor a plain hash of it', async () => {
+    const { store, storage } = await listed();
+    const at = 10 * DAY;
+    assert.deepEqual(await store.reportFrom({ nick: 'Rude', reason: 'spam' }, '203.0.113.7', at), { ok: true, hidden: false });
+    assert.deepEqual(await store.reportFrom({ nick: 'Rude' }, '203.0.113.7', at + 5), { ok: true, duplicate: true }, 'the same address twice counts once');
+    const all = await everything(storage);
+    assert.ok(!all.includes('203.0.113'), 'no address');
+    assert.ok(!all.includes(await clientKey('203.0.113.7')), 'no plain hash of it');
+    const salts = (await storage.get(['reporterSalts'])).get('reporterSalts');
+    assert.match(Object.values(salts)[0], /^[0-9a-f]{64}$/, 'a random 32-byte salt, made by the store');
+    const [r] = (await storage.get(['reports'])).get('reports');
+    assert.deepEqual(r.by, reporterKeys('203.0.113.7', salts));
+    assert.match(r.by[0], /^r:[0-9a-f]{16}$/);
+    assert.notDeepEqual(reporterKeys('203.0.113.7', rotateSalts({}, at)), r.by, 'a different salt gives a different key');
+    assert.ok(!JSON.stringify(await store.reviewQueue()).includes('r:'), 'no reporter keys in the review queue');
+  });
+
+  test('across midnight the same address is still one reporter; one address can never hide a name alone', async () => {
+    const { store } = await listed();
+    assert.equal((await store.reportFrom({ nick: 'Rude' }, '198.51.100.1', 10 * DAY + DAY - 60_000)).hidden, false);
+    assert.equal((await store.reportFrom({ nick: 'Rude' }, '198.51.100.1', 11 * DAY + 60_000)).duplicate, true, "yesterday's salt still recognises them");
+    // Every day for a week: the salts move on, but reports are only counted over two days, so it never adds up.
+    for (let d = 12; d < 19; d++) {
+      const r = await store.reportFrom({ nick: 'Rude' }, '198.51.100.1', d * DAY + 60_000);
+      assert.notEqual(r.hidden, true, `day ${d}`);
+    }
+    assert.ok((await store.board()).some((e) => e.nick === 'Rude'));
+    // Three different addresses within two days do hide it.
+    for (const ip of ['192.0.2.1', '192.0.2.2']) await store.reportFrom({ nick: 'Rude' }, ip, 19 * DAY);
+    assert.ok(!(await store.board()).some((e) => e.nick === 'Rude'));
+  });
+
+  test('migration: reports filed with the old plain hash lose that field the first time they are read', async () => {
+    const { store, storage } = await listed();
+    const old = await clientKey('203.0.113.9');
+    await storage.put({ reports: [{ nick: 'rude', reason: 'spam', by: old, at: 5 }] });
+    const q = await store.reviewQueue();
+    assert.equal(q[0].count, 1, 'the report itself is kept');
+    const stored = (await storage.get(['reports'])).get('reports');
+    assert.deepEqual(stored, [{ nick: 'rude', reason: 'spam', by: [], at: 5 }]);
+    assert.ok(!(await everything(storage)).includes(old), 'the reversible hash is gone from storage');
+  });
+
+  test('the Worker sends the address only to RatingsDO, which keeps only salted keys', async () => {
+    const { env, ratingsDO } = envWith();
+    const pid = 'e'.repeat(32);
+    for (let i = 0; i < PROVISIONAL_GAMES; i++) await ratingsDO.store.rate([playerKey(pid), K[1], K[2], K[3]], result);
+    await call(env, 'POST', '/api/leaderboard/me', { pid, nick: 'Eve', listed: true });
+    const req = new Request('https://w/api/report', { method: 'POST', headers: { 'cf-connecting-ip': '203.0.113.50' }, body: JSON.stringify({ nick: 'Eve', reason: 'spam' }) });
+    assert.deepEqual(await (await worker.fetch(req, env)).json(), { ok: true, hidden: false });
+    const reports = await ratingsDO.store.loadReports();
+    assert.match(reports.reports[0].by[0], /^r:[0-9a-f]{16}$/);
+    assert.ok(!JSON.stringify(reports).includes('203.0.113'));
+    const bad = await ratingsDO.fetch(new Request('https://ratings/report', { method: 'POST', body: JSON.stringify({ nick: 'Eve', by: 'forged' }) }));
+    assert.equal(bad.status, 400, 'a caller-supplied reporter key is refused');
   });
 });

@@ -132,8 +132,9 @@ export default {
       const v = await limit('hit', 'report');
       if (!v.allowed) return tooMany('report', v);
       const body = await request.json().catch(() => ({}));
-      const by = await clientKey(request.headers.get('cf-connecting-ip'));
-      return json(await askRatings('report', { nick: body?.nick, reason: body?.reason, by }), 200, origin);
+      // The address goes only to RatingsDO, which keys it under its own secret salt and keeps only that.
+      const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+      return json(await askRatings('report', { nick: body?.nick, reason: body?.reason, ip }), 200, origin);
     }
     if (url.pathname.startsWith('/api/admin/')) {
       // Review is dark unless Nat sets the ADMIN_TOKEN secret; a wrong or missing token looks the same as no route.
@@ -416,7 +417,7 @@ export class RatingsDO {
     else if (url.pathname === '/board') out = { board: await this.store.board() };
     else if (url.pathname === '/listing' && body?.key) out = await this.store.listing(body.key);
     else if (url.pathname === '/setListing' && body?.key) out = await this.store.setListing(body.key, body);
-    else if (url.pathname === '/report' && body?.by) out = await this.store.report(body, String(body.by), now);
+    else if (url.pathname === '/report' && typeof body?.ip === 'string') out = await this.store.reportFrom({ nick: body.nick, reason: body.reason }, body.ip, now);
     else if (url.pathname === '/review') out = { reports: await this.store.reviewQueue() };
     else if (url.pathname === '/resolve' && ['hide', 'restore'].includes(body?.action)) out = await this.store.resolve(String(body.nick || ''), body.action);
     else return new Response('Bad request', { status: 400 });

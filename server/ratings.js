@@ -10,6 +10,7 @@
 import { START_RATING, explainHand, PROVISIONAL_GAMES } from '../engine/rating.js';
 import { cleanName, isBlockedName, tidyName } from '../engine/names.js';
 import { sha256 } from './sha256.js';
+import { reporterKeys, rotateSalts } from './limiter.js';
 
 export const PLAYER_ID_RE = /^[0-9a-f]{32}$/;
 export const PLAYER_KEY_RE = /^p:[0-9a-f]{32}$/;
@@ -187,18 +188,41 @@ export class RatingStore {
   }
 
   /** A report about a nickname on the board. `by` is a hashed client address (one report each). */
+  /**
+   * A report from a client address: keyed at once under this store's secret salts (reporterKeys,
+   * rotated each UTC day; today's and yesterday's kept in storage as 'reporterSalts'), then filed. The
+   * address itself is never stored.
+   */
+  async reportFrom(body, ip, now) {
+    const had = (await this.storage.get(['reporterSalts'])).get('reporterSalts') || {};
+    const salts = rotateSalts(had, now);
+    if (JSON.stringify(salts) !== JSON.stringify(had)) await this.storage.put({ reporterSalts: salts });
+    return this.report(body, reporterKeys(ip, salts), now);
+  }
+
+  /**
+   * File a report. `by` is the reporter's keys (a list; a single string is taken as a list of one).
+   * One report per reporter per nickname; a nickname reported by REPORTS_TO_HIDE different reporters
+   * within REPORT_WINDOW_MS is hidden until reviewed. The window matches how long a reporter's keys
+   * can be recognised (two days of salts), so one person can't count as several across days.
+   */
   async report({ nick, reason }, by, now) {
+    const keys = (Array.isArray(by) ? by : [by]).filter((k) => typeof k === 'string' && k);
     const n = tidyName(nick).toLowerCase();
     if (!n || !Object.values(await this.boardIndex()).some((e) => e.nick.toLowerCase() === n)) return { ok: false, error: 'No such nickname on the board.' };
-    const got = await this.storage.get(['reports', 'hiddenNicks']);
-    const reports = got.get('reports') || [];
-    const hidden = got.get('hiddenNicks') || [];
-    if (reports.some((r) => r.nick === n && r.by === by)) return { ok: true, duplicate: true };
+    const { reports, hidden } = await this.loadReports();
+    const same = (r) => r.by.some((k) => keys.includes(k));
+    if (reports.some((r) => r.nick === n && same(r))) return { ok: true, duplicate: true };
     const why = REPORT_REASONS.includes(reason) ? reason : 'other';
-    reports.push({ nick: n, reason: why, by, at: now });
-    const distinct = new Set(reports.filter((r) => r.nick === n).map((r) => r.by)).size;
+    reports.push({ nick: n, reason: why, by: keys, at: now });
+    // Distinct reporters of this nickname in the window: each report counts unless it shares a key
+    // with one already counted. A report with no keys (migrated, see loadReports) counts on its own.
+    const counted = [];
+    for (const r of reports.filter((x) => x.nick === n && now - x.at < REPORT_WINDOW_MS)) {
+      if (!r.by.length || !counted.some((c) => c.some((k) => r.by.includes(k)))) counted.push(r.by);
+    }
     let hiddenNow = false;
-    if (distinct >= REPORTS_TO_HIDE && !hidden.includes(n)) {
+    if (counted.length >= REPORTS_TO_HIDE && !hidden.includes(n)) {
       hidden.push(n);
       hiddenNow = true;
     }
@@ -206,12 +230,30 @@ export class RatingStore {
     return { ok: true, hidden: hiddenNow };
   }
 
-  /** For review: open reports grouped by nickname (no client hashes). */
-  async reviewQueue() {
+  /**
+   * The report queue. Reports filed before reporter keys were salted kept a plain SHA-256 of the
+   * address (reversible across IPv4): those are dropped from storage the first time this runs, keeping
+   * the report itself (nickname, reason, time) with no reporter.
+   */
+  async loadReports() {
     const got = await this.storage.get(['reports', 'hiddenNicks']);
-    const hidden = new Set(got.get('hiddenNicks') || []);
+    const stored = got.get('reports') || [];
+    let migrated = false;
+    const reports = stored.map((r) => {
+      if (Array.isArray(r.by)) return r;
+      migrated = true;
+      const { by, ...rest } = r;
+      return { ...rest, by: [] };
+    });
+    if (migrated) await this.storage.put({ reports });
+    return { reports, hidden: got.get('hiddenNicks') || [] };
+  }
+
+  async reviewQueue() {
+    const { reports, hidden: h } = await this.loadReports();
+    const hidden = new Set(h);
     const by = {};
-    for (const r of got.get('reports') || []) {
+    for (const r of reports) {
       by[r.nick] ??= { nick: r.nick, count: 0, reasons: {}, first: r.at, last: r.at, hidden: hidden.has(r.nick) };
       const g = by[r.nick];
       g.count++;
@@ -224,9 +266,7 @@ export class RatingStore {
   /** Review decision: 'hide' keeps the nickname off the board, 'restore' clears its reports and shows it. */
   async resolve(nick, action) {
     const n = tidyName(nick).toLowerCase();
-    const got = await this.storage.get(['reports', 'hiddenNicks']);
-    let hidden = got.get('hiddenNicks') || [];
-    let reports = got.get('reports') || [];
+    let { reports, hidden } = await this.loadReports();
     if (action === 'hide' && !hidden.includes(n)) hidden.push(n);
     if (action === 'restore') hidden = hidden.filter((x) => x !== n);
     reports = reports.filter((r) => r.nick !== n);
@@ -239,6 +279,7 @@ export const BOARD_MAX = 500;
 export const BOARD_SHOW = 20;
 export const REPORTS_MAX = 500;
 export const REPORTS_TO_HIDE = 3;
+export const REPORT_WINDOW_MS = 48 * 60 * 60 * 1000; // distinct reporters are counted over this long
 export const REPORT_REASONS = ['offensive', 'impersonation', 'spam', 'other'];
 
 /** A Map wearing the Durable Object storage API, for the local server and tests. */
