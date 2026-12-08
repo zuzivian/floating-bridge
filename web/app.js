@@ -219,6 +219,7 @@ function readConfig() {
     revealWhenDefendersNeedOne: $('#opt-reveal').checked,
     scoring: $('#opt-scoring').value,
     matchLength: cleanMatchLength($('#opt-match').value),
+    turnSecs: Number($('#opt-turn').value),
   };
 }
 
@@ -537,6 +538,9 @@ const online = {
       online.lostSeat = false;
     }
     ui.joined = m.joined ?? null;
+    // The turn clock (everyone sees it) and which moves the bot made for someone this hand.
+    ui.clock = m.clock ? { seat: m.clock.seat, at: Date.now() + m.clock.inMs, secs: m.clock.secs } : null;
+    ui.botMoves = m.botMoves ?? null;
     ui.table = m.table ?? null;
     ui.autoDealAt = m.table?.autoDealInMs == null ? null : Date.now() + m.table.autoDealInMs;
     ui.lookingSince = m.table?.lookingForMs == null ? null : Date.now() - m.table.lookingForMs;
@@ -769,6 +773,27 @@ function announce(text) {
 const subject = (seat) => (seat === ui.me ? 'You' : nameOf(seat));
 const verb = (seat, you, other) => `${subject(seat)} ${seat === ui.me ? you : other}`;
 
+/** "…, played by the bot (timed out)" for a move the bot made on someone's behalf (server botMoves). */
+function botNote(eventIndex) {
+  const why = ui.mode === 'online' ? ui.botMoves?.[eventIndex] : null;
+  return why === 'timeout' ? 'played by the bot (timed out)' : why === 'bot' ? 'played by the bot (away)' : '';
+}
+const withBotNote = (text, i) => (text && botNote(i) ? `${text}, ${botNote(i)}` : text);
+/** Index of the event for this auction entry (bids and passes since the last reshuffle), or -1. */
+function auctionEventIndex(events, k) {
+  let start = 0;
+  events.forEach((e, i) => {
+    if (e.type === 'wash' || e.type === 'passedOut') start = i + 1;
+  });
+  let n = -1;
+  for (let i = start; i < events.length; i++) {
+    if (events[i].type === 'bid' || events[i].type === 'pass') n++;
+    if (n === k) return i;
+  }
+  return -1;
+}
+const playEventIndex = (events, card) => events.findLastIndex((e) => e.type === 'play' && e.card === card);
+
 function describeEvent(e) {
   switch (e.type) {
     case 'bid':
@@ -808,9 +833,10 @@ function announceNewEvents(view) {
   }
   const events = view.events || [];
   if (events.length < lastEventCount) lastEventCount = 0; // new hand
-  const fresh = events.slice(lastEventCount);
+  const from = lastEventCount;
+  const fresh = events.slice(from);
   lastEventCount = events.length;
-  const parts = fresh.map(describeEvent).filter(Boolean);
+  const parts = fresh.map((e, k) => withBotNote(describeEvent(e), from + k)).filter(Boolean);
   const turnKey = `${view.phase}:${view.turn}:${events.length}`;
   if (view.turn === ui.me && view.phase !== 'done' && lastAnnouncedTurn !== turnKey) {
     lastAnnouncedTurn = turnKey;
@@ -927,8 +953,29 @@ function lookingText() {
   const w = matchWindow(Date.now() - ui.lookingSince);
   return w === Infinity ? 'Looking for anyone to join: the range is fully open now.' : `Looking for players near ${near} (±${Math.round(w)})… widening.`;
 }
+/** The turn clock on the active seat: seconds left, with a ring for the last 15 (a plain number under reduce motion). */
+function clockEl() {
+  const left = Math.max(0, (ui.clock?.at ?? 0) - Date.now());
+  const urgent = left <= 15_000;
+  return el(
+    'span',
+    { class: `turn-clock${urgent ? ' urgent' : ''}`, 'data-clock': '', title: 'Time to move; then the bot moves for them', style: `--left:${Math.min(1, left / 15_000).toFixed(3)}` },
+    el('span', { class: 'sr-only' }, ', time left '),
+    mmss(left),
+  );
+}
+function tickClock() {
+  for (const tag of document.querySelectorAll('[data-clock]')) tag.replaceWith(clockEl());
+  // Read out once, to the person whose move it is, at 10 seconds.
+  if (ui.clock && ui.clock.seat === ui.me && ui.clockWarned !== ui.clock.at && ui.clock.at - Date.now() <= 10_000) {
+    ui.clockWarned = ui.clock.at;
+    announce('10 seconds to make your move');
+  }
+}
+
 // Tick the countdowns once a second, touching only those tags.
 setInterval(() => {
+  tickClock();
   for (const p of document.querySelectorAll('[data-looking]')) p.textContent = lookingText();
   for (const p of document.querySelectorAll('[data-autodeal]')) p.textContent = autoDealText();
   for (const tag of document.querySelectorAll('[data-away]')) tag.textContent = awayText(Number(tag.dataset.away));
@@ -1049,6 +1096,8 @@ function renderSeats(v) {
         role ? el('span', { class: `role role-${role}`, 'aria-hidden': 'true' }, role === 'declarer' ? 'Declarer' : 'Partner') : '',
         v?.dealer === p ? el('span', { class: 'dealer', title: 'Dealer', 'aria-hidden': 'true' }, 'D') : '',
         ui.roster?.[p]?.human && !ui.roster[p].connected ? el('span', { class: 'tag tag-away', 'data-away': String(p), title: awayTitle(p) }, awayText(p)) : '',
+        ui.roster?.[p]?.idle && ui.roster[p].connected ? el('span', { class: 'tag tag-away', title: 'Timed out twice: the bot plays until they are back' }, 'Away · bot') : '',
+        ui.mode === 'online' && ui.clock?.seat === p ? clockEl() : '',
         el('span', { class: 'sr-only' }, `${facts ? `, ${facts}` : ''}${active ? ', to act' : ''}`),
       ),
       tricks ? el('div', { class: 'pips', 'aria-hidden': 'true' }, Array.from({ length: tricks }, () => el('i'))) : '',
@@ -1070,7 +1119,11 @@ function renderTrick(v) {
   for (const slot of document.querySelectorAll('.slot')) {
     const p = seatAtPos(Number(slot.dataset.pos));
     const play = plays.find((t) => t.player === p);
-    slot.replaceChildren(play ? cardEl(play.card, { label: `${subject(p)}: ${cardName(play.card)}${winner === p ? ', winning' : ''}` }) : '');
+    const note = play ? botNote(playEventIndex(v.events || [], play.card)) : '';
+    slot.replaceChildren(
+      play ? cardEl(play.card, { label: `${subject(p)}: ${cardName(play.card)}${winner === p ? ', winning' : ''}${note ? `, ${note}` : ''}` }) : '',
+      note ? el('span', { class: 'tag tag-bot slot-bot', 'data-bot-move': '', 'aria-hidden': 'true' }, note.includes('timed out') ? 'bot · timed out' : 'bot · away') : '',
+    );
     slot.classList.toggle('won', winner === p);
   }
 }
@@ -1108,6 +1161,17 @@ function renderPanel(v) {
   panel.replaceChildren();
   panel.hidden = true;
   const me = ui.me;
+
+  // Timed out twice: the bot is playing for you until you say you're back.
+  if (ui.mode === 'online' && me !== null && ui.roster?.[me]?.idle) {
+    panel.hidden = false;
+    panel.append(
+      el('h3', {}, 'The bot is playing for you'),
+      el('p', { class: 'muted' }, 'You missed two moves in a row. Your seat and rating are yours; tap to take over again.'),
+      el('div', { class: 'panel-actions' }, el('button', { type: 'button', class: 'primary', 'data-key': 'back', onclick: () => online.send({ t: 'back' }) }, "I'm back")),
+    );
+    return;
+  }
 
   // Online: start / next hand.
   if (ui.mode === 'online' && me !== null && (!v || v.phase === 'done')) {
@@ -1292,7 +1356,12 @@ function renderLedger(v) {
   const auction = v?.auction || [];
   $('#auction-box').hidden = !auction.length;
   $('#auction-sum').textContent = `Auction · ${plural(auction.length, 'call')}`;
-  $('#auction').replaceChildren(...auction.map((a) => el('li', {}, el('span', {}, nameOf(a.player)), ' ', bidLabel(a.bid))));
+  $('#auction').replaceChildren(
+    ...auction.map((a, k) => {
+      const note = botNote(auctionEventIndex(v?.events || [], k));
+      return el('li', {}, el('span', {}, nameOf(a.player)), ' ', bidLabel(a.bid), note ? el('span', { class: 'tag tag-bot', 'data-bot-move': '' }, note) : '');
+    }),
+  );
   const scoring = (ui.mode === 'online' ? ui.config?.scoring : readConfig().scoring) || 'hands';
   $('#scores-sum').textContent = `${scoring === 'points' ? 'Points' : 'Hands won'} · ${matchLabel()}`;
   const best = Math.max(...ui.tally);

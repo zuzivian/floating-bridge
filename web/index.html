@@ -101,6 +101,14 @@
         <option value="0">No end: a running tally</option>
       </select>
     </label>
+    <label>Time per move (online)
+      <select id="opt-turn">
+        <option value="45">45 seconds, then the bot moves for you</option>
+        <option value="30">30 seconds</option>
+        <option value="90">90 seconds</option>
+        <option value="0">No limit (friend rooms; quick tables always use 45)</option>
+      </select>
+    </label>
     <label><input type="checkbox" id="opt-self"> Declarer may call own card (play alone)</label>
     <label id="seed-row">Seed <input type="text" id="opt-seed" placeholder="random" size="12"></label>
     <p class="hint">Rule changes apply from the next hand; match length from the next match.</p>
