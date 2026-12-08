@@ -6,6 +6,8 @@
 // - With no history on the device, My profile shows the server's rating instead of "No rating yet".
 // - Another player can report you: pick a reason, send, "Thanks: reported."
 // - "This week" shows rating gained since Monday, counted only from when you joined the board.
+// - "Your play" in My profile: made as declarer, beaten as defender, from this device's history;
+//   counts (not percentages) for small samples; hands the bot played counted apart.
 import { createRequire } from 'node:module';
 import { startServer } from '../server/local.js';
 import { playerKey } from '../server/ratings.js';
@@ -104,6 +106,31 @@ await ana.click('#leaderboard button:has-text("Leave the board")');
 await sleep(500);
 ok((await ana.textContent('#leaderboard')).includes('Join the leaderboard'), 'left the board');
 ok((await ratings.board()).length === 0, 'and is gone from it');
+
+// Your play: Cy's device has a short history, one hand of which the bot played for her.
+const cy = await open('Cy');
+await cy.evaluate(() => {
+  const e = (o, i) => ({ id: `R:${i}`, at: i, rating: 1200 + i, games: i + 1, delta: 4, bid: '3H', won: true, declaring: false, ...o });
+  const h = [
+    e({ role: 'declarer', declaring: true }, 1),
+    e({ role: 'declarer', declaring: true, won: false, delta: -6 }, 2),
+    e({ role: 'defender' }, 3),
+    e({ role: 'partner', declaring: true, delta: 11, bid: '4S' }, 4),
+    e({ role: 'defender', bot: true }, 5),
+  ];
+  localStorage.setItem('fb-rating-history', JSON.stringify(h));
+});
+await openProfile(cy);
+const play = await cy.textContent('[data-stats]');
+ok(play.includes('As declarermade 1 of 2'), `declarer: "${play}"`);
+ok(play.includes('Defendingbeat 1 of 1'), 'defender, without the bot-played hand');
+ok(play.includes('As partnerwon 1 of 1'), 'partner');
+ok(play.includes('Bot played1 hand'), 'bot-played hands counted apart');
+ok(!play.includes('%'), 'no percentages from so few hands');
+ok(play.includes('Best hand+11'), 'best hand');
+const width = await cy.$eval('[data-stats]', (e) => e.scrollWidth <= e.clientWidth + 1);
+ok(width, 'fits at 390 px');
+if (shots) await cy.locator('#profile-dialog').screenshot({ path: 'docs/board/your-play-390.png' });
 
 ok(errors.length === 0, `page errors: ${errors.join('; ')}`);
 console.log('BOARD OK');

@@ -97,3 +97,63 @@ export function notRatedText(reason) {
   if (reason === 'network') return "Not rated: players on the same network aren't rated against each other.";
   return '';
 }
+
+/**
+ * The player's role in a finished hand, from its result and view: 'declarer', 'partner' (on the
+ * declaring side, not the declarer) or 'defender'. Null when it can't be told.
+ */
+export function roleIn(view, seat) {
+  const r = view?.result;
+  if (!r || seat == null) return null;
+  if (view.declarer === seat) return 'declarer';
+  if (r.declarerSide.includes(seat)) return 'partner';
+  if (r.defenders?.includes(seat)) return 'defender';
+  return null;
+}
+
+/** Whether the bot made any of this seat's moves this hand (turn clock or away; server botMoves). */
+export function botPlayedFor(view, seat, botMoves) {
+  if (!botMoves || !view?.events) return false;
+  return Object.keys(botMoves).some((i) => view.events[Number(i)]?.player === seat);
+}
+
+const ROLES = ['declarer', 'partner', 'defender'];
+export const STATS_PCT_FROM = 10; // fewer than this and a fact shows "3 of 4", never "75%"
+
+/** "3 of 4", or "12 of 20 (60%)" once there are enough hands for a percentage to mean something. */
+export function countText(n, of) {
+  return of < STATS_PCT_FROM ? `${n} of ${of}` : `${n} of ${of} (${Math.round((100 * n) / of)}%)`;
+}
+
+/**
+ * Personal stats from the device's rating history. Hands where the bot made any of the player's moves
+ * (timed out, or away) count in the totals and the rating, but not in the role figures: they weren't
+ * the player's play, so they're counted separately as `botHands`. Entries from before roles were
+ * recorded count by side only (`declaringOld`, or as defender).
+ */
+export function stats(history) {
+  if (!history.length) return null;
+  const out = {
+    hands: history.length,
+    wins: history.filter((e) => e.won).length,
+    declarer: { n: 0, of: 0 }, // contracts made as declarer
+    partner: { n: 0, of: 0 }, // hands won as the partner
+    defender: { n: 0, of: 0 }, // contracts beaten
+    declaringOld: { n: 0, of: 0 }, // older entries: on the declaring side, role unknown
+    botHands: 0,
+    avgDelta: Math.round((10 * history.reduce((s, e) => s + e.delta, 0)) / history.length) / 10,
+    best: null,
+  };
+  for (const e of history) {
+    if (!out.best || e.delta > out.best.delta) out.best = { delta: e.delta, bid: e.bid };
+    if (e.bot === true) {
+      out.botHands++;
+      continue;
+    }
+    const role = ROLES.includes(e.role) ? e.role : e.declaring ? null : 'defender';
+    const bucket = role ? out[role] : out.declaringOld;
+    bucket.of++;
+    if (e.won) bucket.n++;
+  }
+  return out;
+}
