@@ -2,7 +2,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { readHistory, addHand, summarize, sparkline, whyText, notRatedText, HELD_TEXT, HISTORY_LIMIT } from '../web/profile.js';
+import { readHistory, addHand, summarize, sparkline, whyText, notRatedText, HELD_TEXT, HISTORY_LIMIT, stats, countText, roleIn, botPlayedFor, STATS_PCT_FROM } from '../web/profile.js';
 
 const e = (n, rating, delta, won = delta > 0) => ({ id: `ROOM1:${n}`, at: n, rating, games: n, delta, bid: '2S', won, declaring: n % 2 === 0 });
 
@@ -67,5 +67,62 @@ describe('why a rating moved (result card line)', () => {
     assert.match(notRatedText('network'), /same network/);
     assert.equal(notRatedText('late'), '', "nothing for a hand that wasn't yours");
     assert.equal(notRatedText(null), '');
+  });
+});
+
+describe('your play (personal stats)', () => {
+  const h = (o) => ({ id: `R:${Math.random()}`, at: 1, rating: 1200, games: 1, delta: 5, bid: '2H', won: true, declaring: false, ...o });
+
+  test('nothing to show without history', () => {
+    assert.equal(stats([]), null);
+  });
+
+  test('roles: made as declarer, won as partner, beaten as defender', () => {
+    const st = stats([
+      h({ role: 'declarer', won: true, declaring: true }),
+      h({ role: 'declarer', won: false, declaring: true, delta: -8 }),
+      h({ role: 'partner', won: true, declaring: true }),
+      h({ role: 'defender', won: true }),
+      h({ role: 'defender', won: false, delta: -3 }),
+    ]);
+    assert.deepEqual([st.declarer, st.partner, st.defender], [{ n: 1, of: 2 }, { n: 1, of: 1 }, { n: 1, of: 2 }]);
+    assert.equal(st.hands, 5);
+    assert.equal(st.wins, 3);
+    assert.equal(st.avgDelta, 0.8);
+    assert.deepEqual(st.best, { delta: 5, bid: '2H' });
+  });
+
+  test('hands the bot played for you count in the totals, not in the role figures', () => {
+    const st = stats([h({ role: 'declarer', won: true, declaring: true }), h({ role: 'declarer', won: true, declaring: true, bot: true }), h({ role: 'defender', won: false, bot: true })]);
+    assert.deepEqual(st.declarer, { n: 1, of: 1 });
+    assert.deepEqual(st.defender, { n: 0, of: 0 });
+    assert.equal(st.botHands, 2);
+    assert.equal(st.hands, 3, 'still rated hands');
+  });
+
+  test('older entries without a role count by side only', () => {
+    const st = stats([h({ declaring: true, won: true }), h({ declaring: false, won: true })]);
+    assert.deepEqual(st.declaringOld, { n: 1, of: 1 });
+    assert.deepEqual(st.defender, { n: 1, of: 1 });
+    assert.deepEqual(st.declarer, { n: 0, of: 0 });
+  });
+
+  test(`honest about small numbers: counts under ${STATS_PCT_FROM}, a percentage from then on`, () => {
+    assert.equal(countText(3, 4), '3 of 4');
+    assert.equal(countText(9, STATS_PCT_FROM - 1), `9 of ${STATS_PCT_FROM - 1}`);
+    assert.equal(countText(6, 10), '6 of 10 (60%)');
+  });
+
+  test('role and bot-played are read from the finished hand', () => {
+    const view = { declarer: 0, result: { declarerSide: [0, 2], defenders: [1, 3] }, events: [{ type: 'bid', player: 1 }, { type: 'play', player: 2 }] };
+    assert.equal(roleIn(view, 0), 'declarer');
+    assert.equal(roleIn(view, 2), 'partner');
+    assert.equal(roleIn(view, 3), 'defender');
+    assert.equal(roleIn({ ...view, result: null }, 0), null);
+    assert.equal(botPlayedFor(view, 2, { 1: 'timeout' }), true);
+    assert.equal(botPlayedFor(view, 1, { 1: 'timeout' }), false);
+    assert.equal(botPlayedFor(view, 1, null), false);
+    const alone = { declarer: 1, result: { declarerSide: [1], defenders: [0, 2, 3] } };
+    assert.equal(roleIn(alone, 1), 'declarer', 'playing alone is still declaring');
   });
 });

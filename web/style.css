@@ -956,3 +956,9 @@ body.conn-lost #hand, body.conn-lost #panel { opacity: 0.45; pointer-events: non
 }
 .tag-bot { margin-left: 6px; font-size: 0.75rem; background: var(--paper-2); color: var(--text); }
 .slot-bot { position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); white-space: nowrap; }
+
+/* ---------- My profile: your play ---------- */
+.profile-stats dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 14px; margin: 0 0 10px; }
+.profile-stats dl > div { display: flex; flex-direction: column; }
+.profile-stats dt { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-2); }
+.profile-stats dd { margin: 0; font-weight: 600; }

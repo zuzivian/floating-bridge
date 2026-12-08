@@ -28,7 +28,7 @@ import { REACTIONS, REACTION_SHOW_MS } from '../engine/reactions.js';
 
 const WEEKLY_MIN_HANDS = 5; // as server/ratings.js
 import { shouldAutoSit, chooseSeat, afterSeatTaken, isFree, joinedText, LOST_SEAT_TEXT } from './autosit.js';
-import { HISTORY_KEY, readHistory, addHand, summarize, sparkline, whyText, notRatedText } from './profile.js';
+import { HISTORY_KEY, readHistory, addHand, summarize, sparkline, whyText, notRatedText, stats, countText, roleIn, botPlayedFor } from './profile.js';
 import { ROOM_SERVER_URL } from './config.js';
 import { shouldShowInstallHint, shouldKeepAwake } from './install.js';
 
@@ -1782,8 +1782,27 @@ function recordRatedHand(m) {
     bid: res.bid,
     won: res.winners.includes(m.you),
     declaring: res.declarerSide.includes(m.you),
+    role: roleIn(m.view, m.you),
+    bot: botPlayedFor(m.view, m.you, m.botMoves), // the bot made a move for you (timed out or away)
   });
   store.set(HISTORY_KEY, JSON.stringify(history));
+}
+
+/** "Your play": made as declarer, won as partner, beaten as defender, and the rest, from this device's history. */
+function statsEl(st, sign) {
+  if (!st) return '';
+  const row = (label, value, title) => el('div', { title }, el('dt', {}, label), el('dd', {}, value));
+  const rows = [
+    row('Hands won', countText(st.wins, st.hands), 'Rated hands your side won'),
+    st.declarer.of ? row('As declarer', `made ${countText(st.declarer.n, st.declarer.of)}`, 'Contracts you won the auction for and made') : '',
+    st.partner.of ? row('As partner', `won ${countText(st.partner.n, st.partner.of)}`, "Hands where your card was called and your side made it") : '',
+    st.defender.of ? row('Defending', `beat ${countText(st.defender.n, st.defender.of)}`, 'Contracts you defended against and beat') : '',
+    st.declaringOld.of ? row('Declaring side', `won ${countText(st.declaringOld.n, st.declaringOld.of)}`, 'Older hands, from before declarer and partner were told apart') : '',
+    row('Average change', sign(st.avgDelta), 'Rating change per rated hand, on average'),
+    st.best ? row('Best hand', el('span', {}, sign(Math.round(st.best.delta)), ' · ', bidLabel(st.best.bid)), 'Your biggest gain from one hand') : '',
+    st.botHands ? row('Bot played', `${plural(st.botHands, 'hand')}`, 'Hands where the bot made a move for you (timed out or away): not counted in the figures above') : '',
+  ];
+  return el('div', { class: 'profile-stats', 'data-stats': '' }, el('h3', { class: 'result-h' }, 'Your play'), el('dl', {}, rows));
 }
 
 function openProfile() {
@@ -1816,6 +1835,7 @@ function openProfile() {
       sp
         ? el('figure', { class: 'profile-spark' }, svgSpark(sp, history.length), el('figcaption', { class: 'muted' }, `Last ${history.length} rated hands: ${sum.start} → ${sum.rating} (${sign(sum.change)})`))
         : '',
+      statsEl(stats(history), sign),
       el('h3', { class: 'result-h' }, 'Recent hands'),
       el(
         'ol',

@@ -176,3 +176,9 @@ One line per real tradeoff. Newest at the bottom.
   - Everyone at the table sees the clock on the active seat. In the last 15 seconds an amber ring empties, or a plain number shows under reduce motion. The person whose move it is hears "10 seconds" once.
   - A move the bot made for a person is labelled for everyone: "played by the bot (timed out)" or "(away)". The label shows in the auction, on the card in the trick and in the read-out. It's keyed by event index, which runs through the whole hand, so a redeal can't mislabel a move.
   - No extra push notifications. The existing "your turn" push is unchanged.
+- 2026-12-08 · "Your play" in My profile (personal stats):
+  - It's built only from the device's own rating history, so there's no server change and no new data leaves the device. Each new history entry also records the player's `role` (declarer, partner or defender, from the finished hand) and `bot` (whether the bot made any of their moves that hand, from #65's `botMoves`).
+  - It shows hands won, contracts made as declarer, hands won as partner, contracts beaten as defender, the average change per hand and the best hand.
+  - Hands the bot played for you (timed out, or away) count in the totals and the rating, because they really were rated. They're left out of the role figures and shown apart as "Bot played", since they weren't your play.
+  - Small numbers are shown honestly: below 10 hands a fact reads "3 of 4", never "75%".
+  - Entries from before roles were recorded count by side only, as "Declaring side" or as defender. They're never guessed into declarer or partner.
