@@ -922,3 +922,11 @@ body.conn-lost #hand, body.conn-lost #panel { opacity: 0.45; pointer-events: non
 @media (prefers-reduced-motion: reduce) {
   .react-bubble { animation: none; }
 }
+
+/* ---------- leaderboard: all time / this week ---------- */
+.board-tabs { display: flex; gap: 6px; margin: 8px 0; }
+.board-tabs button { padding: 6px 12px; }
+.board-tabs button[aria-pressed='true'] { background: var(--amber); }
+.board-hands { font-size: 0.85rem; }
+.board-last { margin-top: 6px; font-size: 0.9rem; }
+.board-weekly .board-list li { grid-template-columns: 2em 1fr auto auto auto; }

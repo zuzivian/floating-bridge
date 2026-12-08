@@ -2,7 +2,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { RatingStore, memoryStorage, playerKey, REPORTS_TO_HIDE } from '../server/ratings.js';
+import { RatingStore, memoryStorage, playerKey, REPORTS_TO_HIDE, WEEKLY_MIN_HANDS, weekOf, weekStart } from '../server/ratings.js';
 import { PROVISIONAL_GAMES } from '../engine/rating.js';
 import worker, { RatingsDO, LimiterDO } from '../server/worker.js';
 import { clientKey, reporterKeys, rotateSalts } from '../server/limiter.js';
@@ -232,5 +232,96 @@ describe('reporter keys: HMAC under a secret, rotating salt', () => {
     assert.ok(!JSON.stringify(reports).includes('203.0.113'));
     const bad = await ratingsDO.fetch(new Request('https://ratings/report', { method: 'POST', body: JSON.stringify({ nick: 'Eve', by: 'forged' }) }));
     assert.equal(bad.status, 400, 'a caller-supplied reporter key is refused');
+  });
+});
+
+describe('this week\'s board', () => {
+  const DAY = 86_400_000;
+  const MON = weekStart(2900); // a Monday, 00:00 UTC
+  const won = { bid: '4S', declarerSide: [0, 2], defenders: [1, 3], needed: 10, declarerTricks: 10, made: true };
+  const lost = { ...won, declarerTricks: 8, made: false };
+
+  test('weeks run from Monday 00:00 UTC', () => {
+    assert.equal(new Date(MON).getUTCDay(), 1);
+    assert.equal(new Date(MON).getUTCHours(), 0);
+    assert.equal(weekOf(MON), 2900);
+    assert.equal(weekOf(MON - 1), 2899, 'Sunday night is last week');
+    assert.equal(weekOf(MON + 7 * DAY - 1), 2900);
+  });
+
+  test('only listed players are counted, from when they join; the board needs a few hands and an established rating', async () => {
+    const storage = memoryStorage();
+    const store = new RatingStore(storage);
+    for (let i = 0; i < PROVISIONAL_GAMES; i++) await store.rateHand(K, i % 2 ? won : lost, MON + i);
+    assert.equal((await storage.get(['weekly'])).get('weekly'), undefined, 'nobody listed: nothing stored');
+    await store.setListing(K[0], { nick: 'Ana', listed: true });
+    await store.setListing(K[1], { nick: 'Bo', listed: true });
+    let gained = 0;
+    for (let i = 0; i < WEEKLY_MIN_HANDS - 1; i++) gained += (await store.rateHand(K, won, MON + DAY + i)).byKey[K[0]].delta;
+    assert.deepEqual((await store.weeklyBoard(MON + DAY)).board, [], `fewer than ${WEEKLY_MIN_HANDS} hands: not yet`);
+    gained += (await store.rateHand(K, won, MON + DAY + 9)).byKey[K[0]].delta;
+    const wk = await store.weeklyBoard(MON + 2 * DAY);
+    assert.deepEqual(wk.board.map((e) => e.nick), ['Ana', 'Bo'], 'by rating gained this week');
+    assert.equal(wk.board[0].gain, Math.round(gained));
+    assert.equal(wk.board[0].hands, WEEKLY_MIN_HANDS);
+    assert.ok(wk.board[1].gain < 0);
+    assert.equal(wk.since, MON);
+    const stored = (await storage.get(['weekly'])).get('weekly');
+    assert.deepEqual(Object.keys(stored[2900]).sort(), [K[0], K[1]].sort(), 'unlisted players (K2, K3) are never stored');
+    assert.ok(!JSON.stringify(wk).includes('p:'), 'no player keys in the answer');
+  });
+
+  test('held hands (the farming guard) do not count', async () => {
+    const store = new RatingStore(memoryStorage());
+    for (let i = 0; i < PROVISIONAL_GAMES; i++) await store.rateHand(K, i % 2 ? won : lost, MON + i);
+    await store.setListing(K[0], { nick: 'Ana', listed: true });
+    // Ana and Bo alone with bots, Ana winning every time, until the pair is held.
+    const two = [K[0], K[1], null, null];
+    let counted = 0;
+    let heldSeen = 0;
+    for (let i = 0; i < 40; i++) {
+      const { byKey, why } = await store.rateHand(two, won, MON + DAY + i);
+      if (why.held[0]) heldSeen++;
+      else counted++;
+      assert.equal(why.held[0] ? byKey[K[0]].delta : 'n/a', why.held[0] ? 0 : 'n/a');
+    }
+    assert.ok(heldSeen > 0, 'the guard engaged');
+    const [row] = (await store.weeklyBoard(MON + DAY)).board;
+    assert.equal(row.hands, counted, 'only the hands that moved the rating');
+  });
+
+  test('two weeks at most: older weeks are dropped; last week\'s top three are shown', async () => {
+    const storage = memoryStorage();
+    const store = new RatingStore(storage);
+    for (let i = 0; i < PROVISIONAL_GAMES; i++) await store.rateHand(K, i % 2 ? won : lost, MON + i);
+    await store.setListing(K[0], { nick: 'Ana', listed: true });
+    for (let i = 0; i < WEEKLY_MIN_HANDS; i++) await store.rateHand(K, won, MON + DAY + i);
+    const next = MON + 7 * DAY;
+    const w = await store.weeklyBoard(next + DAY);
+    assert.deepEqual(w.board, [], 'a new week starts empty');
+    assert.deepEqual(w.lastWeek.map((e) => e.nick), ['Ana'], "last week's top three");
+    await store.rateHand(K, won, next + 2 * 7 * DAY);
+    assert.deepEqual(Object.keys((await storage.get(['weekly'])).get('weekly')), ['2903'], 'weeks before last are gone');
+  });
+
+  test('leaving the board deletes your weekly numbers; hidden nicknames are not shown', async () => {
+    const storage = memoryStorage();
+    const store = new RatingStore(storage);
+    for (let i = 0; i < PROVISIONAL_GAMES; i++) await store.rateHand(K, i % 2 ? won : lost, MON + i);
+    await store.setListing(K[0], { nick: 'Ana', listed: true });
+    await store.setListing(K[1], { nick: 'Rude', listed: true });
+    for (let i = 0; i < WEEKLY_MIN_HANDS; i++) await store.rateHand(K, won, MON + DAY + i);
+    await store.resolve('Rude', 'hide');
+    assert.deepEqual((await store.weeklyBoard(MON + DAY)).board.map((e) => e.nick), ['Ana']);
+    await store.setListing(K[0], { listed: false });
+    const stored = (await storage.get(['weekly'])).get('weekly');
+    assert.ok(!JSON.stringify(stored).includes(K[0]), 'gone from storage, not just hidden');
+  });
+
+  test('the leaderboard route returns both boards', async () => {
+    const { env } = envWith();
+    const res = await (await call(env, 'GET', '/api/leaderboard')).json();
+    assert.deepEqual(res.board, []);
+    assert.deepEqual(Object.keys(res.weekly).sort(), ['board', 'lastWeek', 'since']);
   });
 });

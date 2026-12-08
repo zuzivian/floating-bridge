@@ -25,6 +25,16 @@ export function playerKey(pid) {
 
 const fresh = () => ({ rating: START_RATING, games: 0 });
 
+// The weekly board: UTC weeks from Monday 00:00. Day 0 (1 Jan 1970) was a Thursday.
+const DAY_MS = 86_400_000;
+export const WEEKLY_MIN_HANDS = 5; // a week's place needs a few hands, not one lucky one
+export const weekOf = (now) => Math.floor((Math.floor(now / DAY_MS) + 3) / 7);
+export const weekStart = (week) => (week * 7 - 3) * DAY_MS;
+/** Keep only this week and last week. */
+function pruneWeeks(weekly, week) {
+  return Object.fromEntries(Object.entries(weekly).filter(([w]) => Number(w) === week || Number(w) === week - 1));
+}
+
 // Farming guard (see rateHand): how much rating may move one way between two people in a day.
 export const PAIR_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const PAIR_FLOW_MAX = 150;
@@ -114,6 +124,8 @@ export class RatingStore {
       writes[k] = r;
       out[k] = { ...r, delta: r.rating - before[k].rating };
     });
+    const weekly = await this.addWeekly(out, held, clean, now);
+    if (weekly) writes.weekly = weekly;
     await this.storage.put(writes);
     await this.refreshBoard(Object.fromEntries(Object.entries(out).map(([k, r]) => [k, r])));
     return { byKey: out, why };
@@ -144,13 +156,55 @@ export class RatingStore {
     if (changed) await this.storage.put({ board });
   }
 
+  // ---------- this week's board (opt-in, like the all-time board) ----------
+  //
+  // Stored as 'weekly': { [week]: { [playerKey]: { gain, hands } } } for listed players only, this UTC
+  // week (from Monday) and last week; anything older is dropped on each write. Held hands (the farming
+  // guard) don't count. Leaving the board deletes the player's entries.
+
+  /** The new 'weekly' object after a rated hand, or null when no listed player was rated. */
+  async addWeekly(out, held, clean, now) {
+    const board = await this.boardIndex();
+    const counted = clean.map((k, i) => (k && board[k] && !held[i] && out[k] ? k : null)).filter(Boolean);
+    if (!counted.length) return null;
+    const week = weekOf(now);
+    const weekly = pruneWeeks((await this.storage.get(['weekly'])).get('weekly') || {}, week);
+    const cur = (weekly[week] ??= {});
+    for (const k of counted) {
+      const e = (cur[k] ??= { gain: 0, hands: 0 });
+      e.gain += out[k].delta;
+      e.hands += 1;
+    }
+    return weekly;
+  }
+
+  /**
+   * This week's board: listed, established players with at least WEEKLY_MIN_HANDS rated hands this
+   * week, by rating gained; plus last week's top three. Nicknames and numbers only.
+   */
+  async weeklyBoard(now, limit = BOARD_SHOW) {
+    const week = weekOf(now);
+    const [board, hiddenList, weeklyRaw] = await Promise.all([this.boardIndex(), this.storage.get(['hiddenNicks']).then((m) => m.get('hiddenNicks') || []), this.storage.get(['weekly']).then((m) => m.get('weekly') || {})]);
+    const hidden = new Set(hiddenList);
+    const rows = (w) =>
+      Object.entries(weeklyRaw[w] || {})
+        .map(([k, e]) => ({ e, b: board[k] }))
+        .filter(({ e, b }) => b && b.games >= PROVISIONAL_GAMES && e.hands >= WEEKLY_MIN_HANDS && !hidden.has(b.nick.toLowerCase()))
+        .sort((x, y) => y.e.gain - x.e.gain || y.e.hands - x.e.hands)
+        .map(({ e, b }, i) => ({ rank: i + 1, nick: b.nick, gain: Math.round(e.gain), hands: e.hands }));
+    return { since: weekStart(week), board: rows(week).slice(0, limit), lastWeek: rows(week - 1).slice(0, 3) };
+  }
+
   /** List (or unlist) a player under a nickname. Returns { ok, nick } or { ok: false, error }. */
   async setListing(key, { nick, listed }) {
     if (!cleanKey(key)) return { ok: false, error: 'Bad player' };
     const board = await this.boardIndex();
     if (!listed) {
       delete board[key];
-      await this.storage.put({ board });
+      // Their weekly numbers go too: only listed players are counted at all.
+      const weekly = (await this.storage.get(['weekly'])).get('weekly') || {};
+      for (const w of Object.values(weekly)) delete w[key];
+      await this.storage.put({ board, weekly });
       return { ok: true, listed: false };
     }
     const n = tidyName(nick);
@@ -187,7 +241,6 @@ export class RatingStore {
       .map((e, i) => ({ rank: i + 1, nick: e.nick, rating: Math.round(e.rating), games: e.games }));
   }
 
-  /** A report about a nickname on the board. `by` is a hashed client address (one report each). */
   /**
    * A report from a client address: keyed at once under this store's secret salts (reporterKeys,
    * rotated each UTC day; today's and yesterday's kept in storage as 'reporterSalts'), then filed. The

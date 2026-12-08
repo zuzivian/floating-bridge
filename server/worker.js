@@ -414,7 +414,7 @@ export class RatingsDO {
     if (url.pathname === '/lookup' && Array.isArray(body?.keys)) out = await this.store.lookup(body.keys.slice(0, 4));
     else if (url.pathname === '/rate' && Array.isArray(body?.seats) && body.seats.length === 4 && body.result) out = await this.store.rate(body.seats, body.result);
     else if (url.pathname === '/rateHand' && Array.isArray(body?.seats) && body.seats.length === 4 && body.result) out = await this.store.rateHand(body.seats, body.result);
-    else if (url.pathname === '/board') out = { board: await this.store.board() };
+    else if (url.pathname === '/board') out = { board: await this.store.board(), weekly: await this.store.weeklyBoard(now) };
     else if (url.pathname === '/listing' && body?.key) out = await this.store.listing(body.key);
     else if (url.pathname === '/setListing' && body?.key) out = await this.store.setListing(body.key, body);
     else if (url.pathname === '/report' && typeof body?.ip === 'string') out = await this.store.reportFrom({ nick: body.nick, reason: body.reason }, body.ip, now);

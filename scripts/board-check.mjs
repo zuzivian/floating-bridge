@@ -5,10 +5,12 @@
 //   nickname, highlighted; Leave works.
 // - With no history on the device, My profile shows the server's rating instead of "No rating yet".
 // - Another player can report you: pick a reason, send, "Thanks: reported."
+// - "This week" shows rating gained since Monday, counted only from when you joined the board.
 import { createRequire } from 'node:module';
 import { startServer } from '../server/local.js';
 import { playerKey } from '../server/ratings.js';
 import { PROVISIONAL_GAMES } from '../engine/rating.js';
+import { WEEKLY_MIN_HANDS } from '../server/ratings.js';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const ok = (cond, what) => {
@@ -71,6 +73,19 @@ ok(txt.includes("You're on the board as Ana the Bold"), `joined: ${txt.slice(0, 
 ok((await ana.locator('#leaderboard .board-list li.me').count()) === 1, 'own row highlighted');
 ok((await ana.locator('#leaderboard .board-list li.me .board-report').count()) === 0, 'no Report button on your own row');
 if (shots) await ana.locator('#profile-dialog').screenshot({ path: 'docs/board/profile-board-390.png' });
+
+// This week: empty until Ana (now listed) plays a few more rated hands; then she's on it.
+await ana.click('[data-board="week"]');
+ok((await ana.getAttribute('[data-board="week"]', 'aria-pressed')) === 'true', 'This week selected');
+ok((await ana.textContent('[data-weekly]')).includes('Nobody yet this week'), 'hands before joining do not count');
+for (let i = 0; i < WEEKLY_MIN_HANDS; i++) await ratings.rateHand([playerKey(pid), others[0], others[1], others[2]], res, Date.now());
+await ana.keyboard.press('Escape');
+await openProfile(ana);
+const week = await ana.textContent('[data-weekly]');
+ok(/Ana the Bold.*\+\d+.*5 hands/.test(week), `this week: "${week}"`);
+ok((await ana.locator('[data-weekly] li.me').count()) === 1, 'own row highlighted this week too');
+if (shots) await ana.locator('#profile-dialog').screenshot({ path: 'docs/board/weekly-390.png' });
+await ana.click('[data-board="all"]');
 
 const bo = await open('Bo');
 await openProfile(bo);
