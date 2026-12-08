@@ -86,7 +86,7 @@ describe('joining and seats', () => {
     assert.equal(a.last('welcome').seat, null);
     a.say({ t: 'sit', seat: 2 });
     assert.equal(a.last().you, 2);
-    assert.deepEqual(a.last().roster[2], { name: 'Ana', human: true, connected: true, bot: false, open: false, rating: null, botInMs: null });
+    assert.deepEqual(a.last().roster[2], { name: 'Ana', human: true, connected: true, bot: false, idle: false, open: false, rating: null, botInMs: null });
     assert.equal(a.last().roster[0].bot, true);
 
     const b = client(room, 2);

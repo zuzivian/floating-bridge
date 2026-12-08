@@ -21,6 +21,11 @@ import { isReaction, REACTION_GAP_MS } from '../engine/reactions.js';
 export const BOT_DELAY_MS = 800;
 export const TRICK_PAUSE_MS = 1500;
 export const ABANDON_MS = 90_000;
+// Turn clock: a person who is here but doesn't act within this long has the bot make that one move;
+// after TIMEOUTS_TO_AWAY in a row the bot plays their seat until they act again (DECISIONS.md).
+export const TURN_SECS_DEFAULT = 45;
+export const TURN_SECS_CHOICES = [0, 30, 45, 90]; // 0: off (friend rooms only)
+export const TIMEOUTS_TO_AWAY = 2;
 // The most recent owners of given-away seats remembered, to tell them on their return.
 const LOST_SEATS_MAX = 8;
 // Quick-match tables deal by themselves this long after someone sits down (or after a hand ends), with bots in any empty seats.
@@ -54,6 +59,7 @@ function cleanConfig(cfg = {}) {
   if (['declarer', 'left'].includes(cfg.noTrumpLeader)) out.noTrumpLeader = cfg.noTrumpLeader;
   if (typeof cfg.revealWhenDefendersNeedOne === 'boolean') out.revealWhenDefendersNeedOne = cfg.revealWhenDefendersNeedOne;
   if (['hands', 'points'].includes(cfg.scoring)) out.scoring = cfg.scoring;
+  if (TURN_SECS_CHOICES.includes(cfg.turnSecs)) out.turnSecs = cfg.turnSecs;
   return out;
 }
 
@@ -174,6 +180,7 @@ export class Room {
   isBotSeat(i, now) {
     const s = this.data.seats[i];
     if (!s) return true;
+    if (s.idleAway) return true; // timed out twice in a row: the bot plays until they act
     if (this.isConnected(s.token)) return false;
     return s.disconnectedAt != null && now - s.disconnectedAt >= this.abandonMs(s);
   }
@@ -224,7 +231,12 @@ export class Room {
 
     const seat = this.seatOf(c.token);
     const d = this.data;
+    // Any word from a seat's player (bar a visibility report) means they're at the screen again.
+    if (seat !== null && msg.t !== 'visible' && msg.t !== 'react') this.backAtTable(seat);
     switch (msg.t) {
+      case 'back':
+        if (seat === null) return reply({ t: 'error', message: 'You are not seated' });
+        break;
       case 'sit': {
         const i = msg.seat;
         if (!Number.isInteger(i) || i < 0 || i > 3) return reply({ t: 'error', message: 'Bad seat' });
@@ -312,6 +324,8 @@ export class Room {
     if (seat !== null) {
       const s = this.data.seats[seat];
       s.disconnectedAt = null; // reclaim
+      // A fresh turn clock: time spent reconnecting isn't counted against them (the disconnect path had it).
+      if (this.data.clock?.seat === seat) this.data.clock = null;
       if (c.net) s.net = c.net; // the network they're on now
       if (!s.pkey && c.pkey) {
         s.pkey = this.freeKey(c.pkey);
@@ -444,6 +458,8 @@ export class Room {
     d.ratedSeats = d.seats.map((s, i) => (d.netHeld[i] ? null : s?.pkey ?? null));
     d.botDueAt = now + BOT_DELAY_MS;
     d.autoDealAt = null;
+    d.clock = null;
+    d.botMoves = { hand: d.handNo, events: {} };
   }
 
   // ---------- the public lobby ----------
@@ -484,6 +500,62 @@ export class Room {
   // ---------- bots and timers ----------
 
   /** The next action a bot-controlled seat would take now, if any. */
+  // ---------- the turn clock ----------
+
+  /** This table's seconds per move: quick tables always the default; friend rooms may choose, or 0 for off. */
+  turnSecs() {
+    const d = this.data;
+    if (d.quick) return TURN_SECS_DEFAULT;
+    return TURN_SECS_CHOICES.includes(d.config.turnSecs) ? d.config.turnSecs : TURN_SECS_DEFAULT;
+  }
+
+  /**
+   * Keep `clock` ({ seat, key, at }) on the person whose turn it is: a new deadline for each new move
+   * to make, none for bots, away seats, or someone whose socket has dropped (the 90 s disconnect path
+   * handles them, so the two never both act).
+   */
+  scheduleTurnClock(now) {
+    const d = this.data;
+    const g = d.game;
+    const t = g && g.phase !== 'done' ? g.turn : null;
+    const secs = this.turnSecs();
+    if (t === null || t === undefined || !secs || !d.seats[t] || this.isBotSeat(t, now) || !this.isConnected(d.seats[t].token)) {
+      d.clock = null;
+      return;
+    }
+    const key = `${d.handNo}:${g.events.length}`;
+    if (d.clock?.key !== key || d.clock.seat !== t) d.clock = { seat: t, key, at: now + secs * 1000 };
+  }
+
+  /** The clock, if it has run out on a person who is still here and still to act. */
+  clockExpired(now) {
+    const d = this.data;
+    const c = d.clock;
+    if (!c || now < c.at || !d.game || d.game.phase === 'done' || d.game.turn !== c.seat) return null;
+    const s = d.seats[c.seat];
+    if (!s || this.isBotSeat(c.seat, now) || !this.isConnected(s.token)) return null;
+    return c;
+  }
+
+  /** Someone at a seat said something: they're back, so the bot stops playing for them. */
+  backAtTable(seat) {
+    const s = this.data.seats[seat];
+    if (!s) return;
+    s.timeouts = 0;
+    s.idleAway = false;
+  }
+
+  /**
+   * Remember a move the bot made on a person's behalf, so the table can label it ('timeout': the turn
+   * clock ran out; 'bot': the seat was away). Kept per hand, by the index of the event the move adds
+   * (events run through the whole hand, redeals included, so an index never means two moves).
+   */
+  markBotMove(a, reason) {
+    const d = this.data;
+    if (!d.botMoves || d.botMoves.hand !== d.handNo) d.botMoves = { hand: d.handNo, events: {} };
+    d.botMoves.events[d.game.events.length] = reason;
+  }
+
   pendingBotAction(now) {
     const g = this.data.game;
     if (!g || g.phase === 'done') return null;
@@ -510,12 +582,28 @@ export class Room {
       this.broadcast(now);
       return { changed: true, expired: false };
     }
+    const timedOut = this.clockExpired(now);
+    if (timedOut) {
+      const seat = timedOut.seat;
+      const a = botAction(playerView(d.game, seat));
+      d.clock = null;
+      if (a) {
+        this.markBotMove(a, 'timeout');
+        this.apply(a, now);
+        const s = d.seats[seat];
+        s.timeouts = (s.timeouts || 0) + 1;
+        if (s.timeouts >= TIMEOUTS_TO_AWAY) s.idleAway = true;
+        this.broadcast(now);
+        return { changed: true, expired: false };
+      }
+    }
     if (d.botDueAt != null && now < d.botDueAt) return { changed: false, expired: false };
     const a = this.pendingBotAction(now);
     if (!a) {
       d.botDueAt = null;
       return { changed: false, expired: false };
     }
+    if (d.seats[a.player]) this.markBotMove(a, 'bot'); // a person's seat, played by the bot while they're away
     this.apply(a, now);
     this.broadcast(now);
     return { changed: true, expired: false };
@@ -526,6 +614,7 @@ export class Room {
     const d = this.data;
     const times = [];
     if (d.autoDealAt != null) times.push(d.autoDealAt);
+    if (d.clock) times.push(d.clock.at);
     if (this.pendingBotAction(now)) times.push(d.botDueAt ?? now);
     for (const s of d.seats) {
       if (s && s.disconnectedAt != null && !this.isConnected(s.token)) {
@@ -545,6 +634,7 @@ export class Room {
       human: !!s,
       connected: s ? this.isConnected(s.token) : false,
       bot: this.isBotSeat(i, now),
+      idle: !!s?.idleAway, // timed out twice: the bot plays until they're back
       open: this.isOpenSeat(i, now), // anyone may sit here now (empty, or abandoned between hands)
       rating: s?.rating ?? null, // { rating, games } once known; never the player ID
       // A person who has dropped out: how long until a bot plays for them (counted down by the page).
@@ -585,6 +675,10 @@ export class Room {
         autoDealInMs: d.autoDealAt == null ? null : Math.max(0, d.autoDealAt - now),
         lookingForMs: d.waitingSince == null ? null : Math.max(0, now - d.waitingSince),
       },
+      // Everyone sees the turn clock, so nobody is surprised when it runs out.
+      clock: d.clock && d.game && d.game.phase !== 'done' ? { seat: d.clock.seat, inMs: Math.max(0, d.clock.at - now), secs: this.turnSecs() } : null,
+      // Moves the bot made for a person this hand, by event index: 'timeout' or 'bot' (seat away).
+      botMoves: d.botMoves && d.botMoves.hand === d.handNo ? d.botMoves.events : null,
       pushOn: you !== null && !!d.seats[you]?.push, // whether your seat has notifications on (never the subscription itself)
       view: d.game ? playerView(d.game, spectatorView ? null : you) : null,
       // What a newcomer inherited: the seat's place in the running match (DECISIONS.md).
@@ -625,6 +719,7 @@ export class Room {
 
   broadcast(now) {
     this.scheduleAutoDeal(now);
+    this.scheduleTurnClock(now);
     this.queueTurnPush(now);
     this.data.seq += 1;
     for (const c of this.conns.values()) {

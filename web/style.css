@@ -930,3 +930,29 @@ body.conn-lost #hand, body.conn-lost #panel { opacity: 0.45; pointer-events: non
 .board-hands { font-size: 0.85rem; }
 .board-last { margin-top: 6px; font-size: 0.9rem; }
 .board-weekly .board-list li { grid-template-columns: 2em 1fr auto auto auto; }
+
+/* ---------- turn clock and bot-made moves ---------- */
+.turn-clock {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.9em;
+  padding: 1px 6px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper-2);
+  color: var(--text);
+  font-family: 'Inter', system-ui, sans-serif;
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+/* The last 15 seconds: an amber ring that empties as time runs out. */
+.turn-clock.urgent {
+  background: conic-gradient(var(--amber) calc(var(--left) * 360deg), var(--paper-2) 0) padding-box, var(--ink) border-box;
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn-clock.urgent { background: var(--amber-2); } /* just the number, no emptying ring */
+}
+.tag-bot { margin-left: 6px; font-size: 0.75rem; background: var(--paper-2); color: var(--text); }
+.slot-bot { position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); white-space: nowrap; }
