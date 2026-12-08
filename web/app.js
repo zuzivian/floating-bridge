@@ -25,6 +25,8 @@ import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { PROVISIONAL_GAMES } from '../engine/rating.js';
 import { matchWindow } from '../engine/matchmaking.js';
 import { REACTIONS, REACTION_SHOW_MS } from '../engine/reactions.js';
+
+const WEEKLY_MIN_HANDS = 5; // as server/ratings.js
 import { shouldAutoSit, chooseSeat, afterSeatTaken, isFree, joinedText, LOST_SEAT_TEXT } from './autosit.js';
 import { HISTORY_KEY, readHistory, addHand, summarize, sparkline, whyText, notRatedText } from './profile.js';
 import { ROOM_SERVER_URL } from './config.js';
@@ -1781,7 +1783,7 @@ async function loadLeaderboard() {
     const [boardRes, me] = await Promise.all([fetch(`${apiBase()}/api/leaderboard`).then((r) => r.json()), postJSON('/api/leaderboard/me', { pid: playerId() })]);
     const mine = me.status === 200 ? me.data : { listed: false };
     showServerRating(mine);
-    renderLeaderboard(boardRes.board || [], mine);
+    renderLeaderboard(boardRes.board || [], mine, '', boardRes.weekly || null);
   } catch {
     box.hidden = true; // offline: the rest of the profile still works
   }
@@ -1806,12 +1808,12 @@ function showServerRating(me) {
   );
 }
 
-function renderLeaderboard(board, me, note = '') {
+function renderLeaderboard(board, me, note = '', weekly = null) {
   const box = $('#leaderboard');
   const nickInput = el('input', { id: 'board-nick', maxlength: '20', autocomplete: 'nickname', value: me.nick || store.get('fb-name') || '' });
   const join = async (listed) => {
     const r = await postJSON('/api/leaderboard/me', { pid: playerId(), nick: nickInput.value, listed });
-    if (!r.data.ok) return renderLeaderboard(board, me, r.data.error || 'Could not save that.');
+    if (!r.data.ok) return renderLeaderboard(board, me, r.data.error || 'Could not save that.', weekly);
     loadLeaderboard();
   };
   const reportRow = (e) => {
@@ -1836,7 +1838,23 @@ function renderLeaderboard(board, me, note = '') {
           el('p', { class: 'muted' }, `Optional. Shows only your nickname and rating, once you've played ${PROVISIONAL_GAMES} rated hands.`),
         ),
     note ? el('p', { class: 'message', role: 'status' }, note) : '',
-    board.length
+    // All time, or this week (rating gained since Monday, UTC).
+    weekly
+      ? el(
+          'div',
+          { class: 'board-tabs', role: 'group', 'aria-label': 'Which board' },
+          [
+            ['all', 'All time'],
+            ['week', 'This week'],
+          ].map(([v, label]) =>
+            el('button', { type: 'button', 'data-board': v, 'aria-pressed': String(boardView() === v), onclick: () => (store.set('fb-board-view', v), renderLeaderboard(board, me, note, weekly)) }, label),
+          ),
+        )
+      : '',
+    boardView() === 'week' && weekly ? weeklyEl(weekly, me, reportRow) : '',
+    boardView() === 'week' && weekly
+      ? ''
+      : board.length
       ? el(
           'ol',
           { class: 'board-list' },
@@ -1854,6 +1872,44 @@ function renderLeaderboard(board, me, note = '') {
       : el('p', { class: 'muted' }, 'Nobody on the board yet.'),
   );
   box.hidden = false;
+}
+
+const boardView = () => (store.get('fb-board-view') === 'week' ? 'week' : 'all');
+
+/** This week's board: rating gained since Monday (UTC), and last week's top three. */
+function weeklyEl(weekly, me, reportRow) {
+  const gain = (g) => (g > 0 ? `+${g}` : g < 0 ? `−${-g}` : '±0');
+  const rows = weekly.board || [];
+  return el(
+    'div',
+    { class: 'board-weekly', 'data-weekly': '' },
+    rows.length
+      ? el(
+          'ol',
+          { class: 'board-list' },
+          rows.map((e) => {
+            const mine = me.listed && e.nick === me.nick;
+            const li = el(
+              'li',
+              { class: mine ? 'me' : '' },
+              el('span', { class: 'board-rank' }, String(e.rank)),
+              el('span', { class: 'board-nick' }, e.nick),
+              el('strong', {}, gain(e.gain)),
+              el('span', { class: 'muted board-hands' }, plural(e.hands, 'hand')),
+            );
+            if (!mine) {
+              const btn = el('button', { type: 'button', class: 'link board-report', 'aria-label': `Report ${e.nick}` }, 'Report');
+              btn.onclick = () => btn.replaceWith(reportRow(e));
+              li.append(btn);
+            }
+            return li;
+          }),
+        )
+      : el('p', { class: 'muted' }, `Nobody yet this week. A place needs ${WEEKLY_MIN_HANDS} rated hands since Monday (UTC).`),
+    weekly.lastWeek?.length
+      ? el('p', { class: 'muted board-last' }, `Last week: ${weekly.lastWeek.map((e) => `${e.rank}. ${e.nick} ${gain(e.gain)}`).join(', ')}`)
+      : '',
+  );
 }
 
 /** The sparkline as inline SVG, described for screen readers. */

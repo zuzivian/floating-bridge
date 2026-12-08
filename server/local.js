@@ -136,7 +136,7 @@ export function startServer({ port = 8080, now = Date.now, netOf, ratings = new 
     if (req.method === 'GET' && path === '/api/lobby') return sendJSON(200, { tables: await lobby.list(now()) });
 
     // Leaderboard and reports: the same rules as the Worker (ratings live in memory here).
-    if (req.method === 'GET' && path === '/api/leaderboard') return sendJSON(200, { board: await ratings.board() });
+    if (req.method === 'GET' && path === '/api/leaderboard') return sendJSON(200, { board: await ratings.board(), weekly: await ratings.weeklyBoard(now()) });
     if (req.method === 'POST' && path === '/api/leaderboard/me') {
       const v = limiterFor(req).hit('profile', now());
       if (!v.allowed) return tooMany(res, 'profile', v);

@@ -21,6 +21,7 @@ Status key: ✅ done on `master` · 🟡 built, not yet live · ⬜ not started
 | Play against three bots | ✅ | Tournament-tuned bidding; play heuristics from research. Dec 2026: cautious high bids, honour-keeping discards, and a paired A/B harness (`scripts/bot-ab.mjs`). |
 | Leaderboard and Report | ✅ | Opt-in nicknames, established ratings only; Report queue with auto-hide at 3 reporters. Review needs an `ADMIN_TOKEN` secret (Nat). No migration. |
 | Rating-aware quick match | ✅ | Joins only tables within a rating window (±150, +20 a second of waiting, anyone by about 43 s; provisional players get +200). |
+| This week's leaderboard | ✅ | Rating gained since Monday (UTC) for opted-in players, 5+ hands; last week's top three. Only listed players' weekly totals are stored, two weeks at most; held hands don't count. |
 | Quick reactions | ✅ | Six fixed reactions by index, between hands only (no signalling), rate-limited, never stored; a bubble at the seat, read out; mutable per device. |
 | Quick-match anti-abuse | ✅ | Opening tables capped per player as well as per network; seats on one network aren't rated against each other; one-way rating flow between a pair is held after 150 a day. Hashed identifiers only, short-lived. No migration. |
 | Why a rating moved | ✅ | One line on the result card: side averages, the declarers' make chance and the margin multiplier, from the same `explainHand` that computes the change. Unrated hands say so plainly. No migration. |
