@@ -138,6 +138,7 @@ function nameOf(seat) {
 }
 
 function send(action) {
+  dismissGuideOffer(); // playing a move of your own is choosing to just play
   if (ui.mode === 'local') localAct(action);
   else online.send({ t: 'action', action });
 }
@@ -1739,7 +1740,7 @@ document.addEventListener('focusin', (e) => {
   if (!$('#menu').hidden && !e.target.closest('#menu, #btn-menu')) setMenu(false);
 });
 
-$('#btn-new').addEventListener('click', startLocalHand);
+$('#btn-new').addEventListener('click', () => (dismissGuideOffer(), startLocalHand()));
 $('#btn-next').addEventListener('click', () => {
   if (ui.mode === 'local' && ui.guided) ui.guided = null; // the guided hand is done: a real one now
   if (ui.mode === 'local') setTimeout(startLocalHand, 0);
@@ -1854,6 +1855,13 @@ function startGuidedHand() {
   // newGame's dealer is the seed's planned one; startLocalHand takes it as given.
   startLocalHand({ seed: GUIDED.seed, dealer: GUIDED.dealer, rules: { ...DEFAULT_CONFIG }, humans: [0] });
   $('#coach').focus?.();
+}
+
+/** The player chose something else (a move, a new hand, Skip): stop offering, on this device. */
+function dismissGuideOffer() {
+  if ($('#guide-offer').hidden) return;
+  store.set(GUIDE_SEEN_KEY, '1');
+  $('#guide-offer').hidden = true;
 }
 
 function maybeOfferGuide() {
@@ -2354,10 +2362,7 @@ const roomParam = (new URL(location.href).searchParams.get('room') || '').toUppe
 startLocalHand();
 if (!CODE_RE.test(roomParam)) maybeOfferGuide();
 $('#btn-guide-start').addEventListener('click', startGuidedHand);
-$('#btn-guide-skip').addEventListener('click', () => {
-  store.set(GUIDE_SEEN_KEY, '1');
-  $('#guide-offer').hidden = true;
-});
+$('#btn-guide-skip').addEventListener('click', dismissGuideOffer);
 $('#btn-guide').addEventListener('click', () => (setMenu(false), startGuidedHand()));
 if (CODE_RE.test(roomParam)) {
   const name = store.get('fb-name');

@@ -71,6 +71,20 @@ ok((await p.textContent('#btn-next')).trim() === 'Play a real hand', 'then a rea
 ok((await p.locator('[data-guide-done]').count()) === 1, "and what they've seen, with Find a game online");
 if (shots) await p.screenshot({ path: 'docs/guide/done-390.png' });
 
+// A newcomer who just plays instead: their first move puts the offer away (so it never pushes their
+// hand off a small screen for a whole hand), and it isn't offered again.
+const ctx2 = await b.newContext({ viewport: { width: 375, height: 667 } });
+const q = await ctx2.newPage();
+q.on('pageerror', (e) => errors.push(e.message));
+await q.goto(base);
+await sleep(400);
+ok(await q.isVisible('#guide-offer'), 'offered to a second newcomer');
+await q.evaluate(() => document.querySelector('#btn-new').click());
+await sleep(300);
+ok(await q.isHidden('#guide-offer'), 'dealing a hand of their own puts it away');
+ok((await q.evaluate(() => localStorage.getItem('fb-guided-seen'))) === '1', 'and it is remembered');
+await ctx2.close();
+
 // A second visit doesn't offer it again (it's in the menu instead).
 await p.reload();
 await sleep(400);
