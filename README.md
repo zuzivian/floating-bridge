@@ -2,7 +2,13 @@
 
 Singaporean (floating) bridge in the browser. Four players, a 52-card deck, a secret partner.
 
-**Status:** a tested rules engine, a local table against three bots, and online rooms (share a 5-letter code; bots fill empty seats).
+**Status:** live at bridge.natwong.dev. A tested rules engine; a local table against three bots, or 2–4 people on one device; and online rooms. Share a 5-letter code, or use "Find a game" to be matched by rating; bots fill empty seats. Online play adds:
+- Elo-style ratings: no accounts, one anonymous ID per device. The result card explains each change.
+- An opt-in leaderboard (all time and this week), with Report.
+- Your own stats in My profile, kept on your device only.
+- Quick reactions between hands.
+- A turn clock, so one idle player can't stall a table.
+- Guards against rating farming.
 
 ## Play locally
 
@@ -24,7 +30,8 @@ Playable by keyboard alone: Tab between areas, arrow keys inside your hand, the 
 ## Test
 
 ```sh
-npm test
+npm test                          # unit tests, plus a parse check of every script and a conflict-marker scan
+node scripts/e2e-online.cjs       # browser checks need the bundled Playwright Chromium; see scripts/
 ```
 
 ## Rules implemented
@@ -46,16 +53,23 @@ There is no official rulebook for this game, so these are all house rules. The d
 | Reveal the partner once the defenders need one more trick | off |
 | Declarer may call their own card and play alone | off |
 | Scoring: hands won / points (1, 2, 4 … 64 by bid level; undertricks on the same scale) | hands won |
+| Match length: 4 hands / 8 hands / a running tally | 4 hands |
+| Time per move, online: 45 / 30 / 90 seconds / no limit (quick tables always 45). When it runs out the bot makes that move, labelled "timed out" | 45 seconds |
 
 ## Layout
 
 ```
-engine/   cards.js, rng.js, rules.js (pure rules engine), bots.js
-web/      index.html, style.css, app.js (table UI, local + online), config.js (room server URL)
-server/   room.js (online room logic), local.js (Node dev server), websocket.js, worker.js (Cloudflare)
-test/     node:test suites
-scripts/  e2e-online.cjs (optional Playwright two-player test), bot-tourney.mjs (bot-vs-bot strength check)
-docs/     multiplayer-design.md
+engine/   rules.js (pure rules engine), cards.js, rng.js, bots.js, match.js, rating.js (Elo maths),
+          matchmaking.js, names.js (name moderation), reactions.js, hotseat.js, summary.js
+web/      index.html, style.css, app.js (table UI, local + online), profile.js (history and stats),
+          autosit.js, install.js, sw.js (offline), config.js (room server URL)
+server/   room.js (online room logic), ratings.js (ratings, leaderboard, reports), lobby.js,
+          limiter.js (rate limits and salted keys), sha256.js, webpush.js,
+          local.js (Node dev server), websocket.js, worker.js (Cloudflare)
+test/     node:test suites; source-guard.test.js also checks every script parses
+scripts/  browser checks (e2e-online, keyboard, offline, online, invite, lobby, board, push,
+          reactions, clock, layout, contrast), bot tools (bot-tourney, bot-ab, calibrate-ratings)
+docs/     multiplayer-design.md, IPHONE-CHECKLIST.md, screenshots from the browser checks
 legacy/   the original 2019 Expo prototype, kept for reference
 ```
 

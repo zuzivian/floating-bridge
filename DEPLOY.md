@@ -4,6 +4,40 @@ The online rooms run as one Cloudflare Worker with a Durable Object per room. **
 
 The static table (`web/`) is hosted separately on Vercel at bridge.natwong.dev. See "Static site" below.
 
+## Nat's checklist (Thursday): all optional
+
+Nothing is required: everything below adds or checks something, and the game runs without any of it. All commands run from a checkout of this repository on your own machine. Secrets are typed at a prompt and never go into GitHub.
+
+1. **Check the live Worker** (this week's changes deployed by themselves):
+   ```
+   curl https://floating-bridge-rooms.sgbridge.workers.dev/api/lobby          # {"tables":[...]}
+   curl https://floating-bridge-rooms.sgbridge.workers.dev/api/leaderboard    # {"board":[...],"weekly":{"since":...,"board":[...],"lastWeek":[...]}}
+   ```
+   If `weekly` is missing from the second answer, the latest `master` hasn't deployed: see Cloudflare → Workers & Pages → floating-bridge-rooms → Deployments.
+2. **Turn notifications:** VAPID keys, see "Turn notifications (Web Push)" below. About 5 minutes.
+3. **Reviewing reports:** `ADMIN_TOKEN`, see "Leaderboard reports" below. About 2 minutes.
+4. **A decision, not a command: salt the rate limiter's key?** See "Abuse limits" below. Each client's `LimiterDO` is *named* by a plain SHA-256 of its address. We never store or send that name, but Cloudflare's Durable Object IDs are derived from it. Salting it needs a secret every request can read, i.e. a Worker secret (say `LIMITER_SALT`). **No code reads such a secret yet.** If you want it, say so and a small PR will make the name an HMAC under it; then run `npx wrangler@4 secret put LIMITER_SALT` with a long random value. Setting the secret before that PR does nothing.
+5. **iPhone:** [docs/IPHONE-CHECKLIST.md](docs/IPHONE-CHECKLIST.md). It covers Add to Home Screen, VoiceOver, Dynamic Type, and notifications once step 2 is done.
+
+## This week's changes (6–8 Dec 2026): no migrations, nothing to run
+
+Each of these deployed automatically when it merged. None adds a Durable Object class, a migration or a secret. New data lives under new keys in existing objects.
+
+| Change | Where its data lives | Kept for |
+| --- | --- | --- |
+| Abandoned seats reopen between hands (#58) | Room state (`lostSeats`: up to 8 tokens of players whose seat was given away) | The room's life |
+| "Why did my rating move?" (#59) | Nothing stored: the explanation rides on the rating answer (RatingsDO `/rateHand`, internal only) | — |
+| Table cap per player (#60) | `LimiterDO` named by the hashed player key (`createPlayer`: 6 an hour) | The hour |
+| Same-network guard (#60) | Room storage `netSalts` (32 random bytes per UTC day, made by the room); seat `net` = HMAC-SHA256(salt, address), 8 bytes | Salt: today and yesterday. Keys: the room's life |
+| One-way rating flow guard (#60) | RatingsDO `pairs`: `{ hash of two player keys: { start, flow } }`, capped at 5,000 | 24 hours |
+| Reporter keys (#61) | RatingsDO `reporterSalts` (rotated daily); each report's `by` = HMAC keys, never an address. Old plain-hash `by` fields are deleted the first time the queue is read | Salt: today and yesterday. Reports: until reviewed |
+| Quick reactions (#62) | Nothing stored: broadcast once | — |
+| This week's leaderboard (#63) | RatingsDO `weekly`: `{ week: { player key: { gain, hands } } }`, **listed players only**. Leaving the board deletes the entries | This week and last |
+| Turn clock (#65) | Room state (`clock`, `botMoves`, seat `timeouts`/`idleAway`); the room's `turnSecs` setting | The hand |
+| Your play, personal stats (#66) | **The player's device only** (its rating history gains `role` and `bot`). Nothing on the server | Until site data is cleared |
+
+Rolling any of these back is an ordinary revert, because no migration is involved. Leftover keys (`pairs`, `weekly`, `reporterSalts`, `netSalts`) are harmless and can be left alone.
+
 ## Player ratings: migration `v3` (Worker schema change)
 
 The ratings PR adds a third Durable Object class, **`RatingsDO`**, with a `RATINGS` binding and a **`v3` migration** (`new_sqlite_classes = ["RatingsDO"]`) in `wrangler.toml`.
@@ -51,7 +85,7 @@ As with ratings, **don't `git revert` the PR as a whole**: the `LobbyDO` export 
 ## Leaderboard reports: reviewing them (optional secret, for Nat)
 
 The leaderboard is opt-in: a nickname and a rating, established players only. Reports about nicknames go into a capped queue kept with the ratings in `RatingsDO`. **No new class and no migration.**
-- **Without anyone reviewing**, a nickname reported by 3 different clients (hashed addresses) leaves the board automatically and can't be taken by anyone else.
+- **Without anyone reviewing**, a nickname reported by 3 different clients within 48 hours leaves the board automatically and can't be taken by anyone else. Reporters are told apart by HMAC keys under a secret, daily-rotated salt kept in `RatingsDO`. Addresses are never stored (#61).
 - **To review the queue**, set an admin token as a Worker secret, a long random string of at least 16 characters: `npx wrangler@4 secret put ADMIN_TOKEN`. Then:
   ```
   curl -H "Authorization: Bearer $TOKEN" https://floating-bridge-rooms.sgbridge.workers.dev/api/admin/reports
@@ -124,11 +158,17 @@ git checkout master && git pull && npm test && npx wrangler@4 deploy
 
 ## Abuse limits
 
-The Worker refuses a client (HTTP 429, with `Retry-After`) when it either:
-- creates more than **10 rooms in an hour**, or
-- looks up more than **20 unknown room codes in an hour**; after that, every lookup is refused until the hour ends.
+The Worker refuses a request (HTTP 429, with `Retry-After`) when, within an hour:
+- a client (network address) **creates more than 10 rooms**, counting "Create a room" and the new tables "Find a game" opens;
+- a player (device ID) **opens more than 6 tables**, on any network (#60);
+- a client **looks up more than 20 unknown room codes**; after that, every lookup is refused until the hour ends;
+- a client **sends more than 10 leaderboard reports**, or makes **more than 120 profile requests**.
 
-Counters live in a second Durable Object class, `LimiterDO`. It is SQLite-backed, which the free plan allows, and keyed by a SHA-256 hash of the client address, so raw IPs are never stored. Counters are deleted when their hour ends. `LimiterDO` and its `v2` migration in `wrangler.toml` are deployed automatically with `master`, so there's no manual step. The client address is hashed with a fixed, non-secret prefix: this is enough not to store raw IPs, but it isn't a secret salt. The limits are set in `server/limiter.js`.
+Counters live in `LimiterDO` (SQLite-backed, fine on the free plan) and are deleted when their hour ends. The limits are set in `server/limiter.js`.
+
+**How clients are named.** A per-address `LimiterDO` is named by a plain SHA-256 of the address with a fixed, public prefix, and a per-player one by the hashed player key. We never store or send these names. But a plain hash of an IPv4 address can be reversed by trying all 2^32 of them, so the name is not a secret. Salting it needs a Worker secret: that's item 4 of Nat's checklist above, and the code for it isn't written yet. Everything *kept in storage* about a network is already salted: room seats (`netKey`) and report authors (`reporterKeys`) both use HMAC under random salts the Durable Objects make and keep themselves (#60, #61).
+
+**Rating farming** is dampened rather than banned (#60). Two seats on the same network aren't rated against each other. Once 150 rating points have moved one way between two people in 24 hours, further hands in that direction are held at ±0 for them.
 
 ## Allowed origins
 
