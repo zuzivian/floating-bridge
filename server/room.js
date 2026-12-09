@@ -161,6 +161,7 @@ export class Room {
       this.data.seats[seat].disconnectedAt = now;
     }
     this.data.lastActivity = now;
+    this.maybeRematch(now);
     this.broadcast(now);
   }
 
@@ -237,6 +238,17 @@ export class Room {
       case 'back':
         if (seat === null) return reply({ t: 'error', message: 'You are not seated' });
         break;
+      case 'rematch': {
+        // At the end of a match: "same table again?" Kept by token, so someone else sitting down in
+        // a seat never inherits its vote. msg.yes === false takes your vote back.
+        if (seat === null) return reply({ t: 'error', message: 'Sit down to vote for a rematch' });
+        if (!this.matchFinished()) return reply({ t: 'error', message: 'The match is not over' });
+        const votes = new Set(d.rematch || []);
+        if (msg.yes === false) votes.delete(c.token);
+        else votes.add(c.token);
+        d.rematch = [...votes];
+        break;
+      }
       case 'sit': {
         const i = msg.seat;
         if (!Number.isInteger(i) || i < 0 || i > 3) return reply({ t: 'error', message: 'Bad seat' });
@@ -307,6 +319,7 @@ export class Room {
         return reply({ t: 'error', message: `Unknown message: ${String(msg.t).slice(0, 20)}` });
     }
     d.lastActivity = now;
+    this.maybeRematch(now);
     this.broadcast(now);
   }
 
@@ -460,6 +473,7 @@ export class Room {
     d.autoDealAt = null;
     d.clock = null;
     d.botMoves = { hand: d.handNo, events: {} };
+    d.rematch = [];
   }
 
   // ---------- the public lobby ----------
@@ -500,6 +514,33 @@ export class Room {
   // ---------- bots and timers ----------
 
   /** The next action a bot-controlled seat would take now, if any. */
+  // ---------- rematch vote ----------
+
+  /** A match has just ended and no new hand is on the table. */
+  matchFinished() {
+    const d = this.data;
+    return !!d.game && d.game.phase === 'done' && matchOver(d.match);
+  }
+
+  /**
+   * Who the vote is waiting on: people seated and here right now (not bots, not someone away), checked
+   * at the moment it would start, so nobody who stood up or left since voting is dealt in. Returns
+   * { voted, needed } as seat lists.
+   */
+  rematchTally() {
+    const d = this.data;
+    const votes = new Set(d.rematch || []);
+    const needed = d.seats.map((s, i) => (s && !s.idleAway && this.isConnected(s.token) ? i : -1)).filter((i) => i >= 0);
+    return { voted: needed.filter((i) => votes.has(d.seats[i].token)), needed };
+  }
+
+  /** Everyone still here said yes: deal the first hand of the next match (same length and rules). */
+  maybeRematch(now) {
+    if (!this.matchFinished() || !(this.data.rematch || []).length) return;
+    const { voted, needed } = this.rematchTally();
+    if (needed.length && voted.length === needed.length) this.startHand(null, now);
+  }
+
   // ---------- the turn clock ----------
 
   /** This table's seconds per move: quick tables always the default; friend rooms may choose, or 0 for off. */
@@ -675,6 +716,8 @@ export class Room {
         autoDealInMs: d.autoDealAt == null ? null : Math.max(0, d.autoDealAt - now),
         lookingForMs: d.waitingSince == null ? null : Math.max(0, now - d.waitingSince),
       },
+      // The end-of-match vote: seats that said yes, and seats it's waiting on (names come from the roster).
+      rematch: this.matchFinished() ? { in: this.rematchTally().voted, of: this.rematchTally().needed } : null,
       // Everyone sees the turn clock, so nobody is surprised when it runs out.
       clock: d.clock && d.game && d.game.phase !== 'done' ? { seat: d.clock.seat, inMs: Math.max(0, d.clock.at - now), secs: this.turnSecs() } : null,
       // Moves the bot made for a person this hand, by event index: 'timeout' or 'bot' (seat away).

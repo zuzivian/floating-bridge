@@ -962,3 +962,4 @@ body.conn-lost #hand, body.conn-lost #panel { opacity: 0.45; pointer-events: non
 .profile-stats dl > div { display: flex; flex-direction: column; }
 .profile-stats dt { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-2); }
 .profile-stats dd { margin: 0; font-weight: 600; }
+.rematch-status { margin-top: 6px; font-weight: 600; }

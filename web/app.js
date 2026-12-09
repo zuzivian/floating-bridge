@@ -541,6 +541,10 @@ const online = {
     // The turn clock (everyone sees it) and which moves the bot made for someone this hand.
     ui.clock = m.clock ? { seat: m.clock.seat, at: Date.now() + m.clock.inMs, secs: m.clock.secs } : null;
     ui.botMoves = m.botMoves ?? null;
+    const rematchWas = ui.rematch;
+    ui.rematch = m.rematch ?? null; // { in: [seats], of: [seats] } once a match has ended
+    if (ui.rematch && ui.rematch.of.length > 1 && ui.rematch.in.length === ui.rematch.of.length - 1 && rematchWas?.in.length !== ui.rematch.in.length && !ui.rematch.in.includes(m.you) && m.you !== null)
+      announce('Everyone else is in for a rematch.');
     ui.table = m.table ?? null;
     ui.autoDealAt = m.table?.autoDealInMs == null ? null : Date.now() + m.table.autoDealInMs;
     ui.lookingSince = m.table?.lookingForMs == null ? null : Date.now() - m.table.lookingForMs;
@@ -1186,8 +1190,17 @@ function renderPanel(v) {
       el(
         'div',
         { class: 'panel-actions' },
-        el('button', { type: 'button', class: 'primary', 'data-key': 'deal', onclick: () => online.send({ t: 'start', config: readConfig() }) }, v ? 'Deal next hand' : 'Deal'),
+        ui.rematch && !ui.rematch.in.includes(me)
+          ? el('button', { type: 'button', class: 'primary', 'data-key': 'rematch', onclick: () => online.send({ t: 'rematch' }) }, 'Rematch')
+          : '',
+        ui.rematch && ui.rematch.in.includes(me) ? el('button', { type: 'button', 'data-key': 'unrematch', onclick: () => online.send({ t: 'rematch', yes: false }) }, 'Not this time') : '',
+        el(
+          'button',
+          { type: 'button', class: ui.rematch ? '' : 'primary', 'data-key': 'deal', onclick: () => online.send({ t: 'start', config: readConfig() }) },
+          ui.rematch ? 'Start now' : v ? 'Deal next hand' : 'Deal',
+        ),
       ),
+      ui.rematch ? el('p', { class: 'rematch-status', 'data-rematch': '', role: 'status' }, rematchText()) : '',
       reactionsEl(),
     );
     return;
@@ -1572,7 +1585,7 @@ function showResult() {
     table,
     recapEl(v),
   );
-  $('#btn-next').textContent = over ? 'New match' : 'Next hand';
+  $('#btn-next').textContent = over ? (ui.mode === 'online' ? 'Rematch' : 'New match') : 'Next hand';
   $('#btn-next').hidden = ui.mode === 'online' && ui.me === null;
   if (!$('#result-dialog').open) $('#result-dialog').showModal();
 }
@@ -1708,6 +1721,8 @@ document.addEventListener('focusin', (e) => {
 $('#btn-new').addEventListener('click', startLocalHand);
 $('#btn-next').addEventListener('click', () => {
   if (ui.mode === 'local') setTimeout(startLocalHand, 0);
+  // Online, at the end of a match: a vote for the same table again, not a deal for everyone.
+  else if (ui.rematch) online.send({ t: 'rematch' });
   else online.send({ t: 'start', config: readConfig() });
 });
 $('#btn-settings').addEventListener('click', (e) => {
@@ -1786,6 +1801,15 @@ function recordRatedHand(m) {
     bot: botPlayedFor(m.view, m.you, m.botMoves), // the bot made a move for you (timed out or away)
   });
   store.set(HISTORY_KEY, JSON.stringify(history));
+}
+
+/** "Rematch? 2 of 3 ready · Ana and Bo are in": names as the table already shows them. */
+function rematchText() {
+  const r = ui.rematch;
+  if (!r) return '';
+  const single = r.in.length === 1 && r.in[0] !== ui.me;
+  const who = r.in.length ? ` · ${joinNames(r.in)} ${single ? 'is' : 'are'} in` : '';
+  return `Rematch? ${r.in.length} of ${r.of.length} ready${who}. It starts when everyone here says yes.`;
 }
 
 /** "Your play": made as declarer, won as partner, beaten as defender, and the rest, from this device's history. */

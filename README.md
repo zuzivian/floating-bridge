@@ -7,6 +7,7 @@ Singaporean (floating) bridge in the browser. Four players, a 52-card deck, a se
 - An opt-in leaderboard (all time and this week), with Report.
 - Your own stats in My profile, kept on your device only.
 - Quick reactions between hands.
+- A rematch vote at the end of a match.
 - A turn clock, so one idle player can't stall a table.
 - Guards against rating farming.
 
@@ -68,7 +69,7 @@ server/   room.js (online room logic), ratings.js (ratings, leaderboard, reports
           local.js (Node dev server), websocket.js, worker.js (Cloudflare)
 test/     node:test suites; source-guard.test.js also checks every script parses
 scripts/  browser checks (e2e-online, keyboard, offline, online, invite, lobby, board, push,
-          reactions, clock, layout, contrast), bot tools (bot-tourney, bot-ab, calibrate-ratings)
+          reactions, clock, rematch, layout, contrast), bot tools (bot-tourney, bot-ab, calibrate-ratings)
 docs/     multiplayer-design.md, IPHONE-CHECKLIST.md, screenshots from the browser checks
 legacy/   the original 2019 Expo prototype, kept for reference
 ```
