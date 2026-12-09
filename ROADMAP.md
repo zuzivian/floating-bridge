@@ -21,6 +21,7 @@ Status key: ✅ done on `master` · 🟡 built, not yet live · ⬜ not started
 | Play against three bots | ✅ | Tournament-tuned bidding; play heuristics from research. Dec 2026: cautious high bids, honour-keeping discards, and a paired A/B harness (`scripts/bot-ab.mjs`). |
 | Leaderboard and Report | ✅ | Opt-in nicknames, established ratings only; Report queue with auto-hide at 3 reporters. Review needs an `ADMIN_TOKEN` secret (Nat). No migration. |
 | Rating-aware quick match | ✅ | Joins only tables within a rating window (±150, +20 a second of waiting, anyone by about 43 s; provisional players get +200). |
+| Rematch vote | ✅ | At a match's end, "Rematch" is a vote; the next match starts when everyone here says yes. Seats are rechecked at the start; Deal still works; votes are by token. |
 | Your play (personal stats) | ✅ | My profile: made as declarer, won as partner, beaten as defender, average change, best hand, from the device's own history; counts not percentages under 10 hands; bot-played hands counted apart. |
 | Turn clock | ✅ | 45 s per move (friend rooms: 30/45/90/off); the bot makes a timed-out move, labelled for everyone; twice in a row and it plays the seat until "I'm back". Never double-acts with the disconnect timer. |
 | This week's leaderboard | ✅ | Rating gained since Monday (UTC) for opted-in players, 5+ hands; last week's top three. Only listed players' weekly totals are stored, two weeks at most; held hands don't count. |

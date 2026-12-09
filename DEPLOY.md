@@ -19,7 +19,7 @@ Nothing is required: everything below adds or checks something, and the game run
 4. **A decision, not a command: salt the rate limiter's key?** See "Abuse limits" below. Each client's `LimiterDO` is *named* by a plain SHA-256 of its address. We never store or send that name, but Cloudflare's Durable Object IDs are derived from it. Salting it needs a secret every request can read, i.e. a Worker secret (say `LIMITER_SALT`). **No code reads such a secret yet.** If you want it, say so and a small PR will make the name an HMAC under it; then run `npx wrangler@4 secret put LIMITER_SALT` with a long random value. Setting the secret before that PR does nothing.
 5. **iPhone:** [docs/IPHONE-CHECKLIST.md](docs/IPHONE-CHECKLIST.md). It covers Add to Home Screen, VoiceOver, Dynamic Type, and notifications once step 2 is done.
 
-## This week's changes (6–8 Dec 2026): no migrations, nothing to run
+## This week's changes (6–9 Dec 2026): no migrations, nothing to run
 
 Each of these deployed automatically when it merged. None adds a Durable Object class, a migration or a secret. New data lives under new keys in existing objects.
 
@@ -34,6 +34,7 @@ Each of these deployed automatically when it merged. None adds a Durable Object 
 | Quick reactions (#62) | Nothing stored: broadcast once | — |
 | This week's leaderboard (#63) | RatingsDO `weekly`: `{ week: { player key: { gain, hands } } }`, **listed players only**. Leaving the board deletes the entries | This week and last |
 | Turn clock (#65) | Room state (`clock`, `botMoves`, seat `timeouts`/`idleAway`); the room's `turnSecs` setting | The hand |
+| Rematch vote | Room state (`rematch`: the tokens of seated players who said yes) | Until the next hand is dealt |
 | Your play, personal stats (#66) | **The player's device only** (its rating history gains `role` and `bot`). Nothing on the server | Until site data is cleared |
 
 Rolling any of these back is an ordinary revert, because no migration is involved. Leftover keys (`pairs`, `weekly`, `reporterSalts`, `netSalts`) are harmless and can be left alone.
