@@ -19,7 +19,7 @@ Needs Node 22+. No install step, no dependencies.
 npm start          # http://localhost:8080/ — local play plus online rooms (in memory)
 ```
 
-Open <http://localhost:8080/>. To share one device between 2–4 people, pick **People at this device** under *Menu → Rules and display*. Choose **Menu → Play online** to create a room, then open the invite link in another browser
+Open <http://localhost:8080/>. New to the game? The first visit offers a guided hand with a tip at every move (also under *Menu → Play a guided hand*). To share one device between 2–4 people, pick **People at this device** under *Menu → Rules and display*. Choose **Menu → Play online** to create a room, then open the invite link in another browser
 to play each other. (Opening `web/index.html` straight from disk won't work because browsers block ES modules on `file://`.)
 
 Production hosting of rooms (Cloudflare Workers + Durable Objects) is in [DEPLOY.md](DEPLOY.md).
@@ -63,13 +63,14 @@ There is no official rulebook for this game, so these are all house rules. The d
 engine/   rules.js (pure rules engine), cards.js, rng.js, bots.js, match.js, rating.js (Elo maths),
           matchmaking.js, names.js (name moderation), reactions.js, hotseat.js, summary.js
 web/      index.html, style.css, app.js (table UI, local + online), profile.js (history and stats),
-          autosit.js, install.js, sw.js (offline), config.js (room server URL)
+          autosit.js, coach.js (the coach and guided hand), install.js, sw.js (offline),
+          config.js (room server URL)
 server/   room.js (online room logic), ratings.js (ratings, leaderboard, reports), lobby.js,
           limiter.js (rate limits and salted keys), sha256.js, webpush.js,
           local.js (Node dev server), websocket.js, worker.js (Cloudflare)
 test/     node:test suites; source-guard.test.js also checks every script parses
 scripts/  browser checks (e2e-online, keyboard, offline, online, invite, lobby, board, push,
-          reactions, clock, rematch, layout, contrast), bot tools (bot-tourney, bot-ab, calibrate-ratings)
+          reactions, clock, rematch, guide, layout, contrast), bot tools (bot-tourney, bot-ab, calibrate-ratings)
 docs/     multiplayer-design.md, IPHONE-CHECKLIST.md, screenshots from the browser checks
 legacy/   the original 2019 Expo prototype, kept for reference
 ```

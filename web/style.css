@@ -963,3 +963,30 @@ body.conn-lost #hand, body.conn-lost #panel { opacity: 0.45; pointer-events: non
 .profile-stats dt { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-2); }
 .profile-stats dd { margin: 0; font-weight: 600; }
 .rematch-status { margin-top: 6px; font-weight: 600; }
+
+/* ---------- the coach and the guided first hand ---------- */
+.coach {
+  max-width: 34rem;
+  margin: 6px auto;
+  padding: 6px 12px;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--paper-2);
+  color: var(--text);
+  font-size: 0.95rem;
+  line-height: 1.35;
+  text-align: center;
+}
+.guide-offer {
+  margin: 8px auto;
+  width: min(40rem, calc(100% - 20px));
+  padding: 10px 14px;
+  border: var(--line) solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--amber-2);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+.guide-offer p { margin: 0 0 8px; }
+.guide-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.guide-done { margin-top: 10px; }

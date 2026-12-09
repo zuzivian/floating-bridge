@@ -42,6 +42,7 @@
       <button id="btn-settings" type="button" aria-expanded="false" aria-controls="settings">Rules and display</button>
       <button id="btn-profile" type="button" aria-haspopup="dialog">My profile</button>
       <button id="btn-help" type="button" aria-haspopup="dialog">How to play <kbd aria-hidden="true">?</kbd></button>
+      <button id="btn-guide" type="button">Play a guided hand</button>
       <div id="install-hint" class="install-hint" role="note" hidden>
         <p><strong>Play from your home screen.</strong> In Safari, tap <span class="share-glyph" aria-hidden="true"></span><span class="sr-only">the Share button</span>, then <em>Add to Home Screen</em>. The bots work offline.</p>
         <button type="button" id="btn-install-dismiss">Got it</button>
@@ -117,11 +118,19 @@
       <label><input type="checkbox" id="opt-four-colour"> Four-colour suits (clubs green, diamonds blue)</label>
       <label><input type="checkbox" id="opt-confirm"> Tap a card twice to play it</label>
       <label><input type="checkbox" id="opt-turn-cue" checked> Sound and vibration on my turn (online)</label>
+      <label><input type="checkbox" id="opt-coach"> Coach tips: one line of why at each of my moves (against the bots)</label>
     </fieldset>
   </section>
 
   <div id="announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
+  <div id="guide-offer" class="guide-offer" role="region" aria-label="New to floating bridge?" hidden>
+    <p><strong>New to floating bridge?</strong> Play a guided hand: about 5 minutes, with a tip at every move.</p>
+    <div class="guide-actions">
+      <button id="btn-guide-start" type="button" class="primary">Play a guided hand</button>
+      <button id="btn-guide-skip" type="button">Skip</button>
+    </div>
+  </div>
   <main class="layout">
     <section class="table" id="table" aria-label="Card table">
       <div id="conn-banner" class="conn-banner" role="status" hidden>
@@ -144,6 +153,7 @@
       </div>
 
       <div class="seat seat-south" data-pos="0"></div>
+      <p id="coach" class="coach" hidden></p>
       <div class="hand" id="hand" role="group" aria-label="Your hand" data-roving></div>
     </section>
 
