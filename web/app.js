@@ -15,6 +15,7 @@ import {
   callableCards,
   ALL_BIDS,
   RulesError,
+  DEFAULT_CONFIG,
 } from '../engine/rules.js';
 import { botAction } from '../engine/bots.js';
 import { needsHandoff, nextViewer, humanSeats } from '../engine/hotseat.js';
@@ -25,6 +26,7 @@ import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { PROVISIONAL_GAMES } from '../engine/rating.js';
 import { matchWindow } from '../engine/matchmaking.js';
 import { REACTIONS, REACTION_SHOW_MS } from '../engine/reactions.js';
+import { coach, GUIDED } from './coach.js';
 
 const WEEKLY_MIN_HANDS = 5; // as server/ratings.js
 import { shouldAutoSit, chooseSeat, afterSeatTaken, isFree, joinedText, LOST_SEAT_TEXT } from './autosit.js';
@@ -136,6 +138,7 @@ function nameOf(seat) {
 }
 
 function send(action) {
+  dismissGuideOffer(); // playing a move of your own is choosing to just play
   if (ui.mode === 'local') localAct(action);
   else online.send({ t: 'action', action });
 }
@@ -236,15 +239,16 @@ function syncMatch(m) {
   ui.handsPlayed = ui.match.hands;
 }
 
-function startLocalHand() {
+function startLocalHand(opts = {}) {
   clearTimeout(local.timer);
   ensureLocalMatch();
-  local.dealer = (local.dealer + 1) % 4;
+  local.dealer = opts.dealer ?? (local.dealer + 1) % 4;
   const seedText = $('#opt-seed').value.trim();
-  const seed = seedText || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const seed = opts.seed ?? (seedText || `${Date.now()}-${Math.random().toString(36).slice(2)}`);
   const { matchLength, ...rules } = readConfig(); // the match length is a table setting, not a rule
-  local.state = newGame({ seed, dealer: local.dealer, config: rules });
-  local.humans = humanSeats($('#opt-humans').value);
+  // The guided hand is dealt under the standard rules, so its teaching moments come up as planned.
+  local.state = newGame({ seed, dealer: local.dealer, config: opts.rules ?? rules });
+  local.humans = opts.humans ?? humanSeats($('#opt-humans').value);
   ui.showLastTrick = false;
   ui.message = '';
   ui.view = null;
@@ -847,6 +851,9 @@ function announceNewEvents(view) {
     parts.push(
       view.phase === 'bidding' ? 'Your turn to bid' : view.phase === 'partner' ? 'Your turn to call a partner card' : 'Your turn to play',
     );
+    // With the coach on, the why comes straight after "Your turn" in the same read-out.
+    const tip = coachOn() ? coach(view, ui.me)?.text : '';
+    if (tip) parts.push(tip.replace(/[.!?]$/, ''));
   }
   if (parts.length) announce(parts.join('. ') + '.');
 }
@@ -890,6 +897,7 @@ function render() {
   renderHand(v);
   renderPanel(v);
   renderStatus(v);
+  renderCoach(v);
   renderBoard(v);
   renderLedger(v);
   renderUpdate();
@@ -1585,7 +1593,19 @@ function showResult() {
     table,
     recapEl(v),
   );
-  $('#btn-next').textContent = over ? (ui.mode === 'online' ? 'Rematch' : 'New match') : 'Next hand';
+  $('#btn-next').textContent = ui.guided ? 'Play a real hand' : over ? (ui.mode === 'online' ? 'Rematch' : 'New match') : 'Next hand';
+  if (ui.guided) {
+    // The end of the guided hand: what they've seen, and where to go next.
+    $('#result-body').append(
+      el(
+        'div',
+        { class: 'guide-done', 'data-guide-done': '' },
+        el('p', {}, el('strong', {}, "That's a whole hand of floating bridge."), ' You bid, called a secret partner, followed suit and used trumps.'),
+        el('p', { class: 'muted' }, 'Coach tips can stay on for the next hands under Menu → Rules and display.'),
+        el('button', { type: 'button', onclick: () => ($('#result-dialog').close(), (ui.guided = null), openOnlineDialog()) }, 'Find a game online'),
+      ),
+    );
+  }
   $('#btn-next').hidden = ui.mode === 'online' && ui.me === null;
   if (!$('#result-dialog').open) $('#result-dialog').showModal();
 }
@@ -1593,6 +1613,7 @@ function showResult() {
 // ---------- preferences, plain-language help, board description, hints ----------
 
 const prefs = {
+  coach: store.get('fb-coach') === '1', // coach tips in ordinary hands (the guided hand always has them)
   fourColour: store.get('fb-four-colour') === '1',
   confirmPlay: store.get('fb-confirm-play') === '1',
   turnCue: store.get('fb-turn-cue') !== '0', // on unless turned off
@@ -1603,6 +1624,7 @@ function applyPrefs() {
   $('#opt-four-colour').checked = prefs.fourColour;
   $('#opt-confirm').checked = prefs.confirmPlay;
   $('#opt-turn-cue').checked = prefs.turnCue;
+  $('#opt-coach').checked = prefs.coach;
 }
 
 /** What a bid commits you to, in plain words. */
@@ -1718,8 +1740,9 @@ document.addEventListener('focusin', (e) => {
   if (!$('#menu').hidden && !e.target.closest('#menu, #btn-menu')) setMenu(false);
 });
 
-$('#btn-new').addEventListener('click', startLocalHand);
+$('#btn-new').addEventListener('click', () => (dismissGuideOffer(), startLocalHand()));
 $('#btn-next').addEventListener('click', () => {
+  if (ui.mode === 'local' && ui.guided) ui.guided = null; // the guided hand is done: a real one now
   if (ui.mode === 'local') setTimeout(startLocalHand, 0);
   // Online, at the end of a match: a vote for the same table again, not a deal for everyone.
   else if (ui.rematch) online.send({ t: 'rematch' });
@@ -1801,6 +1824,49 @@ function recordRatedHand(m) {
     bot: botPlayedFor(m.view, m.you, m.botMoves), // the bot made a move for you (timed out or away)
   });
   store.set(HISTORY_KEY, JSON.stringify(history));
+}
+
+// ---------- the coach and the guided first hand ----------
+// A first visit (no rating history, no "seen" flag on this device) offers one guided hand against the
+// bots, dealt from a fixed seed so each idea comes up once. At each of the player's moves the coach
+// strip gives one sentence of why (web/coach.js); Menu → Rules and display → Coach tips keeps it on
+// for later hands. If the hand ever strays from the plan, the coach still speaks: it explains whatever
+// move the hint suggests, or gives the plain hint. The "seen" flag lives on this device only.
+
+const GUIDE_SEEN_KEY = 'fb-guided-seen';
+
+const coachOn = () => ui.mode === 'local' && !hotSeat() && !!(ui.guided || prefs.coach);
+
+/** The coach strip above your hand (it's read out with "Your turn": see announceNewEvents). */
+function renderCoach(v) {
+  const box = $('#coach');
+  const c = coachOn() && v && v.phase !== 'done' ? coach(v, ui.me) : null;
+  box.hidden = !c;
+  if (!c) return;
+  box.textContent = c.text;
+  if (ui.guided && c.moment) ui.guided.seen.add(c.moment);
+}
+
+function startGuidedHand() {
+  store.set(GUIDE_SEEN_KEY, '1');
+  $('#guide-offer').hidden = true;
+  if (ui.mode === 'online') leaveRoom();
+  ui.guided = { seen: new Set() };
+  // newGame's dealer is the seed's planned one; startLocalHand takes it as given.
+  startLocalHand({ seed: GUIDED.seed, dealer: GUIDED.dealer, rules: { ...DEFAULT_CONFIG }, humans: [0] });
+  $('#coach').focus?.();
+}
+
+/** The player chose something else (a move, a new hand, Skip): stop offering, on this device. */
+function dismissGuideOffer() {
+  if ($('#guide-offer').hidden) return;
+  store.set(GUIDE_SEEN_KEY, '1');
+  $('#guide-offer').hidden = true;
+}
+
+function maybeOfferGuide() {
+  const first = !store.get(GUIDE_SEEN_KEY) && !readHistory(store.get(HISTORY_KEY)).length;
+  $('#guide-offer').hidden = !first;
 }
 
 /** "Rematch? 2 of 3 ready · Ana and Bo are in": names as the table already shows them. */
@@ -2084,6 +2150,11 @@ $('#opt-confirm').addEventListener('change', (e) => {
   ui.selected = null;
   render();
 });
+$('#opt-coach').addEventListener('change', (e) => {
+  prefs.coach = e.target.checked;
+  store.set('fb-coach', prefs.coach ? '1' : '0');
+  render();
+});
 $('#opt-turn-cue').addEventListener('change', (e) => {
   prefs.turnCue = e.target.checked;
   store.set('fb-turn-cue', prefs.turnCue ? '1' : '0');
@@ -2289,6 +2360,10 @@ addEventListener('online', () => {
 // Start: join a room from the URL, or play locally.
 const roomParam = (new URL(location.href).searchParams.get('room') || '').toUpperCase();
 startLocalHand();
+if (!CODE_RE.test(roomParam)) maybeOfferGuide();
+$('#btn-guide-start').addEventListener('click', startGuidedHand);
+$('#btn-guide-skip').addEventListener('click', dismissGuideOffer);
+$('#btn-guide').addEventListener('click', () => (setMenu(false), startGuidedHand()));
 if (CODE_RE.test(roomParam)) {
   const name = store.get('fb-name');
   if (name) joinRoom(roomParam, name);
