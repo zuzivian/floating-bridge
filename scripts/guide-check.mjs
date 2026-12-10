@@ -123,7 +123,7 @@ ok(await p.isVisible('#online-dialog'), 'Invite a friend goes to the usual room 
 ok((await p.evaluate(() => document.activeElement?.id)) === 'btn-create', 'with Create a room ready');
 await p.keyboard.press('Escape');
 
-// On a small phone (375x667): the coach line is always on screen and never pushes the hand down.
+// On a small phone (375x667): the coach line and the whole hand stay on screen at every move.
 {
   const c3 = await b.newContext({ viewport: { width: 375, height: 667 }, hasTouch: true });
   const r = await c3.newPage();
@@ -138,11 +138,9 @@ await p.keyboard.press('Escape');
       const m = await r.evaluate(() => ({ coach: document.querySelector('#coach').getBoundingClientRect(), hand: document.querySelector('#hand').getBoundingClientRect(), h: innerHeight, play: document.querySelector('#hand').classList.contains('your-turn') }));
       ok(m.coach.bottom <= m.h && m.coach.top >= 0, `coach on screen at 375x667 (${Math.round(m.coach.top)}-${Math.round(m.coach.bottom)})`);
       if (m.play) {
-        // The coach line must never push the hand further down than the same table without it.
-        // (Late in a hand, a tall seat can already put the hand's last pixels below a 667 px screen:
-        // that's the plain table, not the coach; layout-check measures the first trick.)
-        const without = await r.evaluate(() => { const c = document.querySelector('#coach'); c.hidden = true; const y = document.querySelector('#hand').getBoundingClientRect().bottom; c.hidden = false; return y; });
-        ok(m.hand.bottom <= Math.max(m.h, without) + 1, `the coach doesn't push the hand off a 375x667 screen (ends at ${Math.round(m.hand.bottom)}; ${Math.round(without)} without it)`);
+        // The whole hand stays on screen at every move, late in the hand too, when a seat holds a role,
+        // the dealer disc and won tricks (the tallest seats).
+        ok(m.hand.bottom <= m.h + 1, `the hand stays on screen at 375x667 (ends at ${Math.round(m.hand.bottom)})`);
         checked++;
       }
       await r.keyboard.press('i');
