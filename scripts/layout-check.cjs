@@ -1,6 +1,7 @@
 // Layout check across iPhone/iPad sizes and text sizes (not part of `npm test`).
-//   node scripts/layout-check.cjs [--report]
-// For each viewport, in the middle of a hand: the trick and the whole hand must be on screen without
+//   node scripts/layout-check.cjs [--report] [--only "iPhone SE"]
+// For each viewport, in the middle of a trick (the first one, and a late one: seats are tallest late,
+// once tricks, roles and the partner reveal show): the trick and the whole hand must be on screen without
 // scrolling (at the default text size; with larger text, only screens 800 px or taller), nothing may overflow sideways, buttons must be at least 44 px tall (Apple's minimum tap
 // target), and each card in your hand must show at least 24 px to tap. Also run at 125%, 150% and 200% text
 // size, which is how iOS Dynamic Type reaches the page (see the font-size rule in style.css).
@@ -9,6 +10,8 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 
 const report = process.argv.includes('--report');
+// --only "iPhone SE" runs one viewport (handy while fixing a layout).
+const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 const VIEWPORTS = [
   ['iPhone SE', 375, 667],
   ['iPhone 15', 393, 852],
@@ -22,8 +25,9 @@ const VIEWPORTS = [
 const TEXT = [1, 1.25, 1.5, 2];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function toMidTrick(page) {
-  const deadline = Date.now() + 60000;
+/** Play on until it's your turn mid-trick, with at least `played` of your cards already played. */
+async function toMidTrick(page, played = 1) {
+  const deadline = Date.now() + 90000;
   while (Date.now() < deadline) {
     const bid = page.locator('#bid-grid .bid-btn:not([aria-disabled])');
     if (await bid.count()) {
@@ -34,7 +38,8 @@ async function toMidTrick(page) {
     } else {
       const card = page.locator('#hand.your-turn button.card:not([aria-disabled=true])');
       if (await card.count()) {
-        if (13 - (await page.locator('#hand .card').count()) >= 1 && (await page.locator('.slot .card').count()) >= 2) return;
+        // Mid-trick: others have played to it (two for the first trick; late on, any).
+        if (13 - (await page.locator('#hand .card').count()) >= played && (await page.locator('.slot .card').count()) >= (played > 1 ? 1 : 2)) return;
         await card.first().click({ position: { x: 8, y: 30 }, timeout: 2000 }).catch(() => {});
       }
     }
@@ -50,7 +55,7 @@ async function toMidTrick(page) {
   const browser = await chromium.launch();
   let bad = 0;
   try {
-    for (const [name, width, height] of VIEWPORTS) {
+    for (const [name, width, height] of VIEWPORTS.filter(([n]) => !only || n === only)) {
       for (const scale of TEXT) {
         const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: width < 1200, reducedMotion: 'reduce' });
         const page = await ctx.newPage();
@@ -63,43 +68,47 @@ async function toMidTrick(page) {
           document.querySelector('#opt-seed').value = 'layout-1';
           document.querySelector('#btn-new').click();
         });
-        try {
-          await toMidTrick(page);
-        } catch {
-          bad++;
-          console.log(`FAIL ${name} ${width}x${height} text ${scale * 100}%: could not play to a mid-trick position`);
-          await ctx.close();
-          continue;
+        // The first trick, then (at the two smaller text sizes) a late trick, 7 or more cards in.
+        const stages = scale <= 1.25 ? [['first trick', 1], ['late trick', 7]] : [['first trick', 1]];
+        for (const [stage, played] of stages) {
+          try {
+            await toMidTrick(page, played);
+          } catch {
+            bad++;
+            console.log(`FAIL ${name} ${width}x${height} text ${scale * 100}% ${stage}: could not play to a mid-trick position`);
+            break;
+          }
+          await page.evaluate(() => scrollTo(0, 0)); // as the player sees it: no scrolling
+          await sleep(200);
+          const m = await page.evaluate(() => {
+            const r = (sel) => document.querySelector(sel).getBoundingClientRect();
+            const cards = [...document.querySelectorAll('#hand .card')].map((c) => c.getBoundingClientRect());
+            const strips = cards.map((c, i) => (i + 1 < cards.length ? cards[i + 1].left - c.left : c.width));
+            const buttons = [...document.querySelectorAll('button')].filter((b) => b.offsetParent && !b.closest('.hand, .trick, .partner-cards, .bid-grid, dialog, .menu'));
+            const small = buttons.map((b) => [b.id || b.textContent.trim().slice(0, 16), Math.round(b.getBoundingClientRect().height)]).filter(([, h]) => h < 44);
+            return {
+              handBottom: Math.round(r('#hand').bottom),
+              trickTop: Math.round(r('#trick').top),
+              vh: innerHeight,
+              overflowX: document.documentElement.scrollWidth - innerWidth,
+              minStrip: Math.round(Math.min(...strips)),
+              small,
+            };
+          });
+          const fails = [];
+          // Everything must fit at the default text size. With larger text, short screens may scroll
+          // (iOS does the same in its own apps), as may any screen at the 200% accessibility size, but nothing
+          // may overflow sideways or shrink below tap size.
+          const mustFit = scale === 1 || (height >= 800 && scale <= 1.5);
+          if (mustFit && m.handBottom > m.vh) fails.push(`hand ends at ${m.handBottom} > ${m.vh}`);
+          if (mustFit && m.trickTop < 0) fails.push(`trick starts at ${m.trickTop} (scrolled off the top)`);
+          if (m.overflowX > 0) fails.push(`${m.overflowX}px sideways overflow`);
+          if (m.minStrip < 24) fails.push(`card strip ${m.minStrip}px < 24`);
+          if (m.small.length) fails.push(`buttons under 44px: ${m.small.map(([n, h]) => `${n}=${h}`).join(', ')}`);
+          if (fails.length) bad++;
+          console.log(`${fails.length ? 'FAIL' : 'ok  '} ${name} ${width}x${height} text ${scale * 100}% ${stage}${fails.length ? ': ' + fails.join('; ') : ''}`);
+
         }
-        await page.evaluate(() => scrollTo(0, 0)); // as the player sees it: no scrolling
-        await sleep(200);
-        const m = await page.evaluate(() => {
-          const r = (sel) => document.querySelector(sel).getBoundingClientRect();
-          const cards = [...document.querySelectorAll('#hand .card')].map((c) => c.getBoundingClientRect());
-          const strips = cards.map((c, i) => (i + 1 < cards.length ? cards[i + 1].left - c.left : c.width));
-          const buttons = [...document.querySelectorAll('button')].filter((b) => b.offsetParent && !b.closest('.hand, .trick, .partner-cards, .bid-grid, dialog, .menu'));
-          const small = buttons.map((b) => [b.id || b.textContent.trim().slice(0, 16), Math.round(b.getBoundingClientRect().height)]).filter(([, h]) => h < 44);
-          return {
-            handBottom: Math.round(r('#hand').bottom),
-            trickTop: Math.round(r('#trick').top),
-            vh: innerHeight,
-            overflowX: document.documentElement.scrollWidth - innerWidth,
-            minStrip: Math.round(Math.min(...strips)),
-            small,
-          };
-        });
-        const fails = [];
-        // Everything must fit at the default text size. With larger text, short screens may scroll
-        // (iOS does the same in its own apps), as may any screen at the 200% accessibility size, but nothing
-        // may overflow sideways or shrink below tap size.
-        const mustFit = scale === 1 || (height >= 800 && scale <= 1.5);
-        if (mustFit && m.handBottom > m.vh) fails.push(`hand ends at ${m.handBottom} > ${m.vh}`);
-        if (mustFit && m.trickTop < 0) fails.push(`trick starts at ${m.trickTop} (scrolled off the top)`);
-        if (m.overflowX > 0) fails.push(`${m.overflowX}px sideways overflow`);
-        if (m.minStrip < 24) fails.push(`card strip ${m.minStrip}px < 24`);
-        if (m.small.length) fails.push(`buttons under 44px: ${m.small.map(([n, h]) => `${n}=${h}`).join(', ')}`);
-        if (fails.length) bad++;
-        console.log(`${fails.length ? 'FAIL' : 'ok  '} ${name} ${width}x${height} text ${scale * 100}%${fails.length ? ': ' + fails.join('; ') : ''}`);
         await ctx.close();
       }
     }
