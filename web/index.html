@@ -28,7 +28,6 @@
     <h1 class="sign"><span class="blk" aria-hidden="true">BLK 13</span> <span class="sign-name">Floating Bridge</span></h1>
     <div class="actions">
       <button id="btn-hint" type="button" aria-keyshortcuts="I">Hint</button>
-      <button id="btn-why" type="button" hidden>Why?</button>
       <button id="btn-menu" type="button" aria-expanded="false" aria-controls="menu">Menu</button>
     </div>
     <div id="menu" class="menu" hidden>
@@ -151,11 +150,12 @@
         </div>
         <div class="panel" id="panel"></div>
         <div class="status" id="status"></div>
+        <!-- In the centre box, so every table layout gives it the full width (not a stray grid cell). -->
+        <p id="practice-bar" class="practice-bar" hidden><span id="practice-label"></span> <button id="btn-practice-tips" type="button" class="link" aria-pressed="true">Tips on</button></p>
+        <p id="coach" class="coach" hidden></p>
       </div>
 
       <div class="seat seat-south" data-pos="0"></div>
-      <p id="practice-bar" class="practice-bar" hidden><span id="practice-label"></span> <button id="btn-practice-tips" type="button" class="link" aria-pressed="true">Tips on</button></p>
-      <p id="coach" class="coach" hidden></p>
       <div class="hand" id="hand" role="group" aria-label="Your hand" data-roving></div>
     </section>
 
@@ -271,6 +271,10 @@
         <button id="btn-quick" value="quick" type="submit" class="primary">Find a game</button>
         <p class="muted">Joins a public table with people near your rating. Bots fill any empty seats after a minute.</p>
       </div>
+      <details id="online-first" class="online-first" hidden>
+        <summary>First time playing people?</summary>
+        <ul id="online-first-lines" class="ready-lines"></ul>
+      </details>
       <section id="lobby-list" class="lobby-list" hidden>
         <h3>Open tables</h3>
         <ul id="lobby-tables"></ul>

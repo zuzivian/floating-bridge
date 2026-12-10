@@ -5,7 +5,7 @@
 //   one sentence, read out, and fitting on the screen; the bidding, partner call, following suit and
 //   trumps all come up.
 // - The result card says what you've seen and offers a real hand or a game online.
-// - Then practice hands with tips on (a Tips off toggle, and Why? on demand), counted on the device;
+// - Then practice hands with tips on (a Tips off toggle; Hint then brings the why), counted on the device;
 //   after the last one, "Ready to play people?" in plain words, and Invite a friend opens the room flow.
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -46,8 +46,9 @@ for (let i = 0; i < 400; i++) {
     const text = (await p.textContent('#coach')).trim();
     if (!lines.has(text)) {
       ok(/^[^.!?]+[.!?]$/.test(text), `one sentence: "${text}"`);
-      const fits = await p.$eval('#coach', (e) => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= innerWidth);
-      ok(fits, `fits at 390 px: "${text}"`);
+      const box = await p.$eval('#coach', (e) => { const r = e.getBoundingClientRect(); return { fits: e.scrollWidth <= e.clientWidth + 1 && r.right <= innerWidth && r.left >= 0, w: r.width }; });
+      ok(box.fits, `fits at 390 px: "${text}"`);
+      ok(box.w >= 200, `a readable width, not a stray grid cell (${Math.round(box.w)} px): "${text}"`);
       if (lines.size === 0 && shots) await p.screenshot({ path: 'docs/guide/coach-390.png' });
       lines.add(text);
       await sleep(120);
@@ -79,28 +80,34 @@ await sleep(800);
 ok((await p.evaluate(() => localStorage.getItem('fb-practice'))) === '0', 'practice starts, stored on this device');
 ok(await p.isVisible('#practice-bar'), 'the practice bar shows');
 ok((await p.textContent('#practice-label')).startsWith('Practice hand 1 of 3'), `labelled: "${await p.textContent('#practice-label')}"`);
-// Skip ahead to the last practice hand, turn tips off, and ask "Why?" for one move instead.
+// Skip ahead to the last practice hand, turn tips off, and use Hint for one move: it brings its why.
 await p.evaluate(() => localStorage.setItem('fb-practice', '2'));
 await p.click('#btn-practice-tips');
 let asked = false;
 for (let i = 0; i < 400; i++) {
   if (await p.isVisible('#result-dialog')) break;
-  if (await p.isVisible('#btn-why')) {
-    if (!asked) {
+  const mine = await p.evaluate(() => !!document.querySelector('#bid-grid, #hand.your-turn, .partner-cards'));
+  // Ask once on a card to play (a wash offer can show the bid grid out of turn).
+  const playing = await p.evaluate(() => !!document.querySelector('#hand.your-turn'));
+  if (mine) {
+    if (!asked && playing) {
       ok(await p.isHidden('#coach'), 'tips off: no line until asked');
-      await p.click('#btn-why');
+      await p.keyboard.press('i');
       await sleep(150);
       const why = (await p.textContent('#coach')).trim();
-      ok(await p.isVisible('#coach') && /^[^.!?]+[.!?]$/.test(why), `Why? gives one sentence: "${why}"`);
+      const dbg = await p.evaluate(() => ({ hidden: document.querySelector('#coach').hidden, active: document.activeElement?.id, dlg: !!document.querySelector('dialog[open]') }));
+      ok(await p.isVisible('#coach') && /^[^.!?]+[.!?]$/.test(why), `Hint brings one sentence of why: "${why}" ${JSON.stringify(dbg)}`);
+      ok((await p.textContent('#announcer')).includes(why.slice(0, 25)), 'read out with the hint');
       asked = true;
+    } else {
+      await p.keyboard.press('i');
+      await sleep(120);
     }
-    await p.keyboard.press('i');
-    await sleep(120);
     await p.keyboard.press('Enter');
   }
   await sleep(250);
 }
-ok(asked, 'Why? was offered on a move');
+ok(asked, 'Hint gave its why on a move');
 ok(await p.isVisible('#result-dialog'), 'the last practice hand ended');
 await p.click('#btn-next');
 await sleep(500);
@@ -115,6 +122,39 @@ await sleep(300);
 ok(await p.isVisible('#online-dialog'), 'Invite a friend goes to the usual room flow');
 ok((await p.evaluate(() => document.activeElement?.id)) === 'btn-create', 'with Create a room ready');
 await p.keyboard.press('Escape');
+
+// On a small phone (375x667): the coach line is always on screen and never pushes the hand down.
+{
+  const c3 = await b.newContext({ viewport: { width: 375, height: 667 }, hasTouch: true });
+  const r = await c3.newPage();
+  r.on('pageerror', (e) => errors.push(e.message));
+  await r.goto(base);
+  await r.click('#btn-guide-start');
+  let checked = 0;
+  for (let i = 0; i < 400; i++) {
+    if (await r.isVisible('#result-dialog')) break;
+    if (await r.isVisible('#coach')) {
+      await r.evaluate(() => scrollTo(0, 0));
+      const m = await r.evaluate(() => ({ coach: document.querySelector('#coach').getBoundingClientRect(), hand: document.querySelector('#hand').getBoundingClientRect(), h: innerHeight, play: document.querySelector('#hand').classList.contains('your-turn') }));
+      ok(m.coach.bottom <= m.h && m.coach.top >= 0, `coach on screen at 375x667 (${Math.round(m.coach.top)}-${Math.round(m.coach.bottom)})`);
+      if (m.play) {
+        // The coach line must never push the hand further down than the same table without it.
+        // (Late in a hand, a tall seat can already put the hand's last pixels below a 667 px screen:
+        // that's the plain table, not the coach; layout-check measures the first trick.)
+        const without = await r.evaluate(() => { const c = document.querySelector('#coach'); c.hidden = true; const y = document.querySelector('#hand').getBoundingClientRect().bottom; c.hidden = false; return y; });
+        ok(m.hand.bottom <= Math.max(m.h, without) + 1, `the coach doesn't push the hand off a 375x667 screen (ends at ${Math.round(m.hand.bottom)}; ${Math.round(without)} without it)`);
+        checked++;
+      }
+      await r.keyboard.press('i');
+      await sleep(100);
+      await r.keyboard.press('Enter');
+    }
+    await sleep(250);
+  }
+  ok(checked >= 5, `checked ${checked} moves at 375x667`);
+  if (shots) await r.screenshot({ path: 'docs/guide/coach-375x667.png' });
+  await c3.close();
+}
 
 // A newcomer who just plays instead: their first move puts the offer away (so it never pushes their
 // hand off a small screen for a whole hand), and it isn't offered again.

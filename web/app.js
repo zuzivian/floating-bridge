@@ -1695,6 +1695,12 @@ function showHint() {
     ui.hint = `call:${a.card}`;
     text = `Hint: call the ${cardName(a.card)}.`;
   }
+  // Against the bots, the hint comes with its why (the coach line, web/coach.js).
+  const why = ui.mode === 'local' && !hotSeat() ? coach(v, ui.me) : null;
+  if (why && !why.text.startsWith('Hint:')) {
+    ui.whyAt = v.events.length;
+    text = `${text} ${why.text}`;
+  }
   render();
   const node = document.querySelector(`[data-key="${CSS.escape(ui.hint)}"]`);
   if (node) focusAndMark(node);
@@ -1767,6 +1773,13 @@ function openOnlineDialog(code = '') {
   $('#online-name').value = store.get('fb-name') || '';
   $('#online-code').value = code;
   $('#online-error').textContent = navigator.onLine ? '' : OFFLINE_ONLINE;
+  // Someone with no rating history sees what playing people is like, right where they choose (open).
+  const firstTime = !readHistory(store.get(HISTORY_KEY)).length;
+  $('#online-first').hidden = !firstTime;
+  if (firstTime) {
+    $('#online-first-lines').replaceChildren(...readyLines().map((t) => el('li', {}, t)));
+    $('#online-first').open = !store.get(READY_SEEN_KEY);
+  }
   $('#online-dialog').showModal();
   loadLobby();
 }
@@ -1806,8 +1819,7 @@ async function loadLobby() {
 const myRating = () => summarize(readHistory(store.get(HISTORY_KEY)))?.rating ?? 1200;
 /** Still settling (few rated hands): matched more loosely. */
 const myProvisional = () => (summarize(readHistory(store.get(HISTORY_KEY)))?.games ?? 0) < PROVISIONAL_GAMES;
-// Someone with no rating history who hasn't seen it yet gets the plain-words card first.
-$('#btn-online').addEventListener('click', () => (!store.get(READY_SEEN_KEY) && !readHistory(store.get(HISTORY_KEY)).length ? openReady() : openOnlineDialog()));
+$('#btn-online').addEventListener('click', () => openOnlineDialog());
 $('#ready-dialog').addEventListener('close', () => {
   const v = $('#ready-dialog').returnValue;
   if (v !== 'find' && v !== 'invite') return;
@@ -1816,12 +1828,7 @@ $('#ready-dialog').addEventListener('close', () => {
   setTimeout(() => $(v === 'find' ? '#btn-quick' : '#btn-create').focus(), 50);
 });
 $('#btn-practice-tips').addEventListener('click', () => ((ui.practiceTipsOff = !ui.practiceTipsOff), render()));
-$('#btn-why').addEventListener('click', () => {
-  ui.whyAt = ui.view?.events.length ?? null;
-  render();
-  const t = $('#coach').textContent;
-  if (t) announce(t);
-});
+
 $('#btn-push').addEventListener('click', () => notify.toggle());
 $('#btn-mute-reactions').addEventListener('click', () => {
   store.set(MUTE_KEY, reactionsMuted() ? '0' : '1');
@@ -1866,7 +1873,7 @@ const coachOn = () => ui.mode === 'local' && !hotSeat() && !!(ui.guided || prefs
 /** The coach strip above your hand (it's read out with "Your turn": see announceNewEvents). */
 function renderCoach(v) {
   const box = $('#coach');
-  // "Why?" shows the line for this one move, until the next move is made.
+  // Hint, against the bots, also shows the why line for that one move, until the next move is made.
   const asked = ui.whyAt != null && v && ui.whyAt === v.events.length;
   const c = (coachOn() || asked) && v && v.phase !== 'done' ? coach(v, ui.me) : null;
   const pr = practiceState(store.get(PRACTICE_KEY));
@@ -1876,7 +1883,7 @@ function renderCoach(v) {
     $('#btn-practice-tips').textContent = ui.practiceTipsOff ? 'Tips off' : 'Tips on';
     $('#btn-practice-tips').setAttribute('aria-pressed', String(!ui.practiceTipsOff));
   }
-  $('#btn-why').hidden = !(ui.mode === 'local' && !hotSeat() && v && v.phase !== 'done' && v.turn === ui.me && !coachOn());
+
   box.hidden = !c;
   if (!c) return;
   box.textContent = c.text;
