@@ -150,10 +150,12 @@
         </div>
         <div class="panel" id="panel"></div>
         <div class="status" id="status"></div>
+        <!-- In the centre box, so every table layout gives it the full width (not a stray grid cell). -->
+        <p id="practice-bar" class="practice-bar" hidden><span id="practice-label"></span> <button id="btn-practice-tips" type="button" class="link" aria-pressed="true">Tips on</button></p>
+        <p id="coach" class="coach" hidden></p>
       </div>
 
       <div class="seat seat-south" data-pos="0"></div>
-      <p id="coach" class="coach" hidden></p>
       <div class="hand" id="hand" role="group" aria-label="Your hand" data-roving></div>
     </section>
 
@@ -251,6 +253,16 @@
     <form method="dialog" class="result-actions"><button id="btn-next" class="primary" autofocus>Next hand</button></form>
   </dialog>
 
+  <dialog id="ready-dialog" class="ready" aria-labelledby="ready-title">
+    <h2 id="ready-title">Ready to play people?</h2>
+    <ul id="ready-lines" class="ready-lines"></ul>
+    <form method="dialog" class="ready-actions">
+      <button id="btn-ready-find" value="find" class="primary">Find a game</button>
+      <button id="btn-ready-invite" value="invite">Invite a friend</button>
+      <button value="later">Not yet</button>
+    </form>
+  </dialog>
+
   <dialog id="online-dialog" aria-labelledby="online-title">
     <form id="online-form" method="dialog">
       <h2 id="online-title">Play online</h2>
@@ -259,6 +271,10 @@
         <button id="btn-quick" value="quick" type="submit" class="primary">Find a game</button>
         <p class="muted">Joins a public table with people near your rating. Bots fill any empty seats after a minute.</p>
       </div>
+      <details id="online-first" class="online-first" hidden>
+        <summary>First time playing people?</summary>
+        <ul id="online-first-lines" class="ready-lines"></ul>
+      </details>
       <section id="lobby-list" class="lobby-list" hidden>
         <h3>Open tables</h3>
         <ul id="lobby-tables"></ul>

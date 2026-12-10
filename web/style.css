@@ -965,9 +965,12 @@ body.conn-lost #hand, body.conn-lost #panel { opacity: 0.45; pointer-events: non
 .rematch-status { margin-top: 6px; font-weight: 600; }
 
 /* ---------- the coach and the guided first hand ---------- */
+.practice-bar { order: -2; }
 .coach {
+  order: -1; /* first in the centre box: above the bid grid or the trick, so it's always on screen */
+  align-self: stretch;
   max-width: 34rem;
-  margin: 6px auto;
+  margin: 0 auto;
   padding: 6px 12px;
   border: 2px solid var(--ink);
   border-radius: var(--radius);
@@ -994,3 +997,23 @@ body.conn-lost #hand, body.conn-lost #panel { opacity: 0.45; pointer-events: non
 .guide-offer p { margin: 0; flex: 1 1 16rem; }
 .guide-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .guide-done { margin-top: 10px; }
+
+/* ---------- practice hands and the ready card ---------- */
+.practice-bar { margin: 0; text-align: center; font-size: 0.85rem; font-weight: 600; color: var(--text); }
+.practice-bar .link { color: inherit; }
+.ready-lines { margin: 0 0 12px; padding-left: 1.2em; display: grid; gap: 6px; }
+.ready-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.online-first { margin: 8px 0; }
+.online-first summary { cursor: pointer; font-weight: 700; }
+.online-first .ready-lines { margin-top: 6px; font-size: 0.9rem; }
+/* Short screens: a compact coach strip, so the hand stays on screen (layout and guide checks, 375x667). */
+@media (max-height: 720px) {
+  .coach { padding: 2px 8px; font-size: 0.78rem; line-height: 1.22; border-width: 2px; }
+  .centre:has(#coach:not([hidden])) { gap: 4px; min-height: 0; }
+  /* …and the trick tightens by the line's height (north and south cards still don't touch). */
+  .centre:has(#coach:not([hidden])) .trick { height: 132px; }
+  .centre:has(#coach:not([hidden])) .trick .card { width: 46px; height: 64px; }
+  /* The coach line takes the status line's place: it says more, and adds almost no height. */
+  .centre:has(#coach:not([hidden])) .status { display: none; }
+  .practice-bar { margin-top: 0; font-size: 0.78rem; }
+}
