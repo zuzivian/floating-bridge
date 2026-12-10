@@ -11,13 +11,14 @@
 // offers "Update ready" in the menu; only the player's tap posts SKIP_WAITING, and the page reloads
 // on controllerchange. Nothing reloads by itself, and nothing is offered mid-hand.
 
-const VERSION = 'fb-ac471163ee';
+const VERSION = 'fb-6a9d15d2c9';
 const ASSETS = [
   './',
   'index.html',
   'app.js',
   'autosit.js',
   'coach.js',
+  'practice.js',
   'config.js',
   'install.js',
   'profile.js',
@@ -43,6 +44,7 @@ const ASSETS = [
   '../engine/rng.js',
   '../engine/rules.js',
   '../engine/summary.js',
+  '../engine/table.js',
 ];
 
 /** Should this request be answered from the cache at all? */

@@ -61,9 +61,9 @@ There is no official rulebook for this game, so these are all house rules. The d
 
 ```
 engine/   rules.js (pure rules engine), cards.js, rng.js, bots.js, match.js, rating.js (Elo maths),
-          matchmaking.js, names.js (name moderation), reactions.js, hotseat.js, summary.js
+          matchmaking.js, names.js (name moderation), reactions.js, table.js (table timings), hotseat.js, summary.js
 web/      index.html, style.css, app.js (table UI, local + online), profile.js (history and stats),
-          autosit.js, coach.js (the coach and guided hand), install.js, sw.js (offline),
+          autosit.js, coach.js (the coach and guided hand), practice.js, install.js, sw.js (offline),
           config.js (room server URL)
 server/   room.js (online room logic), ratings.js (ratings, leaderboard, reports), lobby.js,
           limiter.js (rate limits and salted keys), sha256.js, webpush.js,

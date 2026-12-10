@@ -27,6 +27,7 @@ import { PROVISIONAL_GAMES } from '../engine/rating.js';
 import { matchWindow } from '../engine/matchmaking.js';
 import { REACTIONS, REACTION_SHOW_MS } from '../engine/reactions.js';
 import { coach, GUIDED } from './coach.js';
+import { PRACTICE_KEY, READY_SEEN_KEY, practiceState, practiceLabel, readyLines } from './practice.js';
 
 const WEEKLY_MIN_HANDS = 5; // as server/ratings.js
 import { shouldAutoSit, chooseSeat, afterSeatTaken, isFree, joinedText, LOST_SEAT_TEXT } from './autosit.js';
@@ -1742,7 +1743,15 @@ document.addEventListener('focusin', (e) => {
 
 $('#btn-new').addEventListener('click', () => (dismissGuideOffer(), startLocalHand()));
 $('#btn-next').addEventListener('click', () => {
-  if (ui.mode === 'local' && ui.guided) ui.guided = null; // the guided hand is done: a real one now
+  if (ui.mode === 'local' && ui.guided) {
+    ui.guided = null; // the guided hand is done: practice hands, with tips, come next
+    if (store.get(PRACTICE_KEY) == null) store.set(PRACTICE_KEY, '0');
+  } else if (practicing()) {
+    // One practice hand played; after the last, the plain-words card about playing people.
+    const played = practiceState(store.get(PRACTICE_KEY)).played + 1;
+    store.set(PRACTICE_KEY, String(played));
+    if (!practiceState(store.get(PRACTICE_KEY)).active) setTimeout(() => openReady(), 0);
+  }
   if (ui.mode === 'local') setTimeout(startLocalHand, 0);
   // Online, at the end of a match: a vote for the same table again, not a deal for everyone.
   else if (ui.rematch) online.send({ t: 'rematch' });
@@ -1797,7 +1806,22 @@ async function loadLobby() {
 const myRating = () => summarize(readHistory(store.get(HISTORY_KEY)))?.rating ?? 1200;
 /** Still settling (few rated hands): matched more loosely. */
 const myProvisional = () => (summarize(readHistory(store.get(HISTORY_KEY)))?.games ?? 0) < PROVISIONAL_GAMES;
-$('#btn-online').addEventListener('click', () => openOnlineDialog());
+// Someone with no rating history who hasn't seen it yet gets the plain-words card first.
+$('#btn-online').addEventListener('click', () => (!store.get(READY_SEEN_KEY) && !readHistory(store.get(HISTORY_KEY)).length ? openReady() : openOnlineDialog()));
+$('#ready-dialog').addEventListener('close', () => {
+  const v = $('#ready-dialog').returnValue;
+  if (v !== 'find' && v !== 'invite') return;
+  openOnlineDialog();
+  // Invite a friend is the existing room link: create a room, then share its link (nothing new).
+  setTimeout(() => $(v === 'find' ? '#btn-quick' : '#btn-create').focus(), 50);
+});
+$('#btn-practice-tips').addEventListener('click', () => ((ui.practiceTipsOff = !ui.practiceTipsOff), render()));
+$('#btn-why').addEventListener('click', () => {
+  ui.whyAt = ui.view?.events.length ?? null;
+  render();
+  const t = $('#coach').textContent;
+  if (t) announce(t);
+});
 $('#btn-push').addEventListener('click', () => notify.toggle());
 $('#btn-mute-reactions').addEventListener('click', () => {
   store.set(MUTE_KEY, reactionsMuted() ? '0' : '1');
@@ -1835,12 +1859,24 @@ function recordRatedHand(m) {
 
 const GUIDE_SEEN_KEY = 'fb-guided-seen';
 
-const coachOn = () => ui.mode === 'local' && !hotSeat() && !!(ui.guided || prefs.coach);
+// Practice hands (after the guided hand) keep tips on unless the player turns them off for now.
+const practicing = () => ui.mode === 'local' && !ui.guided && practiceState(store.get(PRACTICE_KEY)).active;
+const coachOn = () => ui.mode === 'local' && !hotSeat() && !!(ui.guided || prefs.coach || (practicing() && !ui.practiceTipsOff));
 
 /** The coach strip above your hand (it's read out with "Your turn": see announceNewEvents). */
 function renderCoach(v) {
   const box = $('#coach');
-  const c = coachOn() && v && v.phase !== 'done' ? coach(v, ui.me) : null;
+  // "Why?" shows the line for this one move, until the next move is made.
+  const asked = ui.whyAt != null && v && ui.whyAt === v.events.length;
+  const c = (coachOn() || asked) && v && v.phase !== 'done' ? coach(v, ui.me) : null;
+  const pr = practiceState(store.get(PRACTICE_KEY));
+  $('#practice-bar').hidden = !practicing() || hotSeat();
+  if (practicing()) {
+    $('#practice-label').textContent = `${practiceLabel(pr.played)} ·`;
+    $('#btn-practice-tips').textContent = ui.practiceTipsOff ? 'Tips off' : 'Tips on';
+    $('#btn-practice-tips').setAttribute('aria-pressed', String(!ui.practiceTipsOff));
+  }
+  $('#btn-why').hidden = !(ui.mode === 'local' && !hotSeat() && v && v.phase !== 'done' && v.turn === ui.me && !coachOn());
   box.hidden = !c;
   if (!c) return;
   box.textContent = c.text;
@@ -1855,6 +1891,13 @@ function startGuidedHand() {
   // newGame's dealer is the seed's planned one; startLocalHand takes it as given.
   startLocalHand({ seed: GUIDED.seed, dealer: GUIDED.dealer, rules: { ...DEFAULT_CONFIG }, humans: [0] });
   $('#coach').focus?.();
+}
+
+/** "Ready to play people?": what online play is like, from the constants the game really uses. */
+function openReady() {
+  store.set(READY_SEEN_KEY, '1');
+  $('#ready-lines').replaceChildren(...readyLines().map((t) => el('li', {}, t)));
+  $('#ready-dialog').showModal();
 }
 
 /** The player chose something else (a move, a new hand, Skip): stop offering, on this device. */

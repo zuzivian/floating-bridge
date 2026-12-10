@@ -28,6 +28,7 @@
     <h1 class="sign"><span class="blk" aria-hidden="true">BLK 13</span> <span class="sign-name">Floating Bridge</span></h1>
     <div class="actions">
       <button id="btn-hint" type="button" aria-keyshortcuts="I">Hint</button>
+      <button id="btn-why" type="button" hidden>Why?</button>
       <button id="btn-menu" type="button" aria-expanded="false" aria-controls="menu">Menu</button>
     </div>
     <div id="menu" class="menu" hidden>
@@ -153,6 +154,7 @@
       </div>
 
       <div class="seat seat-south" data-pos="0"></div>
+      <p id="practice-bar" class="practice-bar" hidden><span id="practice-label"></span> <button id="btn-practice-tips" type="button" class="link" aria-pressed="true">Tips on</button></p>
       <p id="coach" class="coach" hidden></p>
       <div class="hand" id="hand" role="group" aria-label="Your hand" data-roving></div>
     </section>
@@ -249,6 +251,16 @@
   <dialog id="result-dialog" class="result" aria-labelledby="result-title" aria-describedby="result-sub">
     <div id="result-body"></div>
     <form method="dialog" class="result-actions"><button id="btn-next" class="primary" autofocus>Next hand</button></form>
+  </dialog>
+
+  <dialog id="ready-dialog" class="ready" aria-labelledby="ready-title">
+    <h2 id="ready-title">Ready to play people?</h2>
+    <ul id="ready-lines" class="ready-lines"></ul>
+    <form method="dialog" class="ready-actions">
+      <button id="btn-ready-find" value="find" class="primary">Find a game</button>
+      <button id="btn-ready-invite" value="invite">Invite a friend</button>
+      <button value="later">Not yet</button>
+    </form>
   </dialog>
 
   <dialog id="online-dialog" aria-labelledby="online-title">

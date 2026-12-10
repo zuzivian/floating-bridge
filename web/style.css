@@ -994,3 +994,9 @@ body.conn-lost #hand, body.conn-lost #panel { opacity: 0.45; pointer-events: non
 .guide-offer p { margin: 0; flex: 1 1 16rem; }
 .guide-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .guide-done { margin-top: 10px; }
+
+/* ---------- practice hands and the ready card ---------- */
+.practice-bar { margin: 4px auto 0; text-align: center; font-size: 0.85rem; font-weight: 600; color: var(--on-night); }
+.practice-bar .link { color: inherit; }
+.ready-lines { margin: 0 0 12px; padding-left: 1.2em; display: grid; gap: 6px; }
+.ready-actions { display: flex; flex-wrap: wrap; gap: 8px; }

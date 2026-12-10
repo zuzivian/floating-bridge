@@ -20,16 +20,11 @@ import { isReaction, REACTION_GAP_MS } from '../engine/reactions.js';
 
 export const BOT_DELAY_MS = 800;
 export const TRICK_PAUSE_MS = 1500;
-export const ABANDON_MS = 90_000;
-// Turn clock: a person who is here but doesn't act within this long has the bot make that one move;
-// after TIMEOUTS_TO_AWAY in a row the bot plays their seat until they act again (DECISIONS.md).
-export const TURN_SECS_DEFAULT = 45;
-export const TURN_SECS_CHOICES = [0, 30, 45, 90]; // 0: off (friend rooms only)
-export const TIMEOUTS_TO_AWAY = 2;
+// Table timings live in engine/table.js (the page quotes them too); re-exported for the server's callers.
+export { ABANDON_MS, TURN_SECS_DEFAULT, TURN_SECS_CHOICES, TIMEOUTS_TO_AWAY, AUTO_DEAL_MS } from '../engine/table.js';
+import { ABANDON_MS, TURN_SECS_DEFAULT, TURN_SECS_CHOICES, TIMEOUTS_TO_AWAY, AUTO_DEAL_MS } from '../engine/table.js';
 // The most recent owners of given-away seats remembered, to tell them on their return.
 const LOST_SEATS_MAX = 8;
-// Quick-match tables deal by themselves this long after someone sits down (or after a hand ends), with bots in any empty seats.
-export const AUTO_DEAL_MS = 60_000;
 // A player who turned on notifications gets longer before a bot takes over: they're being told it's their turn.
 export const ABANDON_PUSH_MS = 5 * 60_000;
 export const IDLE_EXPIRE_MS = 24 * 60 * 60 * 1000;

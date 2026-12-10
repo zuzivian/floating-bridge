@@ -5,6 +5,8 @@
 //   one sentence, read out, and fitting on the screen; the bidding, partner call, following suit and
 //   trumps all come up.
 // - The result card says what you've seen and offers a real hand or a game online.
+// - Then practice hands with tips on (a Tips off toggle, and Why? on demand), counted on the device;
+//   after the last one, "Ready to play people?" in plain words, and Invite a friend opens the room flow.
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import { startServer } from '../server/local.js';
@@ -70,6 +72,49 @@ for (const [what, re] of [
 ok((await p.textContent('#btn-next')).trim() === 'Play a real hand', 'then a real hand');
 ok((await p.locator('[data-guide-done]').count()) === 1, "and what they've seen, with Find a game online");
 if (shots) await p.screenshot({ path: 'docs/guide/done-390.png' });
+
+// Then practice hands, with tips on, counted on this device.
+await p.click('#btn-next');
+await sleep(800);
+ok((await p.evaluate(() => localStorage.getItem('fb-practice'))) === '0', 'practice starts, stored on this device');
+ok(await p.isVisible('#practice-bar'), 'the practice bar shows');
+ok((await p.textContent('#practice-label')).startsWith('Practice hand 1 of 3'), `labelled: "${await p.textContent('#practice-label')}"`);
+// Skip ahead to the last practice hand, turn tips off, and ask "Why?" for one move instead.
+await p.evaluate(() => localStorage.setItem('fb-practice', '2'));
+await p.click('#btn-practice-tips');
+let asked = false;
+for (let i = 0; i < 400; i++) {
+  if (await p.isVisible('#result-dialog')) break;
+  if (await p.isVisible('#btn-why')) {
+    if (!asked) {
+      ok(await p.isHidden('#coach'), 'tips off: no line until asked');
+      await p.click('#btn-why');
+      await sleep(150);
+      const why = (await p.textContent('#coach')).trim();
+      ok(await p.isVisible('#coach') && /^[^.!?]+[.!?]$/.test(why), `Why? gives one sentence: "${why}"`);
+      asked = true;
+    }
+    await p.keyboard.press('i');
+    await sleep(120);
+    await p.keyboard.press('Enter');
+  }
+  await sleep(250);
+}
+ok(asked, 'Why? was offered on a move');
+ok(await p.isVisible('#result-dialog'), 'the last practice hand ended');
+await p.click('#btn-next');
+await sleep(500);
+// After the last practice hand: the plain-words card about playing people.
+ok(await p.isVisible('#ready-dialog'), '"Ready to play people?" opens');
+const ready = await p.textContent('#ready-lines');
+ok(ready.includes('a minute') && ready.includes('45 seconds') && ready.includes('first 20 rated hands'), `it says what the game does: "${ready.slice(0, 160)}"`);
+ok((await p.locator('#ready-lines li').count()) === 5, 'five points');
+if (shots) await p.screenshot({ path: 'docs/guide/ready-390.png' });
+await p.click('#btn-ready-invite');
+await sleep(300);
+ok(await p.isVisible('#online-dialog'), 'Invite a friend goes to the usual room flow');
+ok((await p.evaluate(() => document.activeElement?.id)) === 'btn-create', 'with Create a room ready');
+await p.keyboard.press('Escape');
 
 // A newcomer who just plays instead: their first move puts the offer away (so it never pushes their
 // hand off a small screen for a whole hand), and it isn't offered again.
