@@ -17,7 +17,7 @@
 // Ratings are not reachable from outside: only RoomDO talks to RatingsDO.
 
 import { Room, newRoomCode, CODE_RE, MAX_MESSAGE_BYTES } from './room.js';
-import { Limiter, clientKey, netKeys, rotateSalts, tooManyMessage } from './limiter.js';
+import { Limiter, limiterName, LIMITER_UNSET_MESSAGE, netKeys, rotateSalts, tooManyMessage } from './limiter.js';
 import { RatingStore, runRatingJobs, playerKey } from './ratings.js';
 import { vapidFrom, runPushJobs } from './webpush.js';
 import { LobbyStore } from './lobby.js';
@@ -71,18 +71,23 @@ export default {
       });
     }
 
-    // Per-client limits live in one LimiterDO per (hashed) client address.
-    const limiter = env.LIMITER.get(env.LIMITER.idFromName(await clientKey(request.headers.get('cf-connecting-ip'))));
-    const limit = async (op, bucket) => (await limiter.fetch(`https://limiter/${op}?bucket=${bucket}`, { method: 'POST' })).json();
+    // Per-client limits live in one LimiterDO per client address, named under the LIMITER_SALT secret.
+    // Without the secret, every rate-limited request is refused (fail closed): see limiter.js.
+    const name = limiterName(request.headers.get('cf-connecting-ip'), env.LIMITER_SALT);
+    const limiter = name ? env.LIMITER.get(env.LIMITER.idFromName(name)) : null;
+    const limit = async (op, bucket) => (limiter ? (await limiter.fetch(`https://limiter/${op}?bucket=${bucket}`, { method: 'POST' })).json() : { allowed: false, unset: true });
     // Opening tables is also capped per player (device ID, hashed), whatever network they're on.
     const playerLimit = async (pid) => {
+      if (!limiter) return { allowed: false, unset: true }; // fail closed, and count nothing
       const key = playerKey(pid);
       if (!key) return { allowed: true };
       const stub = env.LIMITER.get(env.LIMITER.idFromName(key));
       return (await stub.fetch('https://limiter/hit?bucket=createPlayer', { method: 'POST' })).json();
     };
     const tooMany = (bucket, v) =>
-      json({ error: tooManyMessage(bucket, v.retryAfterSec) }, 429, origin, { 'retry-after': String(v.retryAfterSec) });
+      v.unset
+        ? json({ error: LIMITER_UNSET_MESSAGE }, 503, origin)
+        : json({ error: tooManyMessage(bucket, v.retryAfterSec) }, 429, origin, { 'retry-after': String(v.retryAfterSec) });
 
     if (request.method === 'GET' && url.pathname === '/api/push/key') {
       const vapid = vapidFrom(env);
