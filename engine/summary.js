@@ -111,3 +111,16 @@ export function handRecap(view) {
   }
   return { tricks, decidedAt, bestRun: best };
 }
+
+/**
+ * Everyone else's rating change after a rated hand, for the result card: [{ seat, delta, text }].
+ * `changes` is the server's per-seat list (null for a seat that isn't rated: a bot, or someone who
+ * sat down after the deal). Your own change is shown on its own line, so it's left out here.
+ */
+export function othersRatingChanges(changes, me) {
+  if (!Array.isArray(changes)) return [];
+  return changes
+    .map((delta, seat) => ({ seat, delta }))
+    .filter(({ seat, delta }) => seat !== me && Number.isFinite(delta))
+    .map(({ seat, delta }) => ({ seat, delta, text: delta > 0 ? `+${delta}` : delta < 0 ? `−${-delta}` : '±0' }));
+}

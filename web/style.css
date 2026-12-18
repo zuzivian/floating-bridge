@@ -877,6 +877,7 @@ body.conn-lost #hand, body.conn-lost #panel { opacity: 0.45; pointer-events: non
 .lobby-list h3 { font-size: 0.8rem; letter-spacing: 0.08em; text-transform: uppercase; margin: 8px 0 4px; }
 .lobby-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .lobby-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.lobby-go { display: flex; gap: 6px; margin-left: auto; }
 .online-listed { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
 .autodeal { font-weight: 700; }
 

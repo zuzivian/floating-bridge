@@ -64,11 +64,14 @@ export class LobbyStore {
     await this.save(tables, now);
   }
 
-  /** Open tables with a free seat, waiting ones first, then fullest (most people), then newest. */
+  /**
+   * Open tables: those with a free seat (waiting ones first, then fullest, then newest), then full
+   * tables with a hand on, which anyone may watch. A full table between hands isn't listed.
+   */
   async list(now) {
     return Object.values(await this.tables())
-      .filter((t) => now - t.at < STALE_MS && t.seatsFree > 0)
-      .sort((a, b) => a.playing - b.playing || b.humans - a.humans || b.at - a.at)
+      .filter((t) => now - t.at < STALE_MS && (t.seatsFree > 0 || t.playing))
+      .sort((a, b) => (a.seatsFree === 0) - (b.seatsFree === 0) || a.playing - b.playing || b.humans - a.humans || b.at - a.at)
       .slice(0, LIST_LIMIT)
       .map(({ at, waitingSince, ...t }) => t);
   }
