@@ -19,15 +19,16 @@ describe('lobby store', () => {
     assert.deepEqual(cleanSummary({ ...sum('ABCDE'), avgRating: 1234.6, name: 'Ana', token: 'x' }), { code: 'ABCDE', seatsFree: 2, humans: 2, avgRating: 1235, playing: false, quick: true });
   });
 
-  test('list: only fresh tables with a free seat; waiting first, then fuller; no timestamps leak', async () => {
+  test('list: fresh tables with a free seat (waiting first, then fuller), then full ones with a hand on; no timestamps leak', async () => {
     const lobby = new LobbyStore(memoryKV());
     await lobby.update(sum('AAAAA', { humans: 1 }), T0);
     await lobby.update(sum('BBBBB', { humans: 3, seatsFree: 1 }), T0 + 1);
     await lobby.update(sum('CCCCC', { playing: true }), T0 + 2);
     await lobby.update(sum('DDDDD', { seatsFree: 0, humans: 4 }), T0 + 3);
     await lobby.update(sum('EEEEE'), T0 - STALE_MS - 1);
+    await lobby.update(sum('FFFFF', { seatsFree: 0, humans: 4, playing: true }), T0 + 4);
     const list = await lobby.list(T0 + 10);
-    assert.deepEqual(list.map((t) => t.code), ['BBBBB', 'AAAAA', 'CCCCC']);
+    assert.deepEqual(list.map((t) => t.code), ['BBBBB', 'AAAAA', 'CCCCC', 'FFFFF'], 'a full table is listed only while a hand is on (to watch)');
     assert.equal('at' in list[0], false);
   });
 
