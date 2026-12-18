@@ -60,3 +60,11 @@ describe('lessons', () => {
     assert.equal(lessonLabel(1), 'Lesson 2 of 3: Calling a partner');
   });
 });
+
+import { menuLabel as _menuLabel } from '../web/lessons.js';
+test('menuLabel follows progress', () => {
+  assert.equal(_menuLabel(0), 'Learn in 3 hands');
+  assert.equal(_menuLabel(1), 'Continue lessons (1 of 3 done)');
+  assert.equal(_menuLabel(2), 'Continue lessons (2 of 3 done)');
+  assert.equal(_menuLabel(3), 'Replay the lessons');
+});
