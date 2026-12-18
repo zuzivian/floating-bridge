@@ -2080,6 +2080,7 @@ function renderLeaderboard(board, me, note = '', weekly = null) {
           ),
         )
       : '',
+    el('p', {}, el('a', { class: 'link', href: 'ladder.html' }, 'See the whole ladder')),
     boardView() === 'week' && weekly ? weeklyEl(weekly, me, reportRow) : '',
     boardView() === 'week' && weekly
       ? ''

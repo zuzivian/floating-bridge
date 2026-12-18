@@ -101,6 +101,24 @@ await sleep(400);
 ok((await row.textContent()).includes('Thanks: reported.'), 'report sent');
 ok((await ratings.reviewQueue())[0]?.reasons.impersonation === 1, 'report reached the queue');
 
+// The public ladder: anyone with the link, no profile, read-only.
+{
+  const ctx = await b.newContext({ viewport: { width: 375, height: 667 } });
+  const lp = await ctx.newPage();
+  lp.on('pageerror', (e) => errors.push(`ladder: ${e.message}`));
+  await lp.goto(`${base}ladder.html`);
+  const lrow = lp.locator('.board-list li', { hasText: 'Ana the Bold' });
+  await lrow.waitFor({ timeout: 5000 });
+  ok(await lrow.isVisible(), 'ladder shows Ana');
+  ok(/\d{4}/.test(await lrow.textContent()), `ladder row has her rating: "${await lrow.textContent()}"`);
+  await lp.click('[data-board="week"]');
+  ok((await lp.getAttribute('[data-board="week"]', 'aria-pressed')) === 'true', 'ladder: This week selected');
+  ok(/\+\d+/.test(await lp.textContent('#ladder-body')), 'ladder: weekly gains shown');
+  ok((await lp.locator('button:has-text("Report"), .board-report').count()) === 0, 'ladder has no Report button');
+  ok((await lp.evaluate(() => document.documentElement.scrollWidth)) <= 375, 'ladder fits at 375 px');
+  await ctx.close();
+}
+
 // Ana leaves the board.
 await ana.click('#leaderboard button:has-text("Leave the board")');
 await sleep(500);
