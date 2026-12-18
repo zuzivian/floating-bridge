@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { startServer } from '../server/local.js';
 import worker, { RoomDO, LimiterDO } from '../server/worker.js';
 import { netKeys } from '../server/limiter.js';
+// A fresh random rate-limit salt per run: the real one is a Worker secret, never in the repo.
+const TEST_LIMITER_SALT = `${crypto.randomUUID()}${crypto.randomUUID()}`;
 
 // ---------- local Node server over real sockets ----------
 
@@ -235,6 +237,7 @@ describe('Durable Object adapter (fake runtime)', () => {
     const limiters = new Map();
     const env = {
       ALLOWED_ORIGINS: 'https://bridge.natwong.dev',
+      LIMITER_SALT: TEST_LIMITER_SALT,
       LIMITER: {
         idFromName: (n) => n,
         get: (id) => {

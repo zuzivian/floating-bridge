@@ -16,7 +16,11 @@ Nothing is required: everything below adds or checks something, and the game run
    If `weekly` is missing from the second answer, the latest `master` hasn't deployed: see Cloudflare → Workers & Pages → floating-bridge-rooms → Deployments.
 2. **Turn notifications:** VAPID keys, see "Turn notifications (Web Push)" below. About 5 minutes.
 3. **Reviewing reports:** `ADMIN_TOKEN`, see "Leaderboard reports" below. About 2 minutes.
-4. **A decision, not a command: salt the rate limiter's key?** See "Abuse limits" below. Each client's `LimiterDO` is *named* by a plain SHA-256 of its address. We never store or send that name, but Cloudflare's Durable Object IDs are derived from it. Salting it needs a secret every request can read, i.e. a Worker secret (say `LIMITER_SALT`). **No code reads such a secret yet.** If you want it, say so and a small PR will make the name an HMAC under it; then run `npx wrangler@4 secret put LIMITER_SALT` with a long random value. Setting the secret before that PR does nothing.
+4. **Rate-limit secret `LIMITER_SALT` (approved 12 Dec; required once the salted-limiter PR merges).** Each client's rate-limit counter is named by an HMAC of its address under this secret. Without it, the Worker **refuses every rate-limited request** (creating, finding and joining rooms, reports, profile) with a clear 503, rather than fall back to a guessable name. **Set it before merging that PR**, because the merge deploys at once, and the current code ignores the secret, so setting it early is harmless:
+   ```
+   npx wrangler@4 secret put LIMITER_SALT
+   ```
+   That's `wrangler secret put LIMITER_SALT`. At the prompt, paste a long random value of at least 16 characters, for example the output of `openssl rand -hex 32`. Never put it in the repository or GitHub. Changing it later only resets the hour's counters.
 5. **iPhone:** [docs/IPHONE-CHECKLIST.md](docs/IPHONE-CHECKLIST.md). It covers Add to Home Screen, VoiceOver, Dynamic Type, and notifications once step 2 is done.
 
 ## This week's changes (6–9 Dec 2026): no migrations, nothing to run
@@ -34,6 +38,7 @@ Each of these deployed automatically when it merged. None adds a Durable Object 
 | Quick reactions (#62) | Nothing stored: broadcast once | — |
 | This week's leaderboard (#63) | RatingsDO `weekly`: `{ week: { player key: { gain, hands } } }`, **listed players only**. Leaving the board deletes the entries | This week and last |
 | Turn clock (#65) | Room state (`clock`, `botMoves`, seat `timeouts`/`idleAway`); the room's `turnSecs` setting | The hand |
+| Salted limiter names (12 Dec) | Nothing new stored: `LimiterDO` names become HMAC(`LIMITER_SALT`, address). Old plain-named counters expire within their hour | The hour |
 | Rematch vote | Room state (`rematch`: the tokens of seated players who said yes) | Until the next hand is dealt |
 | Your play, personal stats (#66) | **The player's device only** (its rating history gains `role` and `bot`). Nothing on the server | Until site data is cleared |
 
@@ -167,7 +172,7 @@ The Worker refuses a request (HTTP 429, with `Retry-After`) when, within an hour
 
 Counters live in `LimiterDO` (SQLite-backed, fine on the free plan) and are deleted when their hour ends. The limits are set in `server/limiter.js`.
 
-**How clients are named.** A per-address `LimiterDO` is named by a plain SHA-256 of the address with a fixed, public prefix, and a per-player one by the hashed player key. We never store or send these names. But a plain hash of an IPv4 address can be reversed by trying all 2^32 of them, so the name is not a secret. Salting it needs a Worker secret: that's item 4 of Nat's checklist above, and the code for it isn't written yet. Everything *kept in storage* about a network is already salted: room seats (`netKey`) and report authors (`reporterKeys`) both use HMAC under random salts the Durable Objects make and keep themselves (#60, #61).
+**How clients are named.** A per-address `LimiterDO` is named by HMAC-SHA256(`LIMITER_SALT`, address), and a per-player one by the hashed player key. `LIMITER_SALT` is a Worker secret, item 4 of Nat's checklist above. **If it's missing or shorter than 16 characters, the Worker fails closed.** Every rate-limited route answers 503 ("The server is missing its rate-limit secret (LIMITER_SALT)…") and nothing is counted, while routes without a limit, such as `/api/lobby` and `/api/leaderboard`, keep working. A plain hash of an IPv4 address could be reversed by trying all 2^32 of them; under the secret it can't. Everything kept in storage about a network is salted too: room seats (`netKey`) and report authors (`reporterKeys`) use HMAC under random salts the Durable Objects make and keep themselves (#60, #61). The local dev server keeps its counters in memory only and needs no secret.
 
 **Rating farming** is dampened rather than banned (#60). Two seats on the same network aren't rated against each other. Once 150 rating points have moved one way between two people in 24 hours, further hands in that direction are held at ±0 for them.
 
@@ -223,4 +228,4 @@ node scripts/soak-rooms.mjs --url http://127.0.0.1:8787 --rooms 20 --hands 2
 - `wrangler dev` runs everything on your machine. It needs no Cloudflare login and deploys nothing. Its Durable Object data lives in `.wrangler/`, which git ignores.
 - Never point `--url` at the production Worker.
 - Room creation is limited to 10 an hour per address. The script opens each room from its own loopback address (127.0.1.N) and sends a matching `CF-Connecting-IP`. If wrangler dev still answers 429, restart it (its limits reset) or use `--rooms 10`.
-- If the Worker you're running wants `LIMITER_SALT` (once that change has merged), put a throwaway line `LIMITER_SALT=<any 32+ characters>` in `.dev.vars`. git ignores that file. Never use the real secret.
+- The Worker refuses limited requests without `LIMITER_SALT`, so for wrangler dev put a throwaway line `LIMITER_SALT=<any 32+ characters>` in `.dev.vars`. git ignores that file. Never use the real secret.

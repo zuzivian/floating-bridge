@@ -61,10 +61,29 @@ export class Limiter {
   }
 }
 
+// ---------- the rate limiter's name for a client ----------
+//
+// Each client address gets its own LimiterDO, named by HMAC-SHA256(LIMITER_SALT, address). The salt is
+// a Worker secret Nat sets (DEPLOY.md, "Abuse limits"); it is never in the repository, GitHub or logs.
+// Without it the Worker refuses every rate-limited request (fail closed) rather than fall back to a
+// guessable name. Durable Object IDs are derived from these names, so an unsalted hash of an IPv4
+// address could be reversed by trying all 2^32; with the secret it can't.
+
+export const LIMITER_SALT_MIN = 16; // characters; anything shorter counts as not set
+
+/** The LimiterDO name for an address under the secret salt, or null when the salt is missing or too short. */
+export function limiterName(ip, salt) {
+  if (typeof salt !== 'string' || salt.length < LIMITER_SALT_MIN) return null;
+  const mac = hmacSha256(new TextEncoder().encode(salt), new TextEncoder().encode(`fb-limiter:${ip || 'unknown'}`));
+  return `l:${toHexBytes(mac.slice(0, 16))}`;
+}
+const toHexBytes = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+export const LIMITER_UNSET_MESSAGE = 'The server is missing its rate-limit secret (LIMITER_SALT), so it is refusing this request. Please try again later.';
+
 /**
- * A stable key for a client address, used only to name its LimiterDO (rate limits): it is never
- * stored or sent by us. It is a plain hash, so it isn't secret; anything kept in storage about a
- * client uses a salted HMAC instead (netKey, reporterKeys).
+ * The old, unsalted client key (a plain SHA-256 with a public prefix). No longer used to name
+ * anything; kept so tests can prove such values never appear where they shouldn't.
  */
 export async function clientKey(ip) {
   const bytes = new TextEncoder().encode(`floating-bridge:${ip || 'unknown'}`);
