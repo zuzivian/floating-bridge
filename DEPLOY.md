@@ -209,3 +209,18 @@ npm start        # http://localhost:8080 — local play and online rooms, in mem
 ```
 
 Open two browsers, or a normal and a private window, to play each other. `node scripts/e2e-online.cjs` runs a two-player browser test if Playwright is installed.
+
+## Load and soak test (local only)
+
+`scripts/soak-rooms.mjs` opens 20 rooms at once with four simulated phones each. The phones drop, lock their screens and come back, so bots cover and hand seats back. It fails if any room stops finishing hands, any phone loses its seat, the four phones in a room disagree after a quiet moment, or the server sends an error a well-behaved client shouldn't get. It also prints how long a move took to answer (p50, p95 and max).
+
+```sh
+node scripts/soak-rooms.mjs                      # against the local Node server, started in-process
+npx wrangler@4 dev --port 8787                   # in another terminal: the real Worker and Durable Objects, locally
+node scripts/soak-rooms.mjs --url http://127.0.0.1:8787 --rooms 20 --hands 2
+```
+
+- `wrangler dev` runs everything on your machine. It needs no Cloudflare login and deploys nothing. Its Durable Object data lives in `.wrangler/`, which git ignores.
+- Never point `--url` at the production Worker.
+- Room creation is limited to 10 an hour per address. The script opens each room from its own loopback address (127.0.1.N) and sends a matching `CF-Connecting-IP`. If wrangler dev still answers 429, restart it (its limits reset) or use `--rooms 10`.
+- If the Worker you're running wants `LIMITER_SALT` (once that change has merged), put a throwaway line `LIMITER_SALT=<any 32+ characters>` in `.dev.vars`. git ignores that file. Never use the real secret.
