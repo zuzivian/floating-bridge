@@ -1803,21 +1803,22 @@ async function loadLobby() {
   try {
     const res = await fetch(`${apiBase()}/api/lobby`);
     const { tables = [] } = res.ok ? await res.json() : {};
+    const go = (t, watch) => {
+      // Watching: don't take a seat by ourselves when we get there (the room bar offers Sit here).
+      store.set(`fb-watching-${t.code}`, watch ? '1' : '0');
+      $('#online-code').value = t.code;
+      $('#btn-join').click();
+    };
     const rows = tables.slice(0, 8).map((t) =>
       el(
         'li',
         {},
         el('span', { class: 'lobby-what' }, el('strong', {}, t.code), ` · ${plural(t.humans, 'person', 'people')}${t.avgRating ? ` · about ${t.avgRating}` : ''}${t.playing ? ' · playing' : ''}`),
         el(
-          'button',
-          {
-            type: 'button',
-            onclick: () => {
-              $('#online-code').value = t.code;
-              $('#btn-join').click();
-            },
-          },
-          `Join (${plural(t.seatsFree, 'seat')} free)`,
+          'span',
+          { class: 'lobby-go' },
+          t.seatsFree > 0 ? el('button', { type: 'button', 'data-join': t.code, onclick: () => go(t, false) }, `Join (${plural(t.seatsFree, 'seat')} free)`) : '',
+          t.playing ? el('button', { type: 'button', 'data-watch': t.code, 'aria-label': `Watch table ${t.code}`, onclick: () => go(t, true) }, 'Watch') : '',
         ),
       ),
     );
