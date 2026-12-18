@@ -20,7 +20,7 @@ import {
 import { botAction } from '../engine/bots.js';
 import { needsHandoff, nextViewer, humanSeats } from '../engine/hotseat.js';
 import { SUIT_SYMBOL, rankOf, suitOf, cardLabel, cardName, bidName, strainName, handPoints, RANKS } from '../engine/cards.js';
-import { contractProgress, statusItems, seatRole, handRecap } from '../engine/summary.js';
+import { contractProgress, statusItems, seatRole, handRecap, othersRatingChanges } from '../engine/summary.js';
 import { newMatch, recordHand, matchOver, matchWinners, standings, cleanMatchLength } from '../engine/match.js';
 import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { PROVISIONAL_GAMES, WEEKLY_MIN_HANDS } from '../engine/rating.js';
@@ -1467,6 +1467,19 @@ function ratingFact() {
   );
 }
 
+/** "Bo +9 · Ana −7": the other rated players' changes for this hand (bots and late joiners aren't rated). */
+function othersRatingFact() {
+  if (ui.mode !== 'online') return '';
+  const rows = othersRatingChanges(ui.ratingChange, ui.me);
+  if (!rows.length) return '';
+  return el(
+    'div',
+    { class: 'rating-fact' },
+    el('dt', {}, ui.me === null ? 'Ratings' : 'Others'),
+    el('dd', { 'data-others-rating': '' }, rows.map((x) => `${nameOf(x.seat)} ${x.text}`).join(' · ')),
+  );
+}
+
 /** "How the hand went": every trick, who led, who won, and the moments that mattered. Collapsed. */
 function recapEl(v) {
   const rc = handRecap(v);
@@ -1588,6 +1601,7 @@ function showResult() {
       el('div', {}, el('dt', {}, 'Partner'), el('dd', {}, cardText(v.partnerCard), v.partner === v.declarer ? ' (played alone)' : v.partner === me ? ' was you' : ` was ${nameOf(v.partner)}`)),
       scored ? el('div', {}, el('dt', {}, 'Scored'), el('dd', {}, scored)) : '',
       ratingFact(),
+      othersRatingFact(),
     ),
     el('h3', { class: 'result-h' }, over ? 'Final standings' : m && m.length === 0 ? 'Running tally' : 'Match so far'),
     table,
