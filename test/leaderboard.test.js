@@ -6,6 +6,8 @@ import { RatingStore, memoryStorage, playerKey, REPORTS_TO_HIDE, WEEKLY_MIN_HAND
 import { PROVISIONAL_GAMES } from '../engine/rating.js';
 import worker, { RatingsDO, LimiterDO } from '../server/worker.js';
 import { clientKey, reporterKeys, rotateSalts } from '../server/limiter.js';
+// A fresh random rate-limit salt per run: the real one is a Worker secret, never in the repo.
+const TEST_LIMITER_SALT = `${crypto.randomUUID()}${crypto.randomUUID()}`;
 
 const K = ['a', 'b', 'c', 'd'].map((x) => playerKey(x.repeat(32)));
 const result = { bid: '2S', declarerSide: [0, 2], defenders: [1, 3], needed: 8, declarerTricks: 9, made: true };
@@ -92,6 +94,7 @@ function envWith(extra = {}) {
     ratingsDO,
     env: {
       RATINGS: { idFromName: (n) => n, get: () => ({ fetch: (url, init) => ratingsDO.fetch(new Request(url, init)) }) },
+      LIMITER_SALT: TEST_LIMITER_SALT,
       LIMITER: {
         idFromName: (n) => n,
         get: (id) => {

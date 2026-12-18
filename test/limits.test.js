@@ -2,9 +2,11 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Limiter, LIMITS, clientKey, tooManyMessage } from '../server/limiter.js';
+import { Limiter, LIMITS, clientKey, tooManyMessage, limiterName, LIMITER_SALT_MIN } from '../server/limiter.js';
 import worker, { LimiterDO } from '../server/worker.js';
 import { startServer } from '../server/local.js';
+// A fresh random rate-limit salt per run: the real one is a Worker secret, never in the repo.
+const TEST_LIMITER_SALT = `${crypto.randomUUID()}${crypto.randomUUID()}`;
 
 const HOUR = 60 * 60 * 1000;
 
@@ -90,6 +92,7 @@ function fakeEnv() {
   return {
     limiters,
     ALLOWED_ORIGINS: '',
+    LIMITER_SALT: TEST_LIMITER_SALT,
     LIMITER: {
       idFromName: (n) => n,
       get: (id) => {
@@ -198,5 +201,54 @@ describe('local server limits', () => {
       ws.onerror = () => resolve(true);
     });
     assert.equal(blocked, true, 'WebSocket joins are refused too');
+  });
+});
+
+describe('LIMITER_SALT: the limiter name is salted, and missing salt fails closed', () => {
+  test('the name is an HMAC under the secret: stable, different per salt, never the address or the old plain hash', async () => {
+    const a = limiterName('203.0.113.7', TEST_LIMITER_SALT);
+    assert.match(a, /^l:[0-9a-f]{32}$/);
+    assert.equal(limiterName('203.0.113.7', TEST_LIMITER_SALT), a);
+    assert.notEqual(limiterName('203.0.113.8', TEST_LIMITER_SALT), a);
+    assert.notEqual(limiterName('203.0.113.7', `${TEST_LIMITER_SALT}x`), a, 'a different salt, a different name');
+    assert.ok(!a.includes('203'));
+    assert.notEqual(a.slice(2), await clientKey('203.0.113.7'), 'not the old unsalted key');
+  });
+
+  test(`a missing or short salt (under ${LIMITER_SALT_MIN} characters) counts as not set`, () => {
+    assert.equal(limiterName('203.0.113.7', undefined), null);
+    assert.equal(limiterName('203.0.113.7', ''), null);
+    assert.equal(limiterName('203.0.113.7', 'x'.repeat(LIMITER_SALT_MIN - 1)), null);
+  });
+
+  test('the Worker names each client by the salted key, as the limits above use', async () => {
+    const env = fakeEnv();
+    await worker.fetch(from('198.51.100.9', '/api/rooms', 'POST'), env);
+    assert.ok(env.limiters.has(limiterName('198.51.100.9', TEST_LIMITER_SALT)));
+    assert.ok(![...env.limiters.keys()].some((k) => k.includes('198.51') || k === 'unknown'));
+  });
+
+  test('without the secret every rate-limited route refuses with a clear 503, and nothing is counted', async () => {
+    for (const salt of [undefined, 'short']) {
+      const env = { ...fakeEnv(), LIMITER_SALT: salt };
+      for (const [path, method] of [
+        ['/api/rooms', 'POST'],
+        ['/api/rooms/ABCDE', 'GET'],
+        ['/api/quickmatch', 'POST'],
+        ['/api/report', 'POST'],
+        ['/api/leaderboard/me', 'POST'],
+      ]) {
+        const res = await worker.fetch(from('198.51.100.2', path, method), { ...env, LOBBY: { idFromName: () => 'g', get: () => ({ fetch: async () => new Response('{}') }) }, RATINGS: { idFromName: () => 'g', get: () => ({ fetch: async () => new Response('{}') }) } });
+        assert.equal(res.status, 503, `${method} ${path} with salt ${JSON.stringify(salt)}`);
+        assert.match((await res.json()).error, /LIMITER_SALT/);
+      }
+      assert.equal(env.limiters.size, 0, 'no limiter touched, so nothing counted under a guessable name');
+    }
+  });
+
+  test('routes without a limit still work without the secret', async () => {
+    const env = { ...fakeEnv(), LIMITER_SALT: undefined };
+    assert.equal((await worker.fetch(from('198.51.100.3', '/api/push/key'), env)).status, 200);
+    assert.equal((await worker.fetch(from('198.51.100.3', '/api/lobby'), env)).status, 200);
   });
 });
