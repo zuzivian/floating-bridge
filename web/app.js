@@ -23,13 +23,12 @@ import { SUIT_SYMBOL, rankOf, suitOf, cardLabel, cardName, bidName, strainName, 
 import { contractProgress, statusItems, seatRole, handRecap } from '../engine/summary.js';
 import { newMatch, recordHand, matchOver, matchWinners, standings, cleanMatchLength } from '../engine/match.js';
 import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
-import { PROVISIONAL_GAMES } from '../engine/rating.js';
+import { PROVISIONAL_GAMES, WEEKLY_MIN_HANDS } from '../engine/rating.js';
 import { matchWindow } from '../engine/matchmaking.js';
 import { REACTIONS, REACTION_SHOW_MS } from '../engine/reactions.js';
 import { coach, GUIDED } from './coach.js';
 import { PRACTICE_KEY, READY_SEEN_KEY, practiceState, practiceLabel, readyLines } from './practice.js';
 
-const WEEKLY_MIN_HANDS = 5; // as server/ratings.js
 import { shouldAutoSit, chooseSeat, afterSeatTaken, isFree, joinedText, LOST_SEAT_TEXT } from './autosit.js';
 import { HISTORY_KEY, readHistory, addHand, summarize, sparkline, whyText, notRatedText, stats, countText, roleIn, botPlayedFor } from './profile.js';
 import { ROOM_SERVER_URL } from './config.js';
@@ -2080,6 +2079,7 @@ function renderLeaderboard(board, me, note = '', weekly = null) {
           ),
         )
       : '',
+    el('p', {}, el('a', { class: 'link', href: 'ladder.html' }, 'See the whole ladder')),
     boardView() === 'week' && weekly ? weeklyEl(weekly, me, reportRow) : '',
     boardView() === 'week' && weekly
       ? ''
