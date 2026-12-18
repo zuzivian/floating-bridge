@@ -7,6 +7,10 @@
 // - A fourth player fills the table, then leaves for good: once the abandon time has passed, the
 //   lobby offers that seat again and "Find a game" seats a newcomer in it. The leaver, coming back,
 //   is told their seat went to someone else.
+// - Once that full table is playing, it's listed with Watch (and no Join): watching shows the
+//   table as a spectator, with nobody's cards, and doesn't take a seat.
+// - Menu → Quick match: with a saved name it seats you at a quick table in one tap; with no name
+//   it opens Play online at the name field.
 import { createRequire } from 'node:module';
 import { startServer } from '../server/local.js';
 import { ABANDON_MS } from '../server/room.js';
@@ -124,6 +128,47 @@ if (shots) await eve.screenshot({ path: 'docs/lobby/lost-seat-390.png' });
 await ana.locator('#panel button.primary').click();
 await sleep(500);
 ok(room.toJSON().game?.phase === 'bidding', 'Deal now works');
+
+// The full table, now playing, is listed to watch: Watch only, no Join.
+await lobby.update(room.lobbySummary(Date.now()), Date.now());
+const gus = await open('Gus');
+await sleep(600);
+const gRow = gus.locator('#lobby-tables li', { hasText: code });
+ok((await gRow.locator('[data-watch]').count()) === 1, 'a full table with a hand on offers Watch');
+ok((await gRow.locator('[data-join]').count()) === 0, 'and no Join');
+if (shots) await gus.locator('#online-dialog').screenshot({ path: 'docs/lobby/watch-390.png' });
+await gRow.locator('[data-watch]').click();
+await sleep(1200);
+ok((await gus.textContent('#room-code')).trim() === code, 'Gus is at the table');
+ok(!room.toJSON().seats.some((s) => s?.name === 'Gus'), 'watching, not seated');
+ok(await gus.isVisible('#spectator-note'), `told he's watching: "${await gus.textContent('#spectator-note')}"`);
+ok((await gus.locator('#hand .card, #hand button').count()) === 0, 'sees nobody\'s cards');
+const wide = await gus.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+ok(wide, 'no sideways scroll while watching');
+// Menu → Quick match, one tap with a name saved on this device.
+{
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 } });
+  const hal = await ctx.newPage();
+  hal.on('pageerror', (e) => errors.push(`Hal: ${e.message}`));
+  await hal.goto(base);
+  await hal.evaluate(() => localStorage.setItem('fb-name', 'Hal'));
+  await hal.click('#btn-menu');
+  await hal.click('#btn-quickmatch');
+  await sleep(1200);
+  const hCode = (await hal.textContent('#room-code')).trim();
+  ok(rooms.has(hCode) && rooms.get(hCode).room.toJSON().quick, 'Quick match put Hal at a quick table');
+  ok(rooms.get(hCode).room.toJSON().seats.some((s) => s?.name === 'Hal'), 'and seated him');
+  ok(!(await hal.evaluate(() => document.querySelector('#online-dialog').open)), 'without leaving the dialog open');
+  // No name yet: Play online opens at the name field instead.
+  const ivy = await (await b.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  await ivy.goto(base);
+  const before = rooms.size;
+  await ivy.click('#btn-menu');
+  await ivy.click('#btn-quickmatch');
+  await sleep(500);
+  ok(await ivy.evaluate(() => document.querySelector('#online-dialog').open && document.activeElement?.id === 'online-name'), 'no name: asks for one');
+  ok(rooms.size === before, 'and opens no table');
+}
 
 ok(errors.length === 0, `page errors: ${errors.join('; ')}`);
 console.log('LOBBY OK');

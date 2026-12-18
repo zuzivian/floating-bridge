@@ -168,3 +168,15 @@ describe('handRecap', () => {
     });
   }
 });
+
+describe('othersRatingChanges', () => {
+  test('everyone rated but you, signed with a true minus; bots and late joiners (null) left out', async () => {
+    const { othersRatingChanges } = await import('../engine/summary.js');
+    assert.deepEqual(othersRatingChanges([12, null, -7, 0], 0), [
+      { seat: 2, delta: -7, text: '−7' },
+      { seat: 3, delta: 0, text: '±0' },
+    ]);
+    assert.deepEqual(othersRatingChanges([5, -5, null, null], null).map((x) => x.text), ['+5', '−5'], 'a spectator sees all');
+    assert.deepEqual(othersRatingChanges(null, 0), []);
+  });
+});

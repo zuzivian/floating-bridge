@@ -106,6 +106,12 @@ async function act(page) {
       console.log(`${name} why (${lines} lines):`, why);
       if (lines > 3) throw new Error(`${name}: rating explanation wraps to ${lines} lines`);
     }
+    // Everyone else's change too: A sees B's, B sees A's (the bots aren't rated).
+    for (const [name, p, other] of [['A', a, 'Ben'], ['B', b, 'Ana']]) {
+      const others = await p.textContent('[data-others-rating]');
+      console.log(`${name} others:`, others);
+      if (!new RegExp(`^[^·]*${other} [+−±]\\d+$`).test(others.trim())) throw new Error(`${name}: others' ratings read "${others}"`);
+    }
     if (!reconnected) throw new Error('never reconnected');
     if (errors.length) throw new Error('console errors:\n' + errors.join('\n'));
     console.log('E2E OK');

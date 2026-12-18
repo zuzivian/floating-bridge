@@ -20,7 +20,7 @@ import {
 import { botAction } from '../engine/bots.js';
 import { needsHandoff, nextViewer, humanSeats } from '../engine/hotseat.js';
 import { SUIT_SYMBOL, rankOf, suitOf, cardLabel, cardName, bidName, strainName, handPoints, RANKS } from '../engine/cards.js';
-import { contractProgress, statusItems, seatRole, handRecap } from '../engine/summary.js';
+import { contractProgress, statusItems, seatRole, handRecap, othersRatingChanges } from '../engine/summary.js';
 import { newMatch, recordHand, matchOver, matchWinners, standings, cleanMatchLength } from '../engine/match.js';
 import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { PROVISIONAL_GAMES, WEEKLY_MIN_HANDS } from '../engine/rating.js';
@@ -1468,6 +1468,19 @@ function ratingFact() {
   );
 }
 
+/** "Bo +9 · Ana −7": the other rated players' changes for this hand (bots and late joiners aren't rated). */
+function othersRatingFact() {
+  if (ui.mode !== 'online') return '';
+  const rows = othersRatingChanges(ui.ratingChange, ui.me);
+  if (!rows.length) return '';
+  return el(
+    'div',
+    { class: 'rating-fact' },
+    el('dt', {}, ui.me === null ? 'Ratings' : 'Others'),
+    el('dd', { 'data-others-rating': '' }, rows.map((x) => `${nameOf(x.seat)} ${x.text}`).join(' · ')),
+  );
+}
+
 /** "How the hand went": every trick, who led, who won, and the moments that mattered. Collapsed. */
 function recapEl(v) {
   const rc = handRecap(v);
@@ -1589,6 +1602,7 @@ function showResult() {
       el('div', {}, el('dt', {}, 'Partner'), el('dd', {}, cardText(v.partnerCard), v.partner === v.declarer ? ' (played alone)' : v.partner === me ? ' was you' : ` was ${nameOf(v.partner)}`)),
       scored ? el('div', {}, el('dt', {}, 'Scored'), el('dd', {}, scored)) : '',
       ratingFact(),
+      othersRatingFact(),
     ),
     el('h3', { class: 'result-h' }, over ? 'Final standings' : m && m.length === 0 ? 'Running tally' : 'Match so far'),
     table,
@@ -1806,21 +1820,22 @@ async function loadLobby() {
   try {
     const res = await fetch(`${apiBase()}/api/lobby`);
     const { tables = [] } = res.ok ? await res.json() : {};
+    const go = (t, watch) => {
+      // Watching: don't take a seat by ourselves when we get there (the room bar offers Sit here).
+      store.set(`fb-watching-${t.code}`, watch ? '1' : '0');
+      $('#online-code').value = t.code;
+      $('#btn-join').click();
+    };
     const rows = tables.slice(0, 8).map((t) =>
       el(
         'li',
         {},
         el('span', { class: 'lobby-what' }, el('strong', {}, t.code), ` · ${plural(t.humans, 'person', 'people')}${t.avgRating ? ` · about ${t.avgRating}` : ''}${t.playing ? ' · playing' : ''}`),
         el(
-          'button',
-          {
-            type: 'button',
-            onclick: () => {
-              $('#online-code').value = t.code;
-              $('#btn-join').click();
-            },
-          },
-          `Join (${plural(t.seatsFree, 'seat')} free)`,
+          'span',
+          { class: 'lobby-go' },
+          t.seatsFree > 0 ? el('button', { type: 'button', 'data-join': t.code, onclick: () => go(t, false) }, `Join (${plural(t.seatsFree, 'seat')} free)`) : '',
+          t.playing ? el('button', { type: 'button', 'data-watch': t.code, 'aria-label': `Watch table ${t.code}`, onclick: () => go(t, true) }, 'Watch') : '',
         ),
       ),
     );
@@ -1836,6 +1851,14 @@ const myRating = () => summarize(readHistory(store.get(HISTORY_KEY)))?.rating ??
 /** Still settling (few rated hands): matched more loosely. */
 const myProvisional = () => (summarize(readHistory(store.get(HISTORY_KEY)))?.games ?? 0) < PROVISIONAL_GAMES;
 $('#btn-online').addEventListener('click', () => openOnlineDialog());
+// Quick match in one tap: with a name saved on this device, straight to "Find a game" (the same
+// request, errors and table as the button in Play online); without one, Play online asks for it.
+$('#btn-quickmatch').addEventListener('click', () => {
+  openOnlineDialog();
+  const name = tidyName($('#online-name').value);
+  if (!name || isBlockedName(name) || !navigator.onLine) return $('#online-name').focus();
+  $('#online-form').requestSubmit($('#btn-quick'));
+});
 $('#ready-dialog').addEventListener('close', () => {
   const v = $('#ready-dialog').returnValue;
   if (v !== 'find' && v !== 'invite') return;
