@@ -7,7 +7,7 @@
 // (playerKey) and only the hash is kept anywhere: in the room's seats, in rating jobs and here.
 // Nothing else is stored: no names, no rooms, no history, only { rating, games } per key.
 
-import { START_RATING, explainHand, PROVISIONAL_GAMES } from '../engine/rating.js';
+import { START_RATING, explainHand, PROVISIONAL_GAMES, WEEKLY_MIN_HANDS } from '../engine/rating.js';
 import { cleanName, isBlockedName, tidyName } from '../engine/names.js';
 import { sha256 } from './sha256.js';
 import { reporterKeys, rotateSalts } from './limiter.js';
@@ -27,7 +27,7 @@ const fresh = () => ({ rating: START_RATING, games: 0 });
 
 // The weekly board: UTC weeks from Monday 00:00. Day 0 (1 Jan 1970) was a Thursday.
 const DAY_MS = 86_400_000;
-export const WEEKLY_MIN_HANDS = 5; // a week's place needs a few hands, not one lucky one
+export { WEEKLY_MIN_HANDS }; // lives in engine/rating.js so the pages share it
 export const weekOf = (now) => Math.floor((Math.floor(now / DAY_MS) + 3) / 7);
 export const weekStart = (week) => (week * 7 - 3) * DAY_MS;
 /** Keep only this week and last week. */

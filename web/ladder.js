@@ -1,6 +1,7 @@
 // The public ladder: the opt-in leaderboard, read-only, for anyone with the link.
 // Pure helpers are exported (and unit-tested); the page itself only runs where there is a document.
 import { ROOM_SERVER_URL } from './config.js';
+import { WEEKLY_MIN_HANDS } from '../engine/rating.js';
 
 export const VIEW_KEY = 'fb-board-view';
 export const EMPTY_TEXT = 'Nobody on the board yet.';
@@ -23,7 +24,7 @@ export function rowsFor(view, data) {
 }
 
 /** What to say when a view has no rows. */
-export const emptyText = (view) => (view === 'week' ? 'Nobody yet this week. A place needs 5 rated hands since Monday (UTC).' : EMPTY_TEXT);
+export const emptyText = (view) => (view === 'week' ? `Nobody yet this week. A place needs ${WEEKLY_MIN_HANDS} rated hands since Monday (UTC).` : EMPTY_TEXT);
 
 /** Last week's top three, as one line, or '' if none. */
 export const lastWeekLine = (data) => {

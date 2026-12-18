@@ -12,6 +12,7 @@
 export const START_RATING = 1200;
 export const BOT_RATING = 1200;
 export const PROVISIONAL_GAMES = 20; // games with the higher K, so new ratings settle quickly
+export const WEEKLY_MIN_HANDS = 5; // a week's place on the board needs a few rated hands, not one lucky one
 export const K_PROVISIONAL = 40;
 export const K_ESTABLISHED = 20;
 export const MARGIN_STEP = 0.25;
