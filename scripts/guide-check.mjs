@@ -1,6 +1,6 @@
-// Browser check for the guided first hand (headless Chromium, a 390 px phone).
+// Browser check for the guided first hand (headless Chromium, a 375x667 phone).
 //   node scripts/guide-check.mjs            (--shots also saves docs/guide/*.png)
-// - A first visit offers "Play a guided hand"; Skip or Play remembers it on this device only.
+// - A first visit offers "Learn in 3 hands"; Play now or Learn remembers it on this device only.
 // - Played from the keyboard (I for the hint, then Enter), every move of yours has a coach line,
 //   one sentence, read out, and fitting on the screen; the bidding, partner call, following suit and
 //   trumps all come up.
@@ -26,53 +26,109 @@ const { server, port } = await startServer({ port: 0, vapid: null });
 const base = `http://localhost:${port}/web/`;
 const b = await chromium.launch();
 const errors = [];
-const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: shots ? 2 : 1 });
+const ctx = await b.newContext({ viewport: { width: 375, height: 667 }, deviceScaleFactor: shots ? 2 : 1 });
 const p = await ctx.newPage();
 p.on('pageerror', (e) => errors.push(e.message));
 
 await p.goto(base);
 await sleep(400);
-ok(await p.isVisible('#guide-offer'), 'a first visit offers the guided hand');
-if (shots) await p.screenshot({ path: 'docs/guide/offer-390.png' });
+ok(await p.isVisible('#guide-offer'), 'a first visit offers the lessons');
+const offerText = (await p.textContent('#guide-offer')).replace(/\s+/g, ' ');
+ok(offerText.includes('Learn it in 3 short hands against the bots'), `banner text: "${offerText}"`);
+ok((await p.textContent('#btn-guide-start')).trim() === 'Learn in 3 hands', 'the primary button says Learn in 3 hands');
+ok((await p.textContent('#btn-guide-skip')).trim() === 'Play now with bots', 'and the other says Play now with bots');
+ok((await p.textContent('#btn-guide')).trim() === 'Learn in 3 hands', 'menu label before any lesson');
+if (shots) await p.screenshot({ path: 'docs/guide/offer-375x667.png' });
 await p.click('#btn-guide-start');
 await sleep(300);
 ok(await p.isHidden('#guide-offer'), 'the offer goes once taken');
 ok((await p.evaluate(() => localStorage.getItem('fb-guided-seen'))) === '1', 'remembered on this device');
 
 const lines = new Set();
-for (let i = 0; i < 400; i++) {
-  if (await p.isVisible('#result-dialog')) break;
-  if (await p.isVisible('#coach')) {
-    const text = (await p.textContent('#coach')).trim();
-    if (!lines.has(text)) {
-      ok(/^[^.!?]+[.!?]$/.test(text), `one sentence: "${text}"`);
-      const box = await p.$eval('#coach', (e) => { const r = e.getBoundingClientRect(); return { fits: e.scrollWidth <= e.clientWidth + 1 && r.right <= innerWidth && r.left >= 0, w: r.width }; });
-      ok(box.fits, `fits at 390 px: "${text}"`);
-      ok(box.w >= 200, `a readable width, not a stray grid cell (${Math.round(box.w)} px): "${text}"`);
-      if (lines.size === 0 && shots) await p.screenshot({ path: 'docs/guide/coach-390.png' });
-      lines.add(text);
-      await sleep(120);
-      ok((await p.textContent('#announcer')).includes(text.slice(0, 30).replace(/[.!?]$/, '')), `read out with "Your turn": "${text}" vs "${await p.textContent('#announcer')}"`);
-    }
-    // Take the hinted move from the keyboard.
-    await p.keyboard.press('i');
-    await sleep(120);
-    await p.keyboard.press('Enter');
-    if (await p.isVisible('#partner-confirm, [data-key="call-confirm"]').catch(() => false)) await p.keyboard.press('Enter');
-  }
-  await sleep(250);
+const INTROS = [
+  ['Lesson 1 of 3: Bidding', 'Everyone bids for the right to pick trumps'],
+  ['Lesson 2 of 3: Calling a partner', 'secret partner'],
+  ['Lesson 3 of 3: Trick play', 'stop their side making their bid'],
+];
+async function checkIntro(i) {
+  await sleep(300);
+  ok(await p.isVisible('#lesson-dialog'), `the intro for lesson ${i + 1} opens`);
+  ok((await p.textContent('#lesson-title')).trim() === INTROS[i][0], `intro heading: "${await p.textContent('#lesson-title')}"`);
+  ok((await p.textContent('#lesson-intro')).includes(INTROS[i][1]), `intro text for lesson ${i + 1}`);
+  ok((await p.locator('#lesson-intro p').count()) === 3, 'three intro sentences');
+  if (shots) await p.screenshot({ path: `docs/guide/intro-${i + 1}-375x667.png` });
+  await p.click('#btn-lesson-start');
+  await sleep(300);
+  ok(await p.isHidden('#lesson-dialog'), 'Start closes the intro');
+  
 }
-ok(await p.isVisible('#result-dialog'), 'the guided hand reached its end');
-const all = [...lines].join(' | ');
+// Plays one lesson from the keyboard (I for the hint, then Enter): every move of yours has a coach line,
+// one sentence, read out, and fitting on the screen; the whole hand stays on screen at every move.
+async function playLesson(i) {
+  let checked = 0;
+  ok(await p.isVisible('#practice-bar'), 'the lesson label bar shows');
+  ok((await p.textContent('#practice-label')).trim() === INTROS[i][0], `lesson label while playing: "${await p.textContent('#practice-label')}"`);
+  for (let n = 0; n < 400; n++) {
+    if (await p.isVisible('#result-dialog')) break;
+    if (await p.isVisible('#coach')) {
+      const text = (await p.textContent('#coach')).trim();
+      await p.evaluate(() => scrollTo(0, 0));
+      const m = await p.evaluate(() => ({ coach: document.querySelector('#coach').getBoundingClientRect(), hand: document.querySelector('#hand').getBoundingClientRect(), h: innerHeight, play: document.querySelector('#hand').classList.contains('your-turn') }));
+      ok(m.coach.bottom <= m.h && m.coach.top >= 0, `coach on screen at 375x667 (${Math.round(m.coach.top)}-${Math.round(m.coach.bottom)})`);
+      if (m.play) {
+        ok(m.hand.bottom <= m.h + 1, `the hand stays on screen at 375x667 (ends at ${Math.round(m.hand.bottom)})`);
+        checked++;
+      }
+      if (!lines.has(text)) {
+        ok(/^[^.!?]+[.!?]$/.test(text), `one sentence: "${text}"`);
+        const box = await p.$eval('#coach', (e) => { const r = e.getBoundingClientRect(); return { fits: e.scrollWidth <= e.clientWidth + 1 && r.right <= innerWidth && r.left >= 0, w: r.width }; });
+        ok(box.fits, `fits at 375 px: "${text}"`);
+        ok(box.w >= 200, `a readable width, not a stray grid cell (${Math.round(box.w)} px): "${text}"`);
+        if (lines.size === 0 && shots) await p.screenshot({ path: 'docs/guide/coach-375x667.png' });
+        lines.add(text);
+        await sleep(120);
+        ok((await p.textContent('#announcer')).includes(text.slice(0, 30).replace(/[.!?]$/, '')), `read out with "Your turn": "${text}" vs "${await p.textContent('#announcer')}"`);
+      }
+      // Take the hinted move from the keyboard.
+      await p.keyboard.press('i');
+      await sleep(120);
+      await p.keyboard.press('Enter');
+      if (await p.isVisible('#partner-confirm, [data-key="call-confirm"]').catch(() => false)) await p.keyboard.press('Enter');
+    }
+    await sleep(250);
+  }
+  ok(await p.isVisible('#result-dialog'), `lesson ${i + 1} reached its end`);
+  ok(checked >= 3, `checked ${checked} moves of lesson ${i + 1} at 375x667`);
+}
+
+await checkIntro(0);
+await playLesson(0);
+const all1 = [...lines].join(' | ');
 for (const [what, re] of [
   ['bidding', /so bid /],
   ['the partner call', /secret partner/],
   ['following suit', /must follow suit/],
   ['trumps', /trump/],
-]) ok(re.test(all), `the coach explained ${what}: ${all.slice(0, 200)}`);
+]) ok(re.test(all1), `the coach explained ${what}: ${all1.slice(0, 200)}`);
+ok((await p.evaluate(() => localStorage.getItem('fb-lessons'))) === '1', 'lesson 1 is remembered');
+ok((await p.textContent('#btn-next')).trim() === 'Next lesson: Calling a partner', `then the next lesson: "${await p.textContent('#btn-next')}"`);
+ok((await p.textContent('#result-body')).includes('You won the auction'), 'with what lesson 1 showed');
+ok((await p.locator('[data-guide-done]').count()) === 1, 'in the done card');
+if (shots) await p.screenshot({ path: 'docs/guide/done-1-375x667.png' });
+await p.click('#btn-next');
+await checkIntro(1);
+await playLesson(1);
+ok((await p.evaluate(() => localStorage.getItem('fb-lessons'))) === '2', 'lesson 2 is remembered');
+ok((await p.textContent('#btn-next')).trim() === 'Next lesson: Trick play', 'then lesson 3');
+await p.click('#btn-next');
+await checkIntro(2);
+await playLesson(2);
+ok((await p.evaluate(() => localStorage.getItem('fb-lessons'))) === '3', 'lesson 3 is remembered');
 ok((await p.textContent('#btn-next')).trim() === 'Play a real hand', 'then a real hand');
+ok((await p.textContent('#result-body')).includes('That’s the whole game'), 'with what lesson 3 showed');
 ok((await p.locator('[data-guide-done]').count()) === 1, "and what they've seen, with Find a game online");
-if (shots) await p.screenshot({ path: 'docs/guide/done-390.png' });
+ok((await p.locator('[data-guide-done] button').count()) === 1, 'Find a game online is offered');
+if (shots) await p.screenshot({ path: 'docs/guide/done-375x667.png' });
 
 // Then practice hands, with tips on, counted on this device.
 await p.click('#btn-next');
@@ -123,37 +179,6 @@ ok(await p.isVisible('#online-dialog'), 'Invite a friend goes to the usual room 
 ok((await p.evaluate(() => document.activeElement?.id)) === 'btn-create', 'with Create a room ready');
 await p.keyboard.press('Escape');
 
-// On a small phone (375x667): the coach line and the whole hand stay on screen at every move.
-{
-  const c3 = await b.newContext({ viewport: { width: 375, height: 667 }, hasTouch: true });
-  const r = await c3.newPage();
-  r.on('pageerror', (e) => errors.push(e.message));
-  await r.goto(base);
-  await r.click('#btn-guide-start');
-  let checked = 0;
-  for (let i = 0; i < 400; i++) {
-    if (await r.isVisible('#result-dialog')) break;
-    if (await r.isVisible('#coach')) {
-      await r.evaluate(() => scrollTo(0, 0));
-      const m = await r.evaluate(() => ({ coach: document.querySelector('#coach').getBoundingClientRect(), hand: document.querySelector('#hand').getBoundingClientRect(), h: innerHeight, play: document.querySelector('#hand').classList.contains('your-turn') }));
-      ok(m.coach.bottom <= m.h && m.coach.top >= 0, `coach on screen at 375x667 (${Math.round(m.coach.top)}-${Math.round(m.coach.bottom)})`);
-      if (m.play) {
-        // The whole hand stays on screen at every move, late in the hand too, when a seat holds a role,
-        // the dealer disc and won tricks (the tallest seats).
-        ok(m.hand.bottom <= m.h + 1, `the hand stays on screen at 375x667 (ends at ${Math.round(m.hand.bottom)})`);
-        checked++;
-      }
-      await r.keyboard.press('i');
-      await sleep(100);
-      await r.keyboard.press('Enter');
-    }
-    await sleep(250);
-  }
-  ok(checked >= 5, `checked ${checked} moves at 375x667`);
-  if (shots) await r.screenshot({ path: 'docs/guide/coach-375x667.png' });
-  await c3.close();
-}
-
 // A newcomer who just plays instead: their first move puts the offer away (so it never pushes their
 // hand off a small screen for a whole hand), and it isn't offered again.
 const ctx2 = await b.newContext({ viewport: { width: 375, height: 667 } });
@@ -172,6 +197,19 @@ await ctx2.close();
 await p.reload();
 await sleep(400);
 ok(await p.isHidden('#guide-offer'), 'not offered twice');
+ok((await p.textContent('#btn-guide')).trim() === 'Replay the lessons', 'all three done: the menu says Replay');
+await p.evaluate(() => localStorage.setItem('fb-lessons', '1'));
+await p.reload();
+await sleep(400);
+ok((await p.textContent('#btn-guide')).trim() === 'Continue lessons (1 of 3 done)', `menu after one lesson: "${await p.textContent('#btn-guide')}"`);
+ok(await p.isHidden('#guide-offer'), 'no banner once lessons were started');
+await p.click('#btn-menu');
+await p.click('#btn-guide');
+await sleep(300);
+ok((await p.textContent('#lesson-title')).trim() === INTROS[1][0], 'the menu resumes at lesson 2');
+await p.keyboard.press('Escape');
+await sleep(300);
+ok(await p.isHidden('#lesson-dialog') && (await p.textContent('#practice-label')).trim() === INTROS[1][0], 'Escape just starts the lesson');
 ok((await p.locator('#btn-guide').count()) === 1, 'still in the menu');
 
 ok(errors.length === 0, `page errors: ${errors.join('; ')}`);

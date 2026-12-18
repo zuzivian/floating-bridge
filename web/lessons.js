@@ -56,3 +56,10 @@ export function lessonState(raw) {
 
 /** "Lesson 2 of 3: Calling a partner". */
 export const lessonLabel = (i) => `Lesson ${i + 1} of ${LESSONS.length}: ${LESSONS[i].title}`;
+
+/** The menu item that starts or resumes the course, by how many lessons are done. */
+export function menuLabel(done) {
+  if (done <= 0) return 'Learn in 3 hands';
+  if (done >= LESSONS.length) return 'Replay the lessons';
+  return `Continue lessons (${done} of ${LESSONS.length} done)`;
+}

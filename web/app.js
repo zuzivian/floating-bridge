@@ -27,6 +27,7 @@ import { PROVISIONAL_GAMES, WEEKLY_MIN_HANDS } from '../engine/rating.js';
 import { matchWindow } from '../engine/matchmaking.js';
 import { REACTIONS, REACTION_SHOW_MS } from '../engine/reactions.js';
 import { coach, GUIDED } from './coach.js';
+import { LESSONS, LESSONS_KEY, lessonState, lessonLabel, menuLabel } from './lessons.js';
 import { PRACTICE_KEY, READY_SEEN_KEY, practiceState, practiceLabel, readyLines } from './practice.js';
 
 import { shouldAutoSit, chooseSeat, afterSeatTaken, isFree, joinedText, LOST_SEAT_TEXT } from './autosit.js';
@@ -1593,16 +1594,26 @@ function showResult() {
     table,
     recapEl(v),
   );
-  $('#btn-next').textContent = ui.guided ? 'Play a real hand' : over ? (ui.mode === 'online' ? 'Rematch' : 'New match') : 'Next hand';
+  const lessonI = ui.guided ? ui.guided.lesson : -1;
+  const moreLessons = lessonI >= 0 && lessonI < LESSONS.length - 1;
+  $('#btn-next').textContent = moreLessons ? `Next lesson: ${LESSONS[lessonI + 1].title}` : ui.guided ? 'Play a real hand' : over ? (ui.mode === 'online' ? 'Rematch' : 'New match') : 'Next hand';
   if (ui.guided) {
-    // The end of the guided hand: what they've seen, and where to go next.
+    // The end of a lesson: what it showed, and where to go next.
+    const li = ui.guided.lesson;
+    const had = lessonState(store.get(LESSONS_KEY)).done;
+    store.set(LESSONS_KEY, String(Math.max(had, li + 1)));
+    refreshGuideMenu();
     $('#result-body').append(
       el(
         'div',
         { class: 'guide-done', 'data-guide-done': '' },
-        el('p', {}, el('strong', {}, "That's a whole hand of floating bridge."), ' You bid, called a secret partner, followed suit and used trumps.'),
-        el('p', { class: 'muted' }, 'Coach tips can stay on for the next hands under Menu → Rules and display.'),
-        el('button', { type: 'button', onclick: () => ($('#result-dialog').close(), (ui.guided = null), openOnlineDialog()) }, 'Find a game online'),
+        el('p', {}, el('strong', {}, lessonLabel(li) + ' done.'), ' ' + LESSONS[li].done),
+        ...(moreLessons
+          ? []
+          : [
+              el('p', { class: 'muted' }, 'Coach tips can stay on for the next hands under Menu → Rules and display.'),
+              el('button', { type: 'button', onclick: () => ($('#result-dialog').close(), (ui.guided = null), openOnlineDialog()) }, 'Find a game online'),
+            ]),
       ),
     );
   }
@@ -1748,8 +1759,14 @@ document.addEventListener('focusin', (e) => {
 
 $('#btn-new').addEventListener('click', () => (dismissGuideOffer(), startLocalHand()));
 $('#btn-next').addEventListener('click', () => {
+  if (ui.mode === 'local' && ui.guided && ui.guided.lesson < LESSONS.length - 1) {
+    const next = ui.guided.lesson + 1;
+    ui.guided = null;
+    setTimeout(() => startLesson(next), 0);
+    return;
+  }
   if (ui.mode === 'local' && ui.guided) {
-    ui.guided = null; // the guided hand is done: practice hands, with tips, come next
+    ui.guided = null; // the last lesson is done: practice hands, with tips, come next
     if (store.get(PRACTICE_KEY) == null) store.set(PRACTICE_KEY, '0');
   } else if (practicing()) {
     // One practice hand played; after the last, the plain-words card about playing people.
@@ -1876,8 +1893,11 @@ function renderCoach(v) {
   const asked = ui.whyAt != null && v && ui.whyAt === v.events.length;
   const c = (coachOn() || asked) && v && v.phase !== 'done' ? coach(v, ui.me) : null;
   const pr = practiceState(store.get(PRACTICE_KEY));
-  $('#practice-bar').hidden = !practicing() || hotSeat();
-  if (practicing()) {
+  const inLesson = ui.mode === 'local' && !!ui.guided && !hotSeat();
+  $('#practice-bar').hidden = !(practicing() || inLesson) || hotSeat();
+  $('#btn-practice-tips').hidden = inLesson;
+  if (inLesson) $('#practice-label').textContent = lessonLabel(ui.guided.lesson);
+  else if (practicing()) {
     $('#practice-label').textContent = `${practiceLabel(pr.played)} ·`;
     $('#btn-practice-tips').textContent = ui.practiceTipsOff ? 'Tips off' : 'Tips on';
     $('#btn-practice-tips').setAttribute('aria-pressed', String(!ui.practiceTipsOff));
@@ -1889,14 +1909,31 @@ function renderCoach(v) {
   if (ui.guided && c.moment) ui.guided.seen.add(c.moment);
 }
 
-function startGuidedHand() {
+/** One lesson: its intro first, then the deal, under the standard rules so its teaching moments come up. */
+function startLesson(i) {
   store.set(GUIDE_SEEN_KEY, '1');
   $('#guide-offer').hidden = true;
   if (ui.mode === 'online') leaveRoom();
-  ui.guided = { seen: new Set() };
-  // newGame's dealer is the seed's planned one; startLocalHand takes it as given.
-  startLocalHand({ seed: GUIDED.seed, dealer: GUIDED.dealer, rules: { ...DEFAULT_CONFIG }, humans: [0] });
-  $('#coach').focus?.();
+  const L = LESSONS[i];
+  const dlg = $('#lesson-dialog');
+  $('#lesson-title').textContent = lessonLabel(i);
+  $('#lesson-intro').replaceChildren(...L.intro.map((t) => el('p', {}, t)));
+  const begin = () => {
+    dlg.removeEventListener('close', begin);
+    ui.guided = { seen: new Set(), lesson: i };
+    // newGame's dealer is the seed's planned one; startLocalHand takes it as given.
+    startLocalHand({ seed: L.seed, dealer: L.dealer, rules: { ...DEFAULT_CONFIG }, humans: [0] });
+    $('#coach').focus?.();
+  };
+  dlg.addEventListener('close', begin);
+  dlg.showModal();
+}
+
+/** The first lesson not yet done (all done: start again from the first). */
+const startLessons = () => startLesson(lessonState(store.get(LESSONS_KEY)).next ?? 0);
+
+function refreshGuideMenu() {
+  $('#btn-guide').textContent = menuLabel(lessonState(store.get(LESSONS_KEY)).done);
 }
 
 /** "Ready to play people?": what online play is like, from the constants the game really uses. */
@@ -2411,9 +2448,11 @@ addEventListener('online', () => {
 const roomParam = (new URL(location.href).searchParams.get('room') || '').toUpperCase();
 startLocalHand();
 if (!CODE_RE.test(roomParam)) maybeOfferGuide();
-$('#btn-guide-start').addEventListener('click', startGuidedHand);
+refreshGuideMenu();
+$('#btn-guide-start').addEventListener('click', () => startLesson(0));
+$('#btn-lesson-start').addEventListener('click', () => $('#lesson-dialog').close());
 $('#btn-guide-skip').addEventListener('click', dismissGuideOffer);
-$('#btn-guide').addEventListener('click', () => (setMenu(false), startGuidedHand()));
+$('#btn-guide').addEventListener('click', () => (setMenu(false), startLessons()));
 if (CODE_RE.test(roomParam)) {
   const name = store.get('fb-name');
   if (name) joinRoom(roomParam, name);
