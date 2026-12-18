@@ -1,0 +1,62 @@
+// "Learn floating bridge in 3 hands": each lesson's deal brings up its skill when played with the
+// coach's own moves, under the standard rules.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { LESSONS, lessonState, lessonLabel } from '../web/lessons.js';
+import { replay } from './helpers/replay.js';
+
+const plainBid = (s) => s.events.filter((e) => e.type === 'bid' && e.player === 0).length;
+
+describe('lessons', () => {
+  test('three lessons, in order: bidding, calling a partner, trick play; each a different deal', () => {
+    assert.deepEqual(LESSONS.map((l) => l.id), ['bidding', 'partner', 'tricks']);
+    assert.equal(new Set(LESSONS.map((l) => `${l.seed}/${l.dealer}`)).size, 3);
+  });
+
+  for (const l of LESSONS) {
+    test(`${l.title}: dealt once, plays to the end, no wash or pass-out`, () => {
+      const { s } = replay(l.seed, l.dealer);
+      assert.equal(s.phase, 'done');
+      assert.ok(!s.events.some((e) => e.type === 'wash' || e.type === 'passedOut'));
+    });
+  }
+
+  test('Bidding: you bid, and win the auction', () => {
+    const { s, seen } = replay(LESSONS[0].seed, LESSONS[0].dealer);
+    assert.ok(seen.has('bid'));
+    assert.ok(plainBid(s) >= 1, 'South bids');
+    assert.equal(s.declarer, 0);
+  });
+
+  test('Calling a partner: you declare, call a card someone else holds, and it shows up in play', () => {
+    const { s, seen } = replay(LESSONS[1].seed, LESSONS[1].dealer);
+    assert.equal(s.declarer, 0);
+    assert.notEqual(s.partner, 0, 'a partner to find');
+    assert.ok(seen.has('callPartner') && seen.has('reveal'));
+  });
+
+  test('Trick play: you defend, follow suit and trump in', () => {
+    const { s, seen } = replay(LESSONS[2].seed, LESSONS[2].dealer);
+    assert.notEqual(s.declarer, 0, 'someone else declares');
+    assert.notEqual(s.partner, 0, 'and you are not their partner');
+    assert.ok(seen.has('follow') && seen.has('trump'));
+  });
+
+  test('plain words: up to three short sentences of intro, one line when done', () => {
+    for (const l of LESSONS) {
+      assert.ok(l.intro.length >= 1 && l.intro.length <= 3);
+      for (const t of l.intro) assert.ok(t.length <= 140 && /[.!?]$/.test(t), t);
+      assert.ok(l.done.length <= 140, l.done);
+    }
+  });
+
+  test('progress: stored count, clamped; next lesson or null', () => {
+    assert.deepEqual(lessonState(null), { done: 0, next: 0 });
+    assert.deepEqual(lessonState('1'), { done: 1, next: 1 });
+    assert.deepEqual(lessonState('3'), { done: 3, next: null });
+    assert.deepEqual(lessonState('9'), { done: 3, next: null });
+    assert.deepEqual(lessonState('junk'), { done: 0, next: 0 });
+    assert.equal(lessonLabel(1), 'Lesson 2 of 3: Calling a partner');
+  });
+});
