@@ -1819,6 +1819,14 @@ const myRating = () => summarize(readHistory(store.get(HISTORY_KEY)))?.rating ??
 /** Still settling (few rated hands): matched more loosely. */
 const myProvisional = () => (summarize(readHistory(store.get(HISTORY_KEY)))?.games ?? 0) < PROVISIONAL_GAMES;
 $('#btn-online').addEventListener('click', () => openOnlineDialog());
+// Quick match in one tap: with a name saved on this device, straight to "Find a game" (the same
+// request, errors and table as the button in Play online); without one, Play online asks for it.
+$('#btn-quickmatch').addEventListener('click', () => {
+  openOnlineDialog();
+  const name = tidyName($('#online-name').value);
+  if (!name || isBlockedName(name) || !navigator.onLine) return $('#online-name').focus();
+  $('#online-form').requestSubmit($('#btn-quick'));
+});
 $('#ready-dialog').addEventListener('close', () => {
   const v = $('#ready-dialog').returnValue;
   if (v !== 'find' && v !== 'invite') return;
