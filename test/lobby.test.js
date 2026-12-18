@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import { LobbyStore, memoryKV, cleanSummary, STALE_MS, matchWindow, MATCH_WINDOW_START, MATCH_WINDOW_GROWTH, PROVISIONAL_EXTRA } from '../server/lobby.js';
 import { Room, AUTO_DEAL_MS } from '../server/room.js';
 import worker, { LobbyDO, LimiterDO } from '../server/worker.js';
+// A fresh random rate-limit salt per run: the real one is a Worker secret, never in the repo.
+const TEST_LIMITER_SALT = `${crypto.randomUUID()}${crypto.randomUUID()}`;
 
 const T0 = 50_000_000;
 const sum = (code, o = {}) => ({ code, seatsFree: 2, humans: 2, avgRating: 1200, playing: false, quick: true, ...o });
@@ -160,6 +162,7 @@ describe('LobbyDO and routes', () => {
     const lobbyDO = new LobbyDO(kvState());
     const inits = [];
     const env = {
+      LIMITER_SALT: TEST_LIMITER_SALT,
       LIMITER: { idFromName: (n) => n, get: () => ({ fetch: (url, init) => new LimiterDO(kvState()).fetch(new Request(url, init)) }) },
       LOBBY: { idFromName: (n) => n, get: () => ({ fetch: (url, init) => lobbyDO.fetch(new Request(url, init)) }) },
       ROOMS: {
@@ -187,7 +190,7 @@ describe('LobbyDO and routes', () => {
   });
 
   test('without the LOBBY binding: an empty list, and quick match says it is unavailable', async () => {
-    const env = { LIMITER: { idFromName: (n) => n, get: () => ({ fetch: (url, init) => new LimiterDO(kvState()).fetch(new Request(url, init)) }) } };
+    const env = { LIMITER_SALT: TEST_LIMITER_SALT, LIMITER: { idFromName: (n) => n, get: () => ({ fetch: (url, init) => new LimiterDO(kvState()).fetch(new Request(url, init)) }) } };
     assert.deepEqual(await (await worker.fetch(new Request('https://w/api/lobby'), env)).json(), { tables: [] });
     assert.equal((await worker.fetch(new Request('https://w/api/quickmatch', { method: 'POST', body: '{}' }), env)).status, 404);
   });
