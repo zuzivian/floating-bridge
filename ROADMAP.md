@@ -35,8 +35,12 @@ Status key: ✅ done on `master` · 🟡 built, not yet live · ⬜ not started
 | Match history | ✅ | "This match" in the score panel: one line per hand (bid, side, made or down, tricks against the target, who scored), local and online. |
 | End-of-hand recap | ✅ | "How the hand went" on the result card: every trick, the partner reveal, the first trump, and the trick that settled it. |
 | How-to-play, hints, keyboard and screen-reader play, four-colour suits | ✅ | WCAG AA contrast; live-region announcements |
-| Static hosting at bridge.natwong.dev | ✅ | Live: Vercel serves the repo root with no build step (DEPLOY.md, "Static site") and deploys `master` |
+| Static hosting at bridge.natwong.dev | 🟡 | Since 20 Dec (#80), Vercel git builds from this repo: `vercel.json` runs `scripts/build-site.mjs`, which publishes only `index.html`, `web/` and `engine/`, with cache and security headers. It goes live once Nat connects the Vercel project "bridge" to this repo (DEPLOY.md, "Static site"). Until then the site serves the build from before 17 Dec. |
 | **Local hot-seat play** (2–4 people sharing one device) | ✅ | PR #29. Earlier plan: Needs a "pass the device" screen between turns that hides the previous hand, a seat picker (which seats are human), and per-seat partner knowledge shown only to the player at the screen. About one PR, all client-side, reusing `playerView` for each seat in turn. |
+| Learn in 3 hands | 🟡 | #78, #79: three lessons against the bots on fixed deals: bidding, calling a partner, then trick play as a defender. Each has a short intro and the coach's one-sentence why at every move. The home banner offers "Learn in 3 hands" or "Play now with bots"; progress is kept on the device. Built; live once Vercel is connected. |
+| Public ladder page | 🟡 | #74: `web/ladder.html` (or `/ladder`) shows the opt-in leaderboard read-only, all time and this week, with no profile or account. Reporting stays in My profile. Built; live once Vercel is connected. |
+| Quick match in one tap | 🟡 | #76: Menu → Quick match goes straight to "Find a game" with the name saved on the device. Built; live once Vercel is connected. |
+| Everyone's rating change on the result card | 🟡 | #77: "Others: Ana +5" under your own change, after a rated online hand. Bots and late joiners aren't rated; spectators see everyone's. Built; live once Vercel is connected. |
 | Installable web app (manifest, icon, offline bots) | ✅ | PR #36: manifest, original icon set, iPhone launch screens, and a service worker so bots and hot-seat play offline. It never caches room-server or API calls, and updates are offered in the menu between hands and wait for a tap. There's also an iOS "Add to Home Screen" hint in the menu. Chromium reports it installable. Still worth doing: a check on a real iPhone. |
 
 **Done when:** the table loads from bridge.natwong.dev on desktop and phone, a hand against bots plays end to end, and hot-seat works for 2–4 people on one device.
@@ -57,7 +61,7 @@ Live since 30 Nov 2026: the Worker deploys from `master` (DEPLOY.md), and Nat's 
 | Hidden hands enforced server-side (`playerView` per socket) | ✅ | Leak test over full hands, mutation-checked |
 | Reconnect with a seat token; same seat, same hand | ✅ | Exponential backoff; several tabs per seat |
 | Bot takes a dropped seat after 90 s; owner reclaims it on return | ✅ | Covered in the help dialog too |
-| Spectators (no hands shown) | ✅ | |
+| Spectators (no hands shown) | ✅ | Watch from the lobby (#75): full tables with a hand on are listed with Watch, which shows the table as a spectator and doesn't sit you down. The page part is live once Vercel is connected. |
 | Abuse limits per connection: 20 msg/s, 4 KB per message, 24 connections per room, cleaned names, whitelisted config, Origin allow-list | ✅ | |
 | Idle rooms deleted after 24 h | ✅ | Durable Object alarm |
 | **First real deploy** of the Worker | ✅ | Nat deployed it on 30 Nov 2026, to `floating-bridge-rooms.sgbridge.workers.dev` |
@@ -69,6 +73,7 @@ Live since 30 Nov 2026: the Worker deploys from `master` (DEPLOY.md), and Nat's 
 | Name moderation | ✅ | `engine/names.js`, enforced by the server. It strips invisible and bidi characters, folds look-alikes, and shows a small English and Singlish blocklist as "Player". The page warns before joining, and Menu → Hide name hides a name on this device only. **Report** is built too: see Leaderboard and Report above. |
 | Sessions (matches) | ✅ | Matches of 4 or 8 scored hands, or a running tally; washes don't count, the highest total wins, and ties share (case 49). Local and online, with a redesigned end-of-hand card. |
 | **Player ratings** | ✅ | Approved by Nat (3 Dec): Elo-style, rewarding bigger contracts and wider margins. An anonymous player ID per device and a rating on the room server, with no accounts. Only online hands with at least two humans count; bots have fixed ratings. `engine/rating.js` holds the maths; a new `RatingsDO` stores the ratings (**Worker schema change: migration v3**, merged in #40). |
+| Load and soak test, 20 rooms | ✅ | #73: `scripts/soak-rooms.mjs` plays 20 rooms of four phones that drop, background and reconnect, checking seats, hands and errors from the phones' side, with move latency. It ran against the local server; the `wrangler dev` run is documented in DEPLOY.md but hasn't been done yet. |
 | Host controls | ⬜ | Deliberately left out (DECISIONS.md). Revisit only if griefing shows up. |
 
 **Done when:** a room created on bridge.natwong.dev can be joined from a second device, a full hand completes, and a dropped player rejoins mid-hand, all on the live Worker.
