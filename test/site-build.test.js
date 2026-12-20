@@ -51,5 +51,14 @@ describe('static site build (Vercel)', () => {
     assert.doesNotMatch(JSON.stringify(vercel), /token|secret|prj_|team_|orgId|projectId/i);
   });
 
+  test('parity with the old deploy: / → /web/, and the old security headers', () => {
+    assert.ok(vercel.redirects.some((r) => r.source === '/' && r.destination === '/web/' && r.permanent === false));
+    const all = Object.fromEntries(vercel.headers.find((h) => h.source === '/(.*)').headers.map((x) => [x.key, x.value]));
+    assert.equal(all['Referrer-Policy'], 'no-referrer');
+    assert.equal(all['Permissions-Policy'], 'camera=(), microphone=(), geolocation=()');
+    assert.equal(all['Strict-Transport-Security'], 'max-age=31536000');
+    assert.equal(all['X-Content-Type-Options'], 'nosniff');
+  });
+
   test('cleanup', () => rmSync(out, { recursive: true, force: true }));
 });

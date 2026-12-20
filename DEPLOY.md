@@ -218,8 +218,8 @@ The web front (bridge.natwong.dev) deploys through Vercel's own git integration.
 
 Headers (in `vercel.json`):
 - `web/sw.js` is served `no-cache` with `Service-Worker-Allowed: /web/`. The app's own HTML, JS, CSS and manifest are `no-cache` too. They're revalidated, not re-downloaded, and the service worker's versioned cache is what makes them fast. Fonts, icons and art are cached for a day.
-- Every response gets `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin` and `X-Frame-Options: DENY`.
-- Redirects: `/web` → `/web/` and `/ladder` → `/web/ladder.html`. The root `index.html` already sends `/` to `/web/`.
+- Every response gets `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Permissions-Policy: camera=(), microphone=(), geolocation=()` and `Strict-Transport-Security: max-age=31536000`, matching the old deploy-bridge workflow plus `X-Frame-Options`. `no-referrer` is safe because the room server checks `Origin`, which browsers still send, and nothing reads the referrer.
+- Redirects: `/` → `/web/`, `/web` → `/web/` and `/ladder` → `/web/ladder.html`. All are temporary. The root `index.html` stays as a fallback that redirects the same way.
 
 **Rollback:** in Vercel, Deployments, pick the last good production deployment and choose Promote (Instant Rollback). In git, revert the commit on `master`.
 
