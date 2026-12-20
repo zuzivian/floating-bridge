@@ -1,0 +1,55 @@
+// The Vercel build (vercel.json + scripts/build-site.mjs) publishes exactly the browser files.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, posix } from 'node:path';
+
+const root = new URL('..', import.meta.url).pathname;
+const vercel = JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8'));
+
+const walk = (dir, base = dir) =>
+  readdirSync(dir).flatMap((f) => {
+    const p = join(dir, f);
+    return statSync(p).isDirectory() ? walk(p, base) : [p.slice(base.length + 1).split('\\').join('/')];
+  });
+
+describe('static site build (Vercel)', () => {
+  const out = mkdtempSync(join(tmpdir(), 'fb-site-'));
+  execFileSync(process.execPath, [join(root, 'scripts/build-site.mjs'), out], { cwd: root });
+  const files = walk(out);
+
+  test('vercel.json builds with the script, into dist, with no framework', () => {
+    assert.equal(vercel.buildCommand, 'node scripts/build-site.mjs dist');
+    assert.equal(vercel.outputDirectory, 'dist');
+    assert.equal(vercel.framework, null);
+  });
+
+  test('publishes the root redirect, the game, the ladder and the lessons', () => {
+    for (const f of ['index.html', 'web/index.html', 'web/ladder.html', 'web/lessons.js', 'web/sw.js', 'web/manifest.webmanifest', 'engine/rules.js']) assert.ok(files.includes(f), f);
+  });
+
+  test('every file the service worker precaches is published at the same path', () => {
+    const sw = readFileSync(join(root, 'web/sw.js'), 'utf8');
+    const assets = JSON.parse(sw.match(/const ASSETS = (\[[\s\S]*?\]);/)[1].replace(/'/g, '"').replace(/,\s*\]/, ']'));
+    for (const a of assets) {
+      const p = a === './' ? 'web/index.html' : posix.normalize(posix.join('web', a));
+      assert.ok(existsSync(join(out, p)), `${a} → ${p}`);
+    }
+  });
+
+  test('nothing else: no server, tests, scripts, notes or config', () => {
+    const extra = files.filter((f) => !(f === 'index.html' || f.startsWith('web/') || f.startsWith('engine/')));
+    assert.deepEqual(extra, []);
+    assert.ok(!files.some((f) => /\.md$|wrangler|\.env|\.test\.js$/.test(f)), 'no docs, secrets or tests');
+  });
+
+  test('the service worker is never cached stale; no secrets or IDs in vercel.json', () => {
+    const sw = vercel.headers.find((h) => h.source === '/web/sw.js');
+    assert.equal(sw.headers.find((x) => x.key === 'Cache-Control').value, 'no-cache');
+    assert.doesNotMatch(JSON.stringify(vercel), /token|secret|prj_|team_|orgId|projectId/i);
+  });
+
+  test('cleanup', () => rmSync(out, { recursive: true, force: true }));
+});
