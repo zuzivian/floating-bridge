@@ -7,3 +7,4 @@ engine/bots.baseline.js
 e2e-*.png
 .dev.vars
 .wrangler
+dist

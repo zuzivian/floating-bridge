@@ -41,7 +41,7 @@ Status key: ✅ done on `master` · 🟡 built, not yet live · ⬜ not started
 
 **Done when:** the table loads from bridge.natwong.dev on desktop and phone, a hand against bots plays end to end, and hot-seat works for 2–4 people on one device.
 
-**Needs from Nat:** nothing new. The Vercel side is already approved and handled by ops-bus.
+**Needs from Nat:** check the Vercel project "bridge" settings listed in DEPLOY.md (git builds from this repo, since 20 Dec).
 
 ---
 

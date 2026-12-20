@@ -195,17 +195,35 @@ To test from another address, such as a Vercel preview URL, add it there and mer
 | Watch live logs | `npx wrangler@4 tail` |
 | Take it down completely | `npx wrangler@4 delete` |
 
-## Static site (Vercel)
+## Static site (Vercel git builds)
 
-`web/index.html` loads `../engine/*.js` directly, so Vercel must serve the **repository root** as static files:
+The web front (bridge.natwong.dev) deploys through Vercel's own git integration. GitHub Actions isn't involved. `vercel.json` in this repo holds the build and the headers. `scripts/build-site.mjs` copies only what the browser loads into `dist/`: the root redirect `index.html`, `web/` and `engine/`, at the same paths, because `web/` imports `../engine/*.js`. It publishes no server code, tests, scripts or notes. It has no dependencies and makes no network calls.
 
-- Framework: **Other**
-- Build command: none
-- Output directory: `.`
+**For Nat to check in the Vercel project "bridge"** (Settings). Nothing here is a secret, and the repo holds no tokens or project IDs:
 
-The root `index.html` redirects to `web/`.
+| Setting | Value |
+|---|---|
+| Git repository | `zuzivian/floating-bridge` |
+| Production branch | `master` |
+| Root directory | the repository root (leave blank) |
+| Framework preset | Other |
+| Build command | leave the override off, so `vercel.json`'s `node scripts/build-site.mjs dist` is used |
+| Output directory | leave the override off, so `vercel.json`'s `dist` is used |
+| Install command | default (there are no dependencies) |
+| Domain | `bridge.natwong.dev` assigned to Production |
 
-The installable app needs nothing extra from Vercel. `web/sw.js` is a plain static file, and its scope is `/web/`. It caches only same-origin files, and never `/api/` or the Worker origin. Its `VERSION` is a hash of every precached file. After changing anything under `web/` or `engine/`, run `node scripts/sw-version.mjs`; `npm test` fails until you do. Installed copies then download the new version in the background and show **Update ready** in the menu. They reload only when the player taps it, never mid-hand by themselves. Invite links look like `https://bridge.natwong.dev/web/?room=K7PQM`.
+- Every merge to `master` then deploys by itself, and each PR gets a preview URL. Neither uses GitHub Actions minutes.
+- Keep ops-bus's `deploy-bridge` workflow disabled, so there's only one deployer.
+- To check a deploy, open `https://bridge.natwong.dev/web/`. A first visit shows "Learn it in 3 short hands", and `https://bridge.natwong.dev/web/ladder.html` (or `/ladder`) shows the ladder.
+
+Headers (in `vercel.json`):
+- `web/sw.js` is served `no-cache` with `Service-Worker-Allowed: /web/`. The app's own HTML, JS, CSS and manifest are `no-cache` too. They're revalidated, not re-downloaded, and the service worker's versioned cache is what makes them fast. Fonts, icons and art are cached for a day.
+- Every response gets `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Permissions-Policy: camera=(), microphone=(), geolocation=()` and `Strict-Transport-Security: max-age=31536000`, matching the old deploy-bridge workflow plus `X-Frame-Options`. `no-referrer` is safe because the room server checks `Origin`, which browsers still send, and nothing reads the referrer.
+- Redirects: `/` → `/web/`, `/web` → `/web/` and `/ladder` → `/web/ladder.html`. All are temporary. The root `index.html` stays as a fallback that redirects the same way.
+
+**Rollback:** in Vercel, Deployments, pick the last good production deployment and choose Promote (Instant Rollback). In git, revert the commit on `master`.
+
+The installable app needs nothing else from Vercel. `web/sw.js` is a plain static file and its scope is `/web/`. It caches only same-origin files, and never `/api/` or the Worker origin. Its `VERSION` is a hash of every precached file. After changing anything under `web/` or `engine/`, run `node scripts/sw-version.mjs`; `npm test` fails until you do. Installed copies then download the new version in the background and show **Update ready** in the menu. They reload only when the player taps it, never mid-hand by themselves. Invite links look like `https://bridge.natwong.dev/web/?room=K7PQM`. `test/site-build.test.js` checks that every precached file is in the build.
 
 ## Local development (no Cloudflare needed)
 
