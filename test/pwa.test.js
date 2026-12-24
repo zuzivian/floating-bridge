@@ -172,6 +172,16 @@ describe('service worker', () => {
     assert.equal(w.fetched.length, 0);
   });
 
+  test('the ladder page is itself, not the game, once the worker is running', async () => {
+    const w = loadWorker({ online: false });
+    await w.run('install');
+    for (const q of ['', '?utm=x']) {
+      const page = await w.run('fetch', { request: req(`https://bridge.example/web/ladder.html${q}`, { mode: 'navigate' }) });
+      assert.equal(page.response, 'body:https://bridge.example/web/ladder.html');
+    }
+    assert.equal(w.fetched.length, 0);
+  });
+
   test('a version serves only its own files: never another version\'s cache', async () => {
     const w = loadWorker();
     w.store.set('fb-old', new Map([['https://bridge.example/web/app.js', 'OLD']]));
