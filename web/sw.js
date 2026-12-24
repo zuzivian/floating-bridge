@@ -59,6 +59,11 @@ function cacheable(request) {
   return true;
 }
 
+/** Which cached page answers this navigation? */
+function pageFor(request) {
+  return new URL(request.url).pathname.endsWith('/ladder.html') ? 'ladder.html' : 'index.html';
+}
+
 self.addEventListener('install', (event) => {
   // No skipWaiting here: an update waits until the player chooses to reload.
   event.waitUntil(caches.open(VERSION).then((cache) => cache.addAll(ASSETS)));
@@ -115,8 +120,9 @@ self.addEventListener('notificationclick', (event) => {
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (!cacheable(request)) return; // network only
-  // Pages (with or without ?room=…) are the cached index.html; everything else is looked up as is.
-  const key = request.mode === 'navigate' ? 'index.html' : request;
+  // Pages (with or without ?room=…) are the cached index.html, except the ladder, which is its own
+  // page; everything else is looked up as is.
+  const key = request.mode === 'navigate' ? pageFor(request) : request;
   event.respondWith(
     caches
       .open(VERSION)
