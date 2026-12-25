@@ -11,7 +11,7 @@
 // offers "Update ready" in the menu; only the player's tap posts SKIP_WAITING, and the page reloads
 // on controllerchange. Nothing reloads by itself, and nothing is offered mid-hand.
 
-const VERSION = 'fb-2ccec334e5';
+const VERSION = 'fb-334679afb1';
 const ASSETS = [
   './',
   'index.html',
