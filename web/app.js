@@ -20,7 +20,7 @@ import {
 import { botAction } from '../engine/bots.js';
 import { needsHandoff, nextViewer, humanSeats } from '../engine/hotseat.js';
 import { SUIT_SYMBOL, rankOf, suitOf, cardLabel, cardName, bidName, strainName, handPoints, RANKS } from '../engine/cards.js';
-import { contractProgress, statusItems, seatRole, handRecap, othersRatingChanges } from '../engine/summary.js';
+import { contractProgress, statusItems, seatRole, handRecap, othersRatingChanges, bidLevels } from '../engine/summary.js';
 import { newMatch, recordHand, matchOver, matchWinners, standings, cleanMatchLength } from '../engine/match.js';
 import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { PROVISIONAL_GAMES, WEEKLY_MIN_HANDS } from '../engine/rating.js';
@@ -150,6 +150,9 @@ function setView(view) {
   ui.view = view;
   ui.hint = null;
   ui.selected = null;
+  ui.allBids = false;
+  // Calling a partner starts at the trump suit: that's where the card to call usually is.
+  if (view?.phase === 'partner' && prev?.phase !== 'partner') ui.partnerSuit = view.trump || 'S';
   if (view && prev && view.tricks && prev.tricks && view.tricks.length > prev.tricks.length && view.trick.length === 0) {
     ui.showLastTrick = true;
     clearTimeout(lastTrickTimer);
@@ -1224,39 +1227,47 @@ function renderPanel(v) {
 
   if (v.phase === 'bidding' && (v.turn === me || canWash(v, me))) {
     panel.hidden = false;
-    const legal = new Set(legalBids(v));
     const yourTurn = v.turn === me;
+    const legal = new Set(yourTurn ? legalBids(v) : []);
+    const levels = bidLevels([...legal], ui.allBids);
     panel.append(
-      el('h3', {}, yourTurn ? 'Your bid' : 'Waiting to bid'),
       el(
         'div',
-        { class: 'bid-grid', id: 'bid-grid', 'data-roving': '', 'data-cols': '5', role: 'group', 'aria-label': 'Bids, from 1 club to 7 no trump' },
-        ALL_BIDS.map((b) => {
-          const off = !yourTurn || !legal.has(b);
-          return el(
-            'button',
-            {
-              type: 'button',
-              class: 'bid-btn',
-              'data-key': `bid:${b}`,
-              'aria-disabled': off ? 'true' : null,
-              title: bidMeaning(b),
-              'aria-description': bidMeaning(b),
-              onclick: () => !off && send({ type: 'bid', player: me, bid: b }),
-            },
-            bidLabel(b),
-          );
-        }),
-      ),
-      el(
-        'div',
-        { class: 'panel-actions' },
-        el('button', { type: 'button', 'data-key': 'pass', disabled: !yourTurn, onclick: () => send({ type: 'pass', player: me }) }, 'Pass'),
+        { class: 'panel-actions bid-actions' },
+        el('h3', {}, yourTurn ? 'Your bid' : 'Waiting to bid'),
+        yourTurn ? el('button', { type: 'button', 'data-key': 'pass', onclick: () => send({ type: 'pass', player: me }) }, 'Pass') : '',
         canWash(v, me)
           ? el('button', { type: 'button', class: 'wash', 'data-key': 'wash', onclick: () => send({ type: 'wash', player: me }) }, `Wash (${handPoints(v.hand)} pts)`)
           : '',
+        yourTurn && levels.more
+          ? el('button', { type: 'button', 'data-key': 'more-bids', 'aria-expanded': String(!!ui.allBids), 'aria-controls': 'bid-grid', onclick: () => ((ui.allBids = !ui.allBids), render()) }, ui.allBids ? 'Fewer bids' : 'Higher bids')
+          : '',
       ),
     );
+    if (yourTurn) {
+      panel.append(
+        el(
+          'div',
+          { class: 'bid-grid', id: 'bid-grid', 'data-roving': '', 'data-cols': '5', role: 'group', 'aria-label': `Bids, from ${bidName(`${levels.from}C`)} to ${bidName(`${levels.to}NT`)}` },
+          ALL_BIDS.filter((b) => Number(b[0]) >= levels.from && Number(b[0]) <= levels.to).map((b) => {
+            const off = !legal.has(b);
+            return el(
+              'button',
+              {
+                type: 'button',
+                class: 'bid-btn',
+                'data-key': `bid:${b}`,
+                'aria-disabled': off ? 'true' : null,
+                title: bidMeaning(b),
+                'aria-description': bidMeaning(b),
+                onclick: () => !off && send({ type: 'bid', player: me, bid: b }),
+              },
+              bidLabel(b),
+            );
+          }),
+        ),
+      );
+    }
   }
 
   if (v.phase === 'partner' && v.declarer === me) {
@@ -1713,6 +1724,7 @@ function showHint() {
     text = `Hint: play the ${cardName(a.card)}.`;
   } else if (a.type === 'bid') {
     ui.hint = `bid:${a.bid}`;
+    if (Number(a.bid[0]) > bidLevels(legalBids(v)).to) ui.allBids = true; // show the bid the hint names
     text = `Hint: bid ${bidName(a.bid)}.`;
   } else if (a.type === 'pass') {
     ui.hint = 'pass';
