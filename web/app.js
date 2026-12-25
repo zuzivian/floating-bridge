@@ -34,7 +34,7 @@ import { PRACTICE_KEY, READY_SEEN_KEY, practiceState, practiceLabel, readyLines 
 import { shouldAutoSit, chooseSeat, afterSeatTaken, isFree, joinedText, LOST_SEAT_TEXT } from './autosit.js';
 import { HISTORY_KEY, readHistory, addHand, summarize, sparkline, whyText, notRatedText, stats, countText, roleIn, botPlayedFor } from './profile.js';
 import { ROOM_SERVER_URL } from './config.js';
-import { shouldShowInstallHint, shouldKeepAwake } from './install.js';
+import { shouldShowInstallHint, shouldKeepAwake, watchForUpdate } from './install.js';
 
 const BOT_DELAY = 650;
 const TRICK_PAUSE = 1300;
@@ -84,7 +84,7 @@ const ui = {
   partnerSuit: 'S',
 };
 let lastTrickTimer = null;
-const updates = { waiting: null, reloading: false, announced: false }; // a service-worker update waiting for the player's OK
+const updates = { ready: false, announced: false }; // a new version has taken over since this page loaded
 const wake = { lock: null, pending: false }; // screen wake lock, held while a hand is in play
 
 const COMPASS = ['South', 'West', 'North', 'East'];
@@ -2483,15 +2483,10 @@ const OFFLINE_ONLINE = "You're offline. Online rooms need a connection; the bots
 // navigator.onLine can say "online" with no working connection, so a failed request says this instead.
 const UNREACHABLE = "Can't reach the room server. Are you offline? The bots still play without a connection.";
 
-/** A new version has installed in the background: offer it in the menu, and only reload on the player's tap. */
-function offerUpdate(worker) {
-  updates.waiting = worker;
-  renderUpdate();
-}
 /** The update is only offered between hands (never while one is being played), and never blocks play. */
 function renderUpdate() {
   const handInProgress = !!ui.view && ui.view.phase !== 'done';
-  const show = !!updates.waiting && !handInProgress;
+  const show = updates.ready && !handInProgress;
   $('#btn-update').hidden = !show;
   if (show && !updates.announced) {
     updates.announced = true;
@@ -2499,33 +2494,19 @@ function renderUpdate() {
   }
   $('#btn-menu').classList.toggle('has-news', show || !$('#install-hint').hidden);
 }
-$('#btn-update').addEventListener('click', () => {
-  if (!updates.waiting) return;
-  updates.reloading = true;
-  updates.waiting.postMessage({ type: 'SKIP_WAITING' });
-});
+$('#btn-update').addEventListener('click', () => location.reload()); // any load from now on is the new version
 
 // Secure contexts only (https, or localhost in development). The worker never caches room-server calls.
 if ('serviceWorker' in navigator && window.isSecureContext) {
+  // A page nobody has touched reloads itself; otherwise the menu offers it between hands, and the next
+  // visit is the new version anyway.
+  watchForUpdate({ online: () => ui.mode === 'online', later: () => ((updates.ready = true), renderUpdate()) });
   navigator.serviceWorker
     .register('sw.js')
-    .then((reg) => {
-      if (reg.waiting && navigator.serviceWorker.controller) offerUpdate(reg.waiting);
-      reg.addEventListener('updatefound', () => {
-        const w = reg.installing;
-        w?.addEventListener('statechange', () => {
-          // "installed" with a controller already in charge means an update (not the first install).
-          if (w.state === 'installed' && navigator.serviceWorker.controller) offerUpdate(w);
-        });
-      });
-      document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reg.update().catch(() => {}));
-    })
+    .then((reg) => document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && reg.update().catch(() => {})))
     .catch(() => {
       /* offline play just won't be available */
     });
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (updates.reloading) location.reload();
-  });
 }
 
 $('#install-hint').hidden = !shouldShowInstallHint({

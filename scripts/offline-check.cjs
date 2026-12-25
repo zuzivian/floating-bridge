@@ -95,19 +95,18 @@ async function playHand(page) {
     await page.evaluate(() => delete navigator.onLine);
     await page.keyboard.press('Escape');
 
-    // 3. Update flow: publish a new version, and the page waits for the player.
+    // 3. Update flow: publish a new version while a hand is being played.
     await ctx.setOffline(false);
     server = start();
     await sleep(700);
     const sw = path.join(tmp, 'web', 'sw.js');
     fs.writeFileSync(sw, fs.readFileSync(sw, 'utf8').replace(/const VERSION = '[^']*';/, "const VERSION = 'fb-next-version';"));
+    await page.evaluate(() => (window.__stillHere = true));
     await page.evaluate(() => navigator.serviceWorker.getRegistration().then((r) => r.update()));
-    await page.waitForFunction(() => navigator.serviceWorker.getRegistration().then((r) => !!r.waiting), null, { timeout: 15000 });
-    // A hand is being played: the update waits quietly, with nothing shown.
+    await page.waitForFunction(() => caches.keys().then((k) => k.includes('fb-next-version')) && navigator.serviceWorker.getRegistration().then((r) => !r.installing && !r.waiting), null, { timeout: 15000 });
     await sleep(800);
     assert.equal(await page.isHidden('#btn-update'), true, 'not offered mid-hand');
     assert.equal(await page.evaluate(() => document.querySelector('#btn-menu').classList.contains('has-news')), false);
-    await page.evaluate(() => (window.__stillHere = true));
     // Finish the hand: now it's offered in the menu, with a dot on Menu.
     assert.ok(await playHand(page), 'second hand finished');
     await page.keyboard.press('Escape'); // close the result dialog; the hand stays over
@@ -118,9 +117,8 @@ async function playHand(page) {
     console.log('menu offers:', await page.textContent('#btn-update'));
     await Promise.all([page.waitForEvent('load'), page.click('#btn-update')]);
     assert.equal(await page.evaluate(() => window.__stillHere), undefined, 'reloaded after the tap');
-    const active = await page.evaluate(async () => (await caches.keys()).join(','));
-    assert.equal(active, 'fb-next-version', 'old cache removed, new one active');
-    console.log('after update, caches:', active);
+    await page.waitForFunction(() => caches.keys().then((k) => k.filter((x) => x.startsWith('fb-')).join() === 'fb-next-version'), null, { timeout: 5000 }); // the old cache goes with the old page
+    console.log('after update, only the new cache is left');
 
     if (errors.length) throw new Error(errors.join('\n'));
     console.log('PWA OK');

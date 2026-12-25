@@ -1,6 +1,7 @@
 // The public ladder: the opt-in leaderboard, read-only, for anyone with the link.
 // Pure helpers are exported (and unit-tested); the page itself only runs where there is a document.
 import { ROOM_SERVER_URL } from './config.js';
+import { watchForUpdate } from './install.js';
 import { WEEKLY_MIN_HANDS } from '../engine/rating.js';
 
 export const VIEW_KEY = 'fb-board-view';
@@ -92,4 +93,5 @@ if (globalThis.document) {
     }
   };
   load();
+  watchForUpdate(); // the ladder is only read, so it can always wait for the next visit
 }

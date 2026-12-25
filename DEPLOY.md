@@ -223,7 +223,7 @@ Headers (in `vercel.json`):
 
 **Rollback:** in Vercel, Deployments, pick the last good production deployment and choose Promote (Instant Rollback). In git, revert the commit on `master`.
 
-The installable app needs nothing else from Vercel. `web/sw.js` is a plain static file and its scope is `/web/`. It caches only same-origin files, and never `/api/` or the Worker origin. Its `VERSION` is a hash of every precached file. After changing anything under `web/` or `engine/`, run `node scripts/sw-version.mjs`; `npm test` fails until you do. Installed copies then download the new version in the background and show **Update ready** in the menu. They reload only when the player taps it, never mid-hand by themselves. Invite links look like `https://bridge.natwong.dev/web/?room=K7PQM`. `test/site-build.test.js` checks that every precached file is in the build.
+The installable app needs nothing else from Vercel. `web/sw.js` is a plain static file and its scope is `/web/`. It caches only same-origin files, and never `/api/` or the Worker origin. Its `VERSION` is a hash of every precached file. After changing anything under `web/` or `engine/`, run `node scripts/sw-version.mjs`; `npm test` fails until you do. Installed copies then download the new version in the background, and the next page load uses it. A page nobody has touched yet reloads itself to show it; one being played, or at an online table, is never reloaded, and shows **Update ready** in the menu between hands. `node scripts/update-check.mjs` tests this against real old builds. Invite links look like `https://bridge.natwong.dev/web/?room=K7PQM`. `test/site-build.test.js` checks that every precached file is in the build.
 
 ## Local development (no Cloudflare needed)
 
