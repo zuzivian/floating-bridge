@@ -221,12 +221,14 @@ const parts = {
     room.data.dealer = (me + 2) % 4; // the next deal has Ana bid first
     const real = room.message.bind(room);
     const sent = [];
+    const held = [];
+    let holding = true;
     const dead = new Set(); // connections the server no longer hears
     room.message = (...m) => {
       const msg = JSON.parse(m[1]);
       if (msg.t === 'action') sent.push(msg.action);
       if (dead.has(m[0])) return; // nothing gets through
-      if (msg.t === 'action') setTimeout(() => real(...m), 1500);
+      if (msg.t === 'action' && holding) held.push(m); // on its way, slowly: until the page has said so
       else real(...m);
     };
     await a.click('[data-key="deal"]');
@@ -237,7 +239,9 @@ const parts = {
     await taps();
     await sleep(300);
     ok(sent.length === 1 && sent[0].bid === '1S', `three quick taps send one move, the first: ${JSON.stringify(sent)}`);
-    await until('the page says it is sending', async () => (await a.textContent('#status')).includes('sending your move'), 1200);
+    await until('the page says it is sending', async () => (await a.textContent('#status')).includes('sending your move'), 3500);
+    holding = false;
+    for (const m of held) real(...m);
     await until('the bid arrives', () => room.data.game.highBid !== null, 3000);
     await until('and the notice goes', async () => !(await a.textContent('#status')).includes('sending'), 3000);
 
