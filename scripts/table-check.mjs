@@ -166,7 +166,13 @@ await bo.p.click('#btn-next');
 await until('hand 2 is on', () => room.data.handNo === 2);
 await auto([ana2]);
 await until('8 cards down', () => played() >= 8, 60000);
-ok(JSON.stringify(ana2.__last.view.hand) === JSON.stringify(ana.p.__last.view.hand), "Ana's tabs show the same hand");
+// The same update, by its number: the two tabs get each one a moment apart.
+let pair;
+await until("both of Ana's tabs have the same update", () => (pair = [ana.p.__last, ana2.__last])[0].seq === pair[1].seq);
+ok(JSON.stringify(pair[0].view) === JSON.stringify(pair[1].view), "Ana's tabs were sent the same table");
+// And both pages show it: a tab stuck on an old hand never matches, since the hand only gets smaller.
+const onScreen = (p) => p.$$eval('#hand .card', (n) => n.map((c) => c.dataset.key.slice(5)).join());
+for (const [which, p] of [['first', ana.p], ['second', ana2]]) await until(`Ana's ${which} tab shows the hand as it is now`, async () => (await onScreen(p)) === room.data.game.hands[seatOf('Ana')].join(), 5000);
 await auto([cy.p], false); // locked: no taps; its socket dies, as a frozen phone's does
 const cyId = [...room.conns.entries()].find(([, c]) => c.name === 'Cy')[0];
 await until("it's Cy's turn, or the hand is over", () => done() || room.data.game.turn === seatOf('Cy'), 30000);

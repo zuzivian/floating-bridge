@@ -177,7 +177,11 @@ function setView(view) {
     }, TRICK_PAUSE);
   }
   if (!view || view.phase !== 'done') {
-    if ($('#result-dialog').open) $('#result-dialog').close();
+    const card = $('#result-dialog');
+    // Someone else dealt while you're reading the card: it stays until you close it, or you're needed.
+    const needed = isMyTurn(view) || (view && ui.me !== null && canWash(view, ui.me));
+    if (card.open && ui.mode === 'online' && view && !needed) $('#btn-next').textContent = 'Back to the table';
+    else if (card.open) card.close();
   }
   if (ui.mode === 'online' && isMyTurn(view) && !isMyTurn(prev)) turnCue();
 }
@@ -1721,7 +1725,7 @@ function showResult() {
       ),
     );
   }
-  $('#btn-next').hidden = ui.mode === 'online' && ui.me === null;
+  if (ui.mode === 'online' && ui.me === null) $('#btn-next').textContent = 'Close'; // watching: nothing to deal
   if (!$('#result-dialog').open) $('#result-dialog').showModal();
 }
 
@@ -1883,6 +1887,8 @@ $('#btn-next').addEventListener('click', () => {
     store.set(PRACTICE_KEY, String(played));
     if (!practiceState(store.get(PRACTICE_KEY)).active) setTimeout(() => openReady(), 0);
   }
+  // Watching, or the next hand is already on: the button only closes the card.
+  if (ui.mode === 'online' && (ui.me === null || ui.view?.phase !== 'done')) return;
   if (ui.mode === 'local') setTimeout(startLocalHand, 0);
   // Online, at the end of a match: a vote for the same table again, not a deal for everyone.
   else if (ui.rematch) online.send({ t: 'rematch' });
