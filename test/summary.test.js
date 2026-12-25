@@ -2,9 +2,9 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { newGame, applyAction, playerView } from '../engine/rules.js';
+import { newGame, applyAction, playerView, ALL_BIDS } from '../engine/rules.js';
 import { botAction } from '../engine/bots.js';
-import { contractProgress, statusItems, seatRole, handRecap } from '../engine/summary.js';
+import { contractProgress, statusItems, seatRole, handRecap, bidLevels } from '../engine/summary.js';
 
 /** Let bots play from the start until `stop(state)` is true. */
 function playUntil(stop, { seed = 'summary-1', config = { washRule: 'off' } } = {}) {
@@ -178,5 +178,28 @@ describe('othersRatingChanges', () => {
     ]);
     assert.deepEqual(othersRatingChanges([5, -5, null, null], null).map((x) => x.text), ['+5', '−5'], 'a spectator sees all');
     assert.deepEqual(othersRatingChanges(null, 0), []);
+  });
+});
+
+describe('bidLevels', () => {
+  const from = (bid) => ALL_BIDS.slice(ALL_BIDS.indexOf(bid));
+
+  test('shows the lowest open level and the two above it, and says when higher ones are held back', () => {
+    assert.deepEqual(bidLevels(ALL_BIDS), { from: 1, to: 3, more: true });
+    assert.deepEqual(bidLevels(from('2D')), { from: 2, to: 4, more: true });
+    assert.deepEqual(bidLevels(from('3C')), { from: 3, to: 5, more: true });
+  });
+
+  test('near the top it stays three levels tall, with nothing held back', () => {
+    for (const b of ['5C', '6H', '7NT']) assert.deepEqual(bidLevels(from(b)), { from: 5, to: 7, more: false });
+    assert.deepEqual(bidLevels([]), { from: 5, to: 7, more: false });
+  });
+
+  test('every legal bid can be reached: asking for all shows up to level 7', () => {
+    for (let i = 0; i < ALL_BIDS.length; i++) {
+      const legal = ALL_BIDS.slice(i);
+      const all = bidLevels(legal, true);
+      assert.ok(legal.every((b) => Number(b[0]) >= all.from && Number(b[0]) <= all.to), legal[0]);
+    }
   });
 });
