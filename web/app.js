@@ -913,7 +913,7 @@ function describeEvent(e) {
     case 'trickWon':
       return `${verb(e.player, 'win', 'wins')} the trick`;
     case 'handOver':
-      return e.made ? 'Hand over: contract made' : 'Hand over: contract defeated';
+      return e.made ? 'Hand over: the bid was made' : 'Hand over: the bid failed';
     default:
       return '';
   }
@@ -1422,7 +1422,7 @@ function renderBoard(v) {
       return chip('Trumps', el('span', { class: `suit ${it.suit === 'H' || it.suit === 'D' ? 'red' : ''}` }, SUIT_SYMBOL[it.suit], el('span', { class: 'sr-only' }, ` ${strainName(it.suit)}`)),
         it.broken === null ? '' : it.broken ? 'broken' : 'not broken');
     }
-    return chip('Partner card', cardText(it.card), it.who === null ? 'secret' : nameOf(it.who));
+    return chip('Partner card', cardText(it.card), it.who === null ? 'holder is secret' : nameOf(it.who));
   });
   const m = contractProgress(v);
   $('#board').replaceChildren(
@@ -1443,13 +1443,14 @@ function cardText(card) {
 
 /** Two rows of slots: the declarer's side against its target, the defenders against theirs. */
 function meterEl(m) {
-  const row = (label, have, need, cls, unknownNote) =>
+  // While the partner is secret, the declarer's side has at least the declarer's tricks ("3+"); the rest aren't known.
+  const row = (label, have, need, cls, unknown) =>
     el(
       'div',
       { class: `meter-row ${cls}` },
       el('span', { class: 'meter-label' }, label),
       el('span', { class: 'slots', 'aria-hidden': 'true' }, Array.from({ length: need }, (_, i) => el('i', { class: have !== null && i < have ? 'on' : '' }))),
-      el('span', { class: 'meter-count' }, have === null ? unknownNote : `${have} · need ${need}`),
+      el('span', { class: 'meter-count' }, `${unknown === 'more' ? `${have}+` : have === null ? '' : have}${have === null ? '' : ' · '}need ${need}`),
     );
   const d = ui.view.declarer;
   const declSide = m.partnerKnown ? m.side : m.declarer;
@@ -1461,8 +1462,8 @@ function meterEl(m) {
     { class: 'meter' },
     el('span', { class: 'sr-only' }, sr),
     el('div', { 'aria-hidden': 'true' },
-      row(m.partnerKnown ? 'Declarer side' : `${nameOf(d)} + ?`, declSide, m.need, 'decl', ''),
-      row('Defenders', m.defenders, m.defendersNeed, 'def', '?'),
+      row(m.partnerKnown ? 'Declarer side' : `${nameOf(d)} + partner`, declSide, m.need, 'decl', m.partnerKnown ? '' : 'more'),
+      row('Defenders', m.defenders, m.defendersNeed, 'def', ''),
     ),
   );
 }
@@ -1587,8 +1588,8 @@ function recapEl(v) {
       : x.kind === 'trumpsIn'
         ? `first trump, by ${short(x.player)}`
         : x.made
-          ? 'contract made'
-          : 'contract beaten';
+          ? 'bid made'
+          : 'bid beaten';
   const run = rc.bestRun;
   const runText = run && run.to - run.from >= 2 ? ` · ${run.side === 'declarer' ? 'declarers' : 'defenders'} took tricks ${run.from}–${run.to}` : '';
   return el(
@@ -1635,7 +1636,7 @@ function showResult() {
   const handTitle = hotSeat()
     ? `${joinNames(r.winners)} win${r.winners.length === 1 ? 's' : ''}!`
     : me === null
-      ? `Contract ${r.made ? 'made' : 'defeated'}`
+      ? `${joinNames(r.declarerSide)} ${r.made ? 'made' : 'missed'} their bid`
       : youWon
         ? 'You win the hand!'
         : 'You lose the hand';
@@ -1651,7 +1652,7 @@ function showResult() {
   const sideNames = joinNames(r.declarerSide);
   const handSub = r.made
     ? `${sideNames} bid ${bidName(r.bid)} and made it: took ${r.declarerTricks} tricks (needed ${r.needed}).`
-    : `${sideNames} bid ${bidName(r.bid)}: took ${r.declarerTricks} (needed ${r.needed}), down ${r.needed - r.declarerTricks}.`;
+    : `${sideNames} bid ${bidName(r.bid)} but took only ${r.declarerTricks} of the ${r.needed} tricks needed.`;
   const sub = over ? `Last hand: ${handSub}` : handSub;
 
   // Thirteen slots: the declarer side's tricks fill from the left, the defenders' from the right;
@@ -1816,10 +1817,10 @@ function showHint() {
   }
   // Against the bots, the hint comes with its why (the coach line, web/coach.js).
   const why = ui.mode === 'local' && !hotSeat() ? coach(v, ui.me) : null;
-  if (why && !why.text.startsWith('Hint:')) {
-    ui.whyAt = v.events.length;
-    text = `${text} ${why.text}`;
-  }
+  // Shown as well as outlined, until the next move: the why if there is one, else the hint itself.
+  ui.whyAt = v.events.length;
+  ui.hintText = why?.text ?? text;
+  if (why && !why.text.startsWith('Hint:')) text = `${text} ${why.text}`;
   render();
   const node = document.querySelector(`[data-key="${CSS.escape(ui.hint)}"]`);
   if (node) focusAndMark(node);
@@ -1851,7 +1852,7 @@ function setMenu(open, { focus = false } = {}) {
   if (open) $('#menu').querySelector('button:not([hidden])')?.focus();
   else if (focus) $('#btn-menu').focus();
 }
-$('#btn-menu').addEventListener('click', () => setMenu($('#menu').hidden));
+$('#btn-menu').addEventListener('click', () => ($('#settings').hidden ? setMenu($('#menu').hidden) : showSettings(false)));
 $('#menu').addEventListener('click', (e) => e.target.closest('button') && setMenu(false, { focus: true }), true);
 $('#menu').addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
@@ -1894,10 +1895,23 @@ $('#btn-next').addEventListener('click', () => {
   else if (ui.rematch) online.send({ t: 'rematch' });
   else dealOnline();
 });
-$('#btn-settings').addEventListener('click', (e) => {
-  const s = $('#settings');
-  s.hidden = !s.hidden;
-  e.currentTarget.setAttribute('aria-expanded', String(!s.hidden));
+$('#btn-settings').addEventListener('click', () => {
+  showSettings($('#settings').hidden);
+});
+/** Rules and display covers the table: Done, Escape or opening the menu puts it away. */
+function showSettings(open) {
+  $('#settings').hidden = !open;
+  $('#btn-settings').setAttribute('aria-expanded', String(open));
+  if (open) {
+    scrollTo(0, 0);
+    $('#btn-settings-done').focus();
+  }
+}
+$('#btn-settings-done').addEventListener('click', () => (showSettings(false), $('#btn-menu').focus()));
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || $('#settings').hidden || document.querySelector('dialog[open]')) return;
+  showSettings(false);
+  $('#btn-menu').focus();
 });
 
 function openOnlineDialog(code = '') {
@@ -2015,7 +2029,9 @@ function renderCoach(v) {
   const box = $('#coach');
   // Hint, against the bots, also shows the why line for that one move, until the next move is made.
   const asked = ui.whyAt != null && v && ui.whyAt === v.events.length;
-  const c = (coachOn() || asked) && v && v.phase !== 'done' ? coach(v, ui.me) : null;
+  // Not while a finished trick is still showing: "You won the trick" goes first.
+  const c = coachOn() && !ui.showLastTrick && v && v.phase !== 'done' ? coach(v, ui.me) : null;
+  const text = asked && v.phase !== 'done' ? ui.hintText : c?.text;
   const pr = practiceState(store.get(PRACTICE_KEY));
   const inLesson = ui.mode === 'local' && !!ui.guided && !hotSeat();
   $('#practice-bar').hidden = !(practicing() || inLesson) || hotSeat();
@@ -2027,10 +2043,10 @@ function renderCoach(v) {
     $('#btn-practice-tips').setAttribute('aria-pressed', String(!ui.practiceTipsOff));
   }
 
-  box.hidden = !c;
-  if (!c) return;
-  box.textContent = c.text;
-  if (ui.guided && c.moment) ui.guided.seen.add(c.moment);
+  box.hidden = !text;
+  if (!text) return;
+  box.textContent = text;
+  if (ui.guided && c?.moment) ui.guided.seen.add(c.moment);
 }
 
 /** One lesson: its intro first, then the deal, under the standard rules so its teaching moments come up. */

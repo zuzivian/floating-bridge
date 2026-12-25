@@ -166,6 +166,11 @@ async function fromOld(label, sha) {
   const me = await player(s);
   const hand = () => me.p.$$eval('#hand .card', (n) => n.map((c) => c.dataset.key).join());
   await me.p.click('#btn-guide-skip', { timeout: 500 }).catch(() => {});
+  // A deal in which nobody is weak enough to call a wash, so the cards change only if the page does.
+  await me.p.evaluate(() => {
+    document.querySelector('#opt-seed').value = 'visit-0';
+    document.querySelector('#btn-new').click();
+  });
   await me.p.evaluate(() => (window.__mine = true));
   s.build = 'new';
   const cards = await hand();
