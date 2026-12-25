@@ -25,6 +25,7 @@ import { newMatch, recordHand, matchOver, matchWinners, standings, cleanMatchLen
 import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { PROVISIONAL_GAMES, WEEKLY_MIN_HANDS } from '../engine/rating.js';
 import { matchWindow } from '../engine/matchmaking.js';
+import { TURN_SECS_DEFAULT } from '../engine/table.js';
 import { REACTIONS, REACTION_SHOW_MS } from '../engine/reactions.js';
 import { coach, GUIDED } from './coach.js';
 import { LESSONS, LESSONS_KEY, lessonState, lessonLabel, menuLabel } from './lessons.js';
@@ -1700,7 +1701,7 @@ function showHint() {
   const v = ui.view;
   if (!v || ui.me === null) return announce('No hint right now.');
   const a = botAction({ ...v, you: ui.me });
-  if (!a || (a.type === 'wash' && v.turn !== ui.me)) return announce('Nothing to do right now: it is not your turn.');
+  if (!a) return announce('Nothing to do right now: it is not your turn.');
   let text;
   if (a.type === 'play') {
     ui.hint = `hand:${a.card}`;
@@ -2238,6 +2239,10 @@ function openHelp() {
       ? 'Matches: no end; the table keeps a running tally.'
       : `Matches: ${ui.mode === 'online' ? ui.match?.length ?? 4 : cfg.matchLength} scored hands (washes don't count). The highest total wins, and ties share the win.`),
   );
+  const secs = cfg.turnSecs ?? TURN_SECS_DEFAULT;
+  $('#help-dialog').querySelector('[data-rule="turn-clock"]').textContent = `${
+    secs ? `You have ${secs} seconds for each move, then the bot makes it for you; after two in a row it plays your seat until you tap “I'm back”.` : 'There is no time limit for a move at this table.'
+  } Empty seats are played by bots.`;
   $('#help-dialog').querySelector('[data-rule="trump"]').hidden = !cfg.trumpMustBeBroken;
   $('#help-dialog').querySelector('[data-rule="ntlead"]').textContent =
     cfg.noTrumpLeader === 'left' ? 'The player left of the declarer leads first.' : 'The player left of the declarer leads first. In no-trump, the declarer leads.';

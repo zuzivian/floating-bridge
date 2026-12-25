@@ -46,7 +46,7 @@ ok((await p.evaluate(() => localStorage.getItem('fb-guided-seen'))) === '1', 're
 
 const lines = new Set();
 const INTROS = [
-  ['Lesson 1 of 3: Bidding', 'Everyone bids for the right to pick trumps'],
+  ['Lesson 1 of 3: Bidding', 'The highest bidder picks trumps'],
   ['Lesson 2 of 3: Calling a partner', 'secret partner'],
   ['Lesson 3 of 3: Trick play', 'stop their side making their bid'],
 ];
@@ -192,6 +192,26 @@ await sleep(300);
 ok(await q.isHidden('#guide-offer'), 'dealing a hand of their own puts it away');
 ok((await q.evaluate(() => localStorage.getItem('fb-guided-seen'))) === '1', 'and it is remembered');
 await ctx2.close();
+
+// A hand weak enough to wash, while someone else is to bid: Hint offers the wash (it said "Nothing to do",
+// with the Wash button right there), and How to play tells the truth about the turn clock.
+const ctx3 = await b.newContext({ viewport: { width: 390, height: 844 } });
+const w = await ctx3.newPage();
+w.on('pageerror', (e) => errors.push(e.message));
+await w.goto(base);
+await sleep(300);
+const washHint = await w.evaluate(() => {
+  document.querySelector('#opt-seed').value = 'wash-2';
+  document.querySelector('#btn-new').click();
+  document.querySelector('#btn-hint').click();
+  return { marked: document.querySelector('.hinted')?.dataset.key, why: document.querySelector('#coach').textContent };
+});
+ok(washHint.marked === 'wash' && washHint.why.includes('you may call a wash'), `Hint out of turn offers the wash: ${JSON.stringify(washHint)}`);
+await w.click('#btn-menu');
+await w.click('#btn-help');
+const help = await w.textContent('#help-dialog');
+ok(help.includes('You have 45 seconds for each move') && !help.includes('no time limits'), 'How to play gives the real time per move');
+await ctx3.close();
 
 // A second visit doesn't offer it again (it's in the menu instead).
 await p.reload();
