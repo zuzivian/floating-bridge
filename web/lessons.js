@@ -16,9 +16,9 @@ export const LESSONS = Object.freeze([
     seed: GUIDED.seed,
     dealer: GUIDED.dealer,
     intro: [
-      'Everyone bids for the right to pick trumps.',
+      'A trick is one card from each player, and the best card wins it. The highest bidder picks trumps, the suit that beats the others.',
       'A bid is a number and a suit: 1♥ means your side will take at least 7 of the 13 tricks (6 + 1), with hearts as trumps.',
-      'Bid in your longest, strongest suit. Pass when your hand is weak or the bidding is too high. The highest bid wins.',
+      'Bid your longest, strongest suit. Strength is counted in points: ace 4, king 3, queen 2, jack 1, and 1 for each card over four in a suit.',
     ],
     done: 'You won the auction, so you picked trumps and played to make your bid.',
   }),
@@ -29,7 +29,7 @@ export const LESSONS = Object.freeze([
     dealer: 0,
     intro: [
       'Whoever wins the bidding calls a card, such as the ace of hearts.',
-      'The player holding that card is your secret partner. Nobody knows who it is, not even you, until that card is played.',
+      'The player holding that card is your secret partner. Only they know, until that card is played.',
       'Call a high card in your trump suit that you don’t hold yourself.',
     ],
     done: 'Your partner showed themselves when they played the card you called. From then on, everyone knew the sides.',

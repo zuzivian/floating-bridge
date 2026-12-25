@@ -192,6 +192,13 @@ export class Room {
     return this.isBotSeat(i, now);
   }
 
+  /** The seat this player stood up from during the hand now being played, or null. */
+  leftThisHand(token) {
+    const d = this.data;
+    if (!d.game || d.game.phase === 'done' || d.leftHand?.hand !== d.handNo) return null;
+    return d.leftHand.seats[token] ?? null;
+  }
+
   /** The owner of an abandoned seat loses it; their next visit says so (as a spectator). */
   releaseSeat(i) {
     const d = this.data;
@@ -249,6 +256,9 @@ export class Room {
         if (!Number.isInteger(i) || i < 0 || i > 3) return reply({ t: 'error', message: 'Bad seat' });
         if (seat !== null) return reply({ t: 'error', message: 'You are already seated' });
         if (d.seats[i] && !this.isOpenSeat(i, now)) return reply({ t: 'error', message: 'Seat taken' });
+        // You've seen the cards of the seat you left: mid-hand, only that one is yours to take again.
+        const left = this.leftThisHand(c.token);
+        if (left !== null && left !== i) return reply({ t: 'error', message: 'Until this hand ends, you can only sit back in the seat you left' });
         const takeover = !!d.seats[i];
         if (takeover) this.releaseSeat(i);
         d.seats[i] = { token: c.token, name: cleanName(msg.name ?? c.name), disconnectedAt: null, pkey: this.freeKey(c.pkey), rating: null, net: c.net ?? null };
@@ -259,6 +269,10 @@ export class Room {
       }
       case 'stand':
         if (seat === null) return reply({ t: 'error', message: 'You are not seated' });
+        if (d.game && d.game.phase !== 'done') {
+          if (d.leftHand?.hand !== d.handNo) d.leftHand = { hand: d.handNo, seats: {} };
+          d.leftHand.seats[c.token] = seat;
+        }
         d.seats[seat] = null;
         break;
       case 'push': {
