@@ -51,7 +51,11 @@ async function create(p) {
   await p.click('#btn-create');
   await p.waitForSelector('[data-key="deal"]');
   const code = (await p.textContent('#room-code')).trim();
-  return { code, room: rooms.get(code).room };
+  const { room } = rooms.get(code);
+  // No washes: a weak hand (dealt at random, one deal in ten or so) would redeal in the middle of a check.
+  const deal = room.startHand.bind(room);
+  room.startHand = (config, now) => deal({ ...config, washRule: 'off' }, now);
+  return { code, room };
 }
 const join = async (p, code) => {
   await p.goto(`${base}?room=${code}`);
@@ -178,7 +182,6 @@ const parts = {
   async reading() {
     const [a, x, w] = await Promise.all([person('Ana'), person('Bo'), person('Cy')]);
     const { code, room } = await create(a);
-    room.data.config = { ...room.data.config, washRule: 'off' };
     await join(x, code);
     await w.addInitScript((c) => localStorage.setItem(`fb-watching-${c}`, '1'), code);
     await w.goto(`${base}?room=${code}`);
