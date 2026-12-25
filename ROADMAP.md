@@ -41,7 +41,7 @@ Status key: ✅ done on `master` · 🟡 built, not yet live · ⬜ not started
 | Public ladder page | ✅ | #74: `web/ladder.html` (or `/ladder`) shows the opt-in leaderboard read-only, all time and this week, with no profile or account. Reporting stays in My profile. Live since 24 Dec 2026. |
 | Quick match in one tap | ✅ | #76: Menu → Quick match goes straight to "Find a game" with the name saved on the device. Live since 24 Dec 2026. |
 | Everyone's rating change on the result card | ✅ | #77: "Others: Ana +5" under your own change, after a rated online hand. Bots and late joiners aren't rated; spectators see everyone's. Live since 24 Dec 2026. |
-| Installable web app (manifest, icon, offline bots) | ✅ | PR #36: manifest, original icon set, iPhone launch screens, and a service worker so bots and hot-seat play offline. It never caches room-server or API calls, and updates are offered in the menu between hands and wait for a tap. There's also an iOS "Add to Home Screen" hint in the menu. Chromium reports it installable. Still worth doing: a check on a real iPhone. |
+| Installable web app (manifest, icon, offline bots) | ✅ | PR #36: manifest, original icon set, iPhone launch screens, and a service worker so bots and hot-seat play offline. It never caches room-server or API calls, and a new version shows on the next page load, never in the middle of a hand. There's also an iOS "Add to Home Screen" hint in the menu. Chromium reports it installable. Still worth doing: a check on a real iPhone. |
 
 **Done when:** the table loads from bridge.natwong.dev on desktop and phone, a hand against bots plays end to end, and hot-seat works for 2–4 people on one device.
 
@@ -90,7 +90,7 @@ Live since 30 Nov 2026: the Worker deploys from `master` (DEPLOY.md), and Nat's 
 
 | Item | Status | Notes |
 | --- | --- | --- |
-| Installable web app (manifest, icon, launch screens, offline bots) | ✅ | PR #36. Added from Safari via Share → Add to Home Screen. Updates are offered between hands and wait for a tap. |
+| Installable web app (manifest, icon, launch screens, offline bots) | ✅ | PR #36. Added from Safari via Share → Add to Home Screen. New versions show on the next page load, never mid-hand. |
 | iOS polish | ✅ | Landscape and short screens, Dynamic Type, touch handling, screen wake lock, small-phone layout (#71). |
 | Turn notifications (Web Push) | 🟡 | Built. It switches on once Nat sets the VAPID keys as Worker secrets (DEPLOY.md, "Turn notifications"). iOS 16.4+ only, for home-screen apps, after a tap to allow. |
 | Check on a real iPhone | ⬜ | [docs/IPHONE-CHECKLIST.md](docs/IPHONE-CHECKLIST.md): VoiceOver, Dynamic Type, notifications. This can't be done from the build sandbox. |
