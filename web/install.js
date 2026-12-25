@@ -25,3 +25,23 @@ export function shouldKeepAwake(s) {
   if (s.handoff) return true;
   return !!s.phase && s.phase !== 'done';
 }
+
+/**
+ * A new version is ready: may this page reload itself to show it? Only if nobody has done anything here
+ * yet: no tap or key since it opened, and not at an online table. A hand dealt but untouched is fine to
+ * drop. Otherwise the page stays as it is, and the next visit shows the new version.
+ * @param {{ touched: boolean, online?: boolean }} s
+ */
+export const shouldReloadNow = ({ touched, online = false }) => !touched && !online;
+
+/**
+ * Watch for a new version taking over (web/sw.js), and either reload or call `later`. `online` says
+ * whether the page is at an online table. A first install takes over too, but that's no update.
+ */
+export function watchForUpdate({ online = () => false, later = () => {} } = {}) {
+  const sw = globalThis.navigator?.serviceWorker;
+  if (!sw?.controller) return;
+  let touched = false;
+  for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => (touched = true), { capture: true, passive: true });
+  sw.addEventListener('controllerchange', () => (shouldReloadNow({ touched, online: online() }) ? location.reload() : later()));
+}

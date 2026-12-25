@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import vm from 'node:vm';
 
-import { shouldShowInstallHint, shouldKeepAwake } from '../web/install.js';
+import { shouldShowInstallHint, shouldKeepAwake, shouldReloadNow } from '../web/install.js';
 import { shellVersion } from '../scripts/sw-version.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -20,9 +20,21 @@ function pngSize(file) {
   return [b.readUInt32BE(16), b.readUInt32BE(20)];
 }
 
+class FakeRequest {
+  constructor(url, init) {
+    Object.assign(this, { url, ...init });
+  }
+}
+class FakeFetchEvent {
+  get resultingClientId() {
+    return '';
+  }
+}
+
 /** Load web/sw.js in a sandbox with fake caches and fetch, and capture its event handlers. */
-function loadWorker({ online = true, origin = 'https://bridge.example' } = {}) {
-  const store = new Map(); // cacheName -> Map(url -> body)
+function loadWorker({ online = true, origin = 'https://bridge.example', store = new Map(), pages = [], published = null } = {}) {
+  // store: cacheName -> Map(url -> body), shared to follow one worker with the next.
+  // pages: [{ id, controlled }], the open tabs. published: the sw.js text the site serves now.
   const handlers = {};
   const fetched = [];
   const abs = (u) => new URL(typeof u === 'string' ? u : u.url, `${origin}/web/sw.js`).href;
@@ -31,8 +43,11 @@ function loadWorker({ online = true, origin = 'https://bridge.example' } = {}) {
     const m = store.get(name);
     return {
       addAll: async (urls) => urls.forEach((u) => m.set(abs(u).split('?')[0], `body:${abs(u)}`)),
-      put: async (req, res) => m.set(abs(req).split('?')[0], res.body),
-      match: async (req) => m.get(abs(req).split('?')[0]),
+      put: async (req, res) => m.set(abs(req).split('?')[0], await res.text()),
+      match: async (req) => {
+        const hit = m.get(abs(req).split('?')[0]);
+        return abs(req).endsWith('page-versions.json') && hit ? new Response(hit) : hit;
+      },
     };
   };
   const caches = {
@@ -41,19 +56,21 @@ function loadWorker({ online = true, origin = 'https://bridge.example' } = {}) {
     delete: async (n) => store.delete(n),
   };
   const fetch = async (req) => {
-    fetched.push(abs(req));
+    const swCheck = abs(req).endsWith('/sw.js'); // install asking whether it's still the latest
+    if (!swCheck) fetched.push(abs(req));
     if (!online) throw new TypeError('offline');
-    return { ok: true, body: `net:${abs(req)}`, clone() { return this; } };
+    if (published && abs(req).endsWith('/sw.js')) return new Response(published);
+    return { ok: true, body: `net:${abs(req)}`, text: async () => '', clone() { return this; } };
   };
   const calls = { skipWaiting: 0 };
   const self = {
     location: new URL(`${origin}/web/sw.js`),
     addEventListener: (type, fn) => (handlers[type] = fn),
     skipWaiting: async () => void calls.skipWaiting++,
-    clients: { claim: async () => {} },
+    clients: { claim: async () => {}, matchAll: async ({ includeUncontrolled } = {}) => pages.filter((p) => includeUncontrolled || p.controlled !== false) },
   };
   const module = { exports: {} };
-  vm.runInNewContext(readFileSync(join(WEB, 'sw.js'), 'utf8'), { self, caches, fetch, URL, Promise, module });
+  vm.runInNewContext(readFileSync(join(WEB, 'sw.js'), 'utf8'), { self, caches, fetch, URL, Promise, module, Response, Request: FakeRequest, FetchEvent: FakeFetchEvent });
   const run = async (type, extra = {}) => {
     const waits = [];
     let response;
@@ -140,26 +157,79 @@ describe('service worker', () => {
     assert.equal(api.VERSION, shellVersion(), 'web/sw.js VERSION is stale: run `node scripts/sw-version.mjs`');
   });
 
-  test('install caches the shell and waits; only the player\'s "update" message activates it', async () => {
+  test('install caches the shell and takes over at once, so the next page load is the new version', async () => {
     const w = loadWorker();
     await w.run('install');
     const cache = w.store.get(w.api.VERSION);
     assert.ok(cache.has('https://bridge.example/web/app.js'));
     assert.ok(cache.has('https://bridge.example/engine/rules.js'));
-    assert.equal(w.calls.skipWaiting, 0, 'no automatic takeover (it could reload mid-hand)');
-    for (const data of ['SKIP_WAITING', { type: 'something else' }, null, undefined]) await w.run('message', { data });
-    assert.equal(w.calls.skipWaiting, 0, 'only { type: "SKIP_WAITING" } activates');
-    await w.run('message', { data: { type: 'SKIP_WAITING' } });
     assert.equal(w.calls.skipWaiting, 1);
   });
 
-  test('activate drops older versions of our cache only', async () => {
-    const w = loadWorker();
-    w.store.set('fb-old', new Map());
-    w.store.set('someone-else', new Map());
+  test('install gives up if another version was published meanwhile: its files could be a mix', async () => {
+    const w = loadWorker({ published: "const VERSION = 'fb-newer';" });
+    await assert.rejects(w.run('install'), /newer version/);
+    assert.equal(w.calls.skipWaiting, 0);
+    assert.ok(!w.store.has(w.api.VERSION), 'and keeps nothing');
+    const same = loadWorker({ published: `const VERSION = '${w.api.VERSION}';` });
+    await same.run('install');
+    assert.equal(same.calls.skipWaiting, 1);
+  });
+
+  const page = (extra = {}) => ({ request: req('https://bridge.example/web/', { mode: 'navigate' }), clientId: '', ...extra });
+  const file = (clientId) => ({ request: req('https://bridge.example/web/app.js'), clientId });
+
+  test('taking over: open pages keep their own version, new ones get this one, and nothing is reloaded', async () => {
+    // As a browser from before notes were kept has it: the active version's cache first, then one that only waited.
+    const store = new Map([['fb-old', new Map([['https://bridge.example/web/app.js', 'OLD']])], ['fb-waited', new Map([['https://bridge.example/web/app.js', 'WAITED']])], ['someone-else', new Map()]]);
+    const pages = [{ id: 'playing', navigate: () => assert.fail('an open page was reloaded') }, { id: 'fresh', controlled: false }];
+    let w = loadWorker({ store, pages });
     await w.run('install');
     await w.run('activate');
-    assert.deepEqual([...w.store.keys()].sort(), [w.api.VERSION, 'someone-else'].sort());
+    assert.deepEqual([...store.keys()].filter((k) => k !== 'bridge-page-versions').sort(), [w.api.VERSION, 'fb-old', 'someone-else'].sort());
+    const now = 'body:https://bridge.example/web/app.js';
+    assert.equal((await w.run('fetch', file('playing'))).response, 'OLD');
+    assert.equal((await w.run('fetch', file('fresh'))).response, now, 'a page that came from the network');
+    // A page the old version was answering as this one took over isn't listed yet: still an old page.
+    assert.equal((await w.run('fetch', file('just-opening'))).response, 'OLD');
+    pages.push({ id: 'just-opening' });
+    assert.equal((await w.run('fetch', page({ resultingClientId: 'visit' }))).response, 'body:https://bridge.example/web/index.html');
+    assert.equal((await w.run('fetch', file('visit'))).response, now);
+    // The browser stops the worker and starts it again: it still knows.
+    w = loadWorker({ store, pages });
+    assert.equal((await w.run('fetch', file('playing'))).response, 'OLD');
+    assert.equal((await w.run('fetch', file('visit'))).response, now);
+    // Once the old pages have closed, the next visit drops their files.
+    pages.length = 0;
+    await w.run('fetch', page({ resultingClientId: 'later' }));
+    assert.ok(!store.has('fb-old') && store.has('someone-else') && store.has(w.api.VERSION));
+    assert.equal((await w.run('fetch', file('unknown'))).response, now);
+  });
+
+  test('a visit while a newer version is installing leaves the newer cache alone', async () => {
+    const w = loadWorker();
+    await w.run('install');
+    await w.run('activate');
+    w.store.set('fb-installing', new Map());
+    await w.run('fetch', page({ resultingClientId: 'x' }));
+    assert.ok(w.store.has('fb-installing'));
+  });
+
+  test('"Update ready" tapped in an old build, which waits for a takeover that has happened: reload that page', async () => {
+    const w = loadWorker();
+    const went = [];
+    const source = { url: 'https://bridge.example/web/', navigate: async (u) => went.push(u) };
+    for (const data of ['SKIP_WAITING', { type: 'something else' }, null, undefined]) await w.run('message', { data, source });
+    assert.deepEqual(went, [], 'only { type: "SKIP_WAITING" }, which only that tap sends');
+    await w.run('message', { data: { type: 'SKIP_WAITING' }, source });
+    assert.deepEqual(went, ['https://bridge.example/web/']);
+  });
+
+  test('a page reloads itself for an update only if nobody has touched it and it is not at an online table', () => {
+    assert.equal(shouldReloadNow({ touched: false }), true);
+    assert.equal(shouldReloadNow({ touched: true }), false);
+    assert.equal(shouldReloadNow({ touched: false, online: true }), false);
+    assert.match(readFileSync(join(WEB, 'app.js'), 'utf8'), /watchForUpdate\(\{ online: \(\) => ui\.mode === 'online'/);
   });
 
   test('offline: pages (any ?room=…) and modules come from the cache, so bots still play', async () => {
