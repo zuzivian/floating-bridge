@@ -70,7 +70,8 @@ server/   room.js (online room logic), ratings.js (ratings, leaderboard, reports
           local.js (Node dev server), websocket.js, worker.js (Cloudflare)
 test/     node:test suites; source-guard.test.js also checks every script parses
 scripts/  browser checks (e2e-online, keyboard, offline, online, invite, lobby, board, push,
-          reactions, clock, rematch, guide, layout, contrast), bot tools (bot-tourney, bot-ab, calibrate-ratings)
+          reactions, clock, rematch, guide, layout, contrast,
+          table: four people and a whole match; rooms: switching, slow links, house rules), bot tools (bot-tourney, bot-ab, calibrate-ratings)
 docs/     multiplayer-design.md, IPHONE-CHECKLIST.md, screenshots from the browser checks
 legacy/   the original 2019 Expo prototype, kept for reference
 ```

@@ -25,6 +25,7 @@ import { newMatch, recordHand, matchOver, matchWinners, standings, cleanMatchLen
 import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { PROVISIONAL_GAMES, WEEKLY_MIN_HANDS } from '../engine/rating.js';
 import { matchWindow } from '../engine/matchmaking.js';
+import { TURN_SECS_DEFAULT } from '../engine/table.js';
 import { REACTIONS, REACTION_SHOW_MS } from '../engine/reactions.js';
 import { coach, GUIDED } from './coach.js';
 import { LESSONS, LESSONS_KEY, lessonState, lessonLabel, menuLabel } from './lessons.js';
@@ -140,8 +141,22 @@ function nameOf(seat) {
 
 function send(action) {
   dismissGuideOffer(); // playing a move of your own is choosing to just play
-  if (ui.mode === 'local') localAct(action);
-  else online.send({ t: 'action', action });
+  if (ui.mode === 'local') return localAct(action);
+  // One move at a time: on a slow connection a second, impatient tap could otherwise land as the lead to
+  // the next trick. If no answer comes at all, the socket may be dead: check it.
+  if (online.sending) return;
+  if (online.ws?.readyState === WebSocket.OPEN) {
+    const sending = { events: ui.view?.events.length ?? 0, slow: false };
+    online.sending = sending;
+    setTimeout(() => {
+      if (online.sending !== sending) return;
+      sending.slow = true;
+      render();
+    }, 800);
+    setTimeout(() => online.sending === sending && checkConnection(), 4000);
+  }
+  online.send({ t: 'action', action });
+  render();
 }
 
 /** Called whenever a new view arrives, in either mode. */
@@ -226,6 +241,27 @@ function readConfig() {
     turnSecs: Number($('#opt-turn').value),
   };
 }
+
+// The rules form shows this table's own rules while you're in a room, and goes back to yours when you
+// leave. Dealing sends them only if you changed them here (or made the room): otherwise whoever tapped
+// "Next hand" quietly put their own device's rules on everyone, in the middle of a match.
+const RULE_FIELDS = { washRule: '#opt-wash', washThreshold: '#opt-threshold', trumpMustBeBroken: '#opt-trump', noTrumpLeader: '#opt-ntlead', revealWhenDefendersNeedOne: '#opt-reveal', scoring: '#opt-scoring', matchLength: '#opt-match', turnSecs: '#opt-turn', allowCallOwnCard: '#opt-self' };
+const roomRules = { mine: null, changed: false, handNo: 0 };
+function writeConfig(cfg) {
+  for (const [k, sel] of Object.entries(RULE_FIELDS)) {
+    if (cfg[k] === undefined) continue;
+    if ($(sel).type === 'checkbox') $(sel).checked = cfg[k];
+    else $(sel).value = String(cfg[k]);
+  }
+}
+for (const sel of Object.values(RULE_FIELDS)) $(sel).addEventListener('change', () => (roomRules.changed = true));
+function syncRoomRules(m) {
+  if (m.handNo !== roomRules.handNo) roomRules.changed = false; // dealt: the changes went in, or someone else dealt first
+  roomRules.handNo = m.handNo;
+  if (!roomRules.changed) writeConfig({ turnSecs: TURN_SECS_DEFAULT, ...m.config, matchLength: m.match?.length });
+}
+/** Deal the next hand in a room. */
+const dealOnline = () => online.send({ t: 'start', ...(roomRules.changed ? { config: readConfig() } : {}) });
 
 /** Local play: start a new match on the first hand, or once the last one finished. */
 function ensureLocalMatch() {
@@ -464,8 +500,14 @@ const online = {
     clearTimeout(this.timer);
     const url = `${apiBase().replace(/^http/, 'ws')}/api/rooms/${this.code}/ws`;
     const ws = new WebSocket(url);
+    // One socket at a time. A second one left open kept this seat looking present after Leave, and fed
+    // the old room's state into the new one.
+    const old = this.ws;
     this.ws = ws;
+    this.sending = null;
+    if (old && old.readyState <= WebSocket.OPEN) old.close();
     ws.onopen = () => {
+      if (this.ws !== ws) return ws.close();
       this.retry = 0;
       ws.send(JSON.stringify({ t: 'hello', name: this.name, pid: playerId(), token: store.get(`fb-token-${this.code}`) || undefined }));
       ws.send(JSON.stringify({ t: 'visible', visible: !document.hidden }));
@@ -473,11 +515,13 @@ const online = {
       setConn('', { lost: false });
     };
     ws.onmessage = (e) => {
+      if (this.ws !== ws) return;
       this.lastMessageAt = Date.now();
       this.onMessage(JSON.parse(e.data));
     };
     ws.onclose = async () => {
       if (this.ws !== ws || this.leaving) return;
+      this.sending = null; // whatever was on its way may be lost: the next state says where the hand is
       if (!navigator.onLine) {
         // Wait for the browser's "online" event instead of retrying into nothing.
         setConn("You're offline. We'll reconnect when you're back.", { lost: true });
@@ -488,6 +532,7 @@ const online = {
         setConn('This room no longer exists.', { lost: true });
         return;
       }
+      if (this.ws !== ws || this.leaving) return; // left while we were asking
       const wait = Math.min(8000, 500 * 2 ** this.retry++);
       this.timer = setTimeout(() => this.connect(), wait);
     };
@@ -499,6 +544,11 @@ const online = {
       // still arrive late (a frozen page, or the OS's buffer, delivers them on resume) and must not
       // count. See checkConnection.
       this.lastPongAt = Date.now();
+      // The server answers in order, so whatever it had to say about our last move has come already.
+      if (this.sending?.slow) {
+        this.sending = null;
+        render();
+      }
       if (ui.connLost) setConn('', { lost: false });
       return;
     }
@@ -518,10 +568,16 @@ const online = {
       return;
     }
     if (m.t === 'error') {
+      this.sending = null;
+      // Two people tapped "Next hand" (or the last yes to a rematch) together: the hand is on, all is well.
+      if (['A hand is in progress', 'The match is not over'].includes(m.message)) return;
       // Two friends grabbed the same seat at once: quietly try the next free one (a few times at most).
       if (m.message === 'Seat taken' && online.autoSitTries) {
         if (afterSeatTaken(online.autoSitTries) === 'retry') {
-          online.autoSitDone = false; // try the next free seat with the next state
+          // Try the next free seat now, from the last state: it already shows the seat gone. Waiting for
+          // another state could mean waiting for good, since nothing else need happen in the room.
+          online.autoSitDone = false;
+          autoSit(online.lastState);
           return;
         }
         online.autoSitGaveUp = true; // third refusal: stop, and say so where it stays visible
@@ -533,6 +589,8 @@ const online = {
     }
     if (m.t !== 'state' || m.seq <= this.lastSeq) return;
     this.lastSeq = m.seq;
+    this.lastState = m;
+    if (this.sending && (m.view?.turn !== m.you || m.view.events.length > this.sending.events)) this.sending = null;
     const wasDone = ui.view?.phase === 'done';
     ui.me = m.you;
     ui.roster = m.roster;
@@ -571,6 +629,7 @@ const online = {
     }
     ui.spectators = m.spectators;
     ui.config = m.config;
+    syncRoomRules(m);
     ui.message = '';
     setView(m.view);
     if (m.view?.phase === 'done' && !wasDone) setTimeout(showResult, TRICK_PAUSE);
@@ -613,7 +672,11 @@ function checkConnection() {
 document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && checkConnection());
 addEventListener('pageshow', (e) => e.persisted && checkConnection());
 
-async function joinRoom(code, name) {
+async function joinRoom(code, name, { created = false } = {}) {
+  if (ui.mode === 'online') leaveSocket(); // from one room to another
+  else roomRules.mine = readConfig();
+  roomRules.changed = created; // the room you make starts with the rules you'd set
+  roomRules.handNo = 0;
   clearTimeout(local.timer);
   hideHandoff();
   ui.anchor = null;
@@ -650,12 +713,20 @@ async function joinRoom(code, name) {
   online.connect();
 }
 
-function leaveRoom() {
+/** Leave the table on purpose: give up the seat, so a bot plays on at once and nobody waits 90 seconds. */
+function leaveSocket() {
   online.leaving = true;
-  ui.quickNote = '';
   clearTimeout(online.timer);
+  if (ui.me !== null && online.ws?.readyState === WebSocket.OPEN) online.ws.send(JSON.stringify({ t: 'stand' }));
   online.ws?.close();
   online.ws = null;
+  online.sending = null;
+}
+
+function leaveRoom() {
+  leaveSocket();
+  ui.quickNote = '';
+  if (roomRules.mine) writeConfig(roomRules.mine);
   const url = new URL(location.href);
   url.searchParams.delete('room');
   history.replaceState(null, '', url);
@@ -874,6 +945,7 @@ function render() {
   $('#btn-push').setAttribute('aria-pressed', String(!!ui.pushOn));
   $('#online-bar').hidden = !isOnline;
   $('#btn-online').hidden = isOnline;
+  $('#btn-quickmatch').hidden = isOnline; // leave this table first
   $('#btn-new').hidden = isOnline;
   $('#seed-row').hidden = isOnline;
   $('#btn-stand').hidden = !isOnline || ui.me === null || (ui.view && ui.view.phase !== 'done');
@@ -1144,7 +1216,7 @@ function renderTrick(v) {
 function renderHand(v) {
   const hand = v ? v.hand : [];
   const legal = new Set(v && ui.me !== null ? legalPlays(v, ui.me) : []);
-  const myTurnToPlay = !!v && v.phase === 'play' && v.turn === ui.me && !ui.showLastTrick;
+  const myTurnToPlay = !!v && v.phase === 'play' && v.turn === ui.me && !ui.showLastTrick && !(ui.mode === 'online' && online.sending);
   $('#hand').replaceChildren(
     ...hand.map((c) =>
       cardEl(c, {
@@ -1205,7 +1277,7 @@ function renderPanel(v) {
         ui.rematch && ui.rematch.in.includes(me) ? el('button', { type: 'button', 'data-key': 'unrematch', onclick: () => online.send({ t: 'rematch', yes: false }) }, 'Not this time') : '',
         el(
           'button',
-          { type: 'button', class: ui.rematch ? '' : 'primary', 'data-key': 'deal', onclick: () => online.send({ t: 'start', config: readConfig() }) },
+          { type: 'button', class: ui.rematch ? '' : 'primary', 'data-key': 'deal', onclick: () => dealOnline() },
           ui.rematch ? 'Start now' : v ? 'Deal next hand' : 'Deal',
         ),
       ),
@@ -1313,6 +1385,7 @@ function renderStatus(v) {
   } else if (v.phase === 'done') {
     text = 'Hand over.';
   }
+  if (ui.mode === 'online' && online.sending?.slow) text = 'Slow connection: sending your move…';
   if (ui.mode === 'online' && me === null && v) text = `Watching. ${text}`;
   $('#status').replaceChildren(ui.message ? el('div', { class: 'message' }, ui.message) : '', text ? el('div', {}, text) : '');
 }
@@ -1791,7 +1864,7 @@ $('#btn-next').addEventListener('click', () => {
   if (ui.mode === 'local') setTimeout(startLocalHand, 0);
   // Online, at the end of a match: a vote for the same table again, not a deal for everyone.
   else if (ui.rematch) online.send({ t: 'rematch' });
-  else online.send({ t: 'start', config: readConfig() });
+  else dealOnline();
 });
 $('#btn-settings').addEventListener('click', (e) => {
   const s = $('#settings');
@@ -2308,7 +2381,7 @@ $('#online-form').addEventListener('submit', async (e) => {
       if (!res.ok) return err(`Could not create a room (${res.status}).`);
       const { code } = await res.json();
       $('#online-dialog').close();
-      joinRoom(code, name);
+      joinRoom(code, name, { created: true });
     } else {
       const code = $('#online-code').value.trim().toUpperCase();
       if (!CODE_RE.test(code)) return err('Room codes are 5 letters/numbers.');

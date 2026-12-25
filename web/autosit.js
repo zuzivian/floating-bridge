@@ -1,7 +1,8 @@
 // Auto-sit decisions, pure so they're unit-tested (test/autosit.test.js). The page owns the state
 // (online.autoSitTries / autoSitGaveUp) and the sending; this decides.
 
-export const MAX_TRIES = 3;
+// Four people on an empty table can each lose three races and still find the fourth seat free.
+export const MAX_TRIES = 4;
 
 /**
  * Whether to try for a seat now, given the room state: not already seated, not chosen to watch, no
@@ -29,7 +30,7 @@ export function chooseSeat(roster) {
 
 /**
  * The server said "Seat taken" (two people grabbed it at once). `tries` is how many seats this join
- * has asked for. Retry (with the next state) while under MAX_TRIES; then give up and say so.
+ * has asked for. Retry at once (from the last state) while under MAX_TRIES; then give up and say so.
  */
 export function afterSeatTaken(tries) {
   return tries > 0 && tries < MAX_TRIES ? 'retry' : 'give-up';

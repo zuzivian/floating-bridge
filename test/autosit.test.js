@@ -8,7 +8,7 @@ const seat = (human) => ({ human });
 const empty = [seat(false), seat(false), seat(false), seat(false)];
 
 describe('auto-sit', () => {
-  test('three consecutive "Seat taken" refusals stop auto-sit (the cap that #48 had broken)', () => {
+  test('a fourth "Seat taken" refusal in a row stops auto-sit (one try per seat; the cap that #48 had broken)', () => {
     // Replay the page's loop: each refusal either retries (one more try) or gives up.
     let tries = 0;
     let outcome = null;
@@ -18,9 +18,11 @@ describe('auto-sit', () => {
       outcome = afterSeatTaken(tries); // ...and the server refuses it
       refusals.push(outcome);
     }
-    assert.equal(MAX_TRIES, 3);
-    assert.deepEqual(refusals, ['retry', 'retry', 'give-up'], 'exactly three tries, then stop');
-    assert.equal(tries, 3);
+    // Four people reaching for an empty table: the unluckiest is refused three times, and the fourth seat is
+    // still free. A cap of three left them standing.
+    assert.equal(MAX_TRIES, 4);
+    assert.deepEqual(refusals, ['retry', 'retry', 'retry', 'give-up'], 'exactly four tries, then stop');
+    assert.equal(tries, 4);
   });
 
   test('a refusal with no try of ours (someone clicked a taken seat by hand) does not start retries', () => {

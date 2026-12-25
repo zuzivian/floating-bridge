@@ -4,7 +4,7 @@
 //   with the room link; on a desktop it says "Copy invite link" and copies it.
 // - Joining seats you straight away: the 2nd person opposite the 1st, the 3rd and 4th beside.
 // - Never bumps anyone: a full table means watching, with a note saying so.
-// - An unresolvable seat race stops after 3 tries and shows "Seat taken".
+// - An unresolvable seat race stops after 4 tries (one per seat) and shows "Seat taken".
 // - Standing up to watch sticks, even after a reload; joining mid-hand doesn't take a seat.
 import { createRequire } from 'node:module';
 import { startServer } from '../server/local.js';
@@ -116,7 +116,7 @@ await join(late.p, 'Ed', code);
 ok(!names().includes('Ed'), `no auto-sit during a hand: ${names()}`);
 
 // A seat race that never resolves: the server answers every sit with "Seat taken". Auto-sit gives
-// up after 3 tries and shows the message, instead of retrying for ever.
+// up after 4 tries (one per seat) and shows the message, instead of retrying for ever.
 {
   const { server: s2, rooms: rooms2, port: port2 } = await startServer({ port: 0, vapid: null });
   const code2 = (await (await fetch(`http://localhost:${port2}/api/rooms`, { method: 'POST' })).json()).code;
@@ -143,7 +143,7 @@ ok(!names().includes('Ed'), `no auto-sit during a hand: ${names()}`);
     room2.broadcast(Date.now());
     await sleep(250);
   }
-  ok(sits === 3, `auto-sit stopped after 3 tries (${sits})`);
+  ok(sits === 4, `auto-sit stopped after 4 tries (${sits})`);
   ok((await p.textContent('#spectator-note')).startsWith('Seat taken'), `and says why, where it stays: "${await p.textContent('#spectator-note')}"`);
   await ctx.close();
   s2.close();
