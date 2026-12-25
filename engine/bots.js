@@ -178,39 +178,46 @@ function outstandingTrumps(view, played) {
   return n;
 }
 
-export function choosePlay(view, legal) {
-  if (legal.length === 1) return legal[0];
+/**
+ * The card to play and why: { card, why }. `why` names the rule that picked it, so the coach
+ * (web/coach.js) can give the real reason and never guess one:
+ *   leading:   'last' 'master' 'toward' 'drawTrumps' 'singleton' 'sequence' 'spare'
+ *   following: 'only' 'sideWinning' 'calledCard' 'cannotWin' 'winLast' 'master' 'ruff' 'thirdHigh' 'duck'
+ */
+export function playChoice(view, legal) {
+  const pick = (card, why) => ({ card, why });
+  if (legal.length === 1) return pick(legal[0], view.hand.length === 1 ? 'last' : 'only');
   const trump = view.trump;
   const played = playedCards(view);
   const nonTrump = legal.filter((c) => suitOf(c) !== trump);
-  const discard = () => chooseDiscard(view, legal);
+  const discard = (why) => pick(chooseDiscard(view, legal), why);
 
   if (view.trick.length === 0) {
     // Leading: cash a master in a side suit, else draw trumps if long in them, else lead low from longest suit.
     const declSide = onDeclarerSide(view);
     const masters = nonTrump.filter((c) => isMaster(c, view, played));
-    if (masters.length) return highest(masters);
+    if (masters.length) return pick(highest(masters), 'master');
     // Declarer looking for a secret partner: lead low toward the called card.
     const pc = view.partnerCard;
     if (view.you === view.declarer && view.partner === null && pc && suitOf(pc) !== trump && !played.has(pc)) {
       const toward = legal.filter((c) => suitOf(c) === suitOf(pc) && rankValue(c) < rankValue(pc));
-      if (toward.length) return lowest(toward);
+      if (toward.length) return pick(lowest(toward), 'toward');
     }
     const trumps = legal.filter((c) => suitOf(c) === trump);
     if (TUNING.drawTrumps) {
-      if (declSide && trumps.length >= 2 && outstandingTrumps(view, played) > 0) return highest(trumps);
-    } else if (view.you === view.declarer && trumps.length >= 4) return highest(trumps);
+      if (declSide && trumps.length >= 2 && outstandingTrumps(view, played) > 0) return pick(highest(trumps), 'drawTrumps');
+    } else if (view.you === view.declarer && trumps.length >= 4) return pick(highest(trumps), 'drawTrumps');
     const groups = bySuit(nonTrump.length ? nonTrump : legal);
     if (TUNING.singletonLead && !declSide && trump && view.hand.some((c) => suitOf(c) === trump)) {
       const single = SUITS.find((st) => st !== trump && groups[st].length === 1 && groups[st][0][0] !== 'A' && groups[st][0][0] !== 'K');
-      if (single) return groups[single][0];
+      if (single) return pick(groups[single][0], 'singleton');
     }
     const longest = SUITS.map((st) => groups[st]).filter((g) => g.length).sort((a, b) => b.length - a.length)[0];
     if (TUNING.topOfSequence && longest.length >= 2) {
       const [a, b] = longest; // high to low
-      if (rankValue(a) >= 11 && rankValue(a) - rankValue(b) === 1) return a; // K-Q, Q-J, J-10 ...
+      if (rankValue(a) >= 11 && rankValue(a) - rankValue(b) === 1) return pick(a, 'sequence'); // K-Q, Q-J, J-10 ...
     }
-    return lowest(longest);
+    return pick(lowest(longest), 'spare');
   }
 
   const cards = view.trick.map((t) => t.card);
@@ -223,26 +230,30 @@ export function choosePlay(view, legal) {
     // The secret partner wins the declarer's lead with the called card (it is about to be revealed anyway).
     const pc = view.partnerCard;
     if (!lastToPlay && legal.includes(pc) && view.trick[0].player === view.declarer && !isMaster(cards[winIdx], view, played)) {
-      if (trickWinnerIndex([...cards, pc], trump) === cards.length) return pc;
+      if (trickWinnerIndex([...cards, pc], trump) === cards.length) return pick(pc, 'calledCard');
     }
-    return discard();
+    return discard('sideWinning');
   }
 
   const beaters = legal.filter((c) => trickWinnerIndex([...cards, c], trump) === cards.length);
-  if (!beaters.length) return discard();
+  if (!beaters.length) return discard('cannotWin');
   const cheapest = beaters.reduce((a, b) => {
     const at = suitOf(a) === trump;
     const bt = suitOf(b) === trump;
     if (at !== bt) return at ? b : a; // prefer winning without trumping
     return rankValue(b) < rankValue(a) ? b : a;
   });
-  if (lastToPlay) return cheapest;
+  if (lastToPlay) return pick(cheapest, 'winLast');
+  // A low trump usually does it: keep the high ones. (This came after the next line, so bots, and the
+  // coach, trumped small tricks with the ace.)
+  if (suitOf(cheapest) === trump && suitOf(cards[0]) !== trump) return pick(cheapest, 'ruff');
   const masterBeaters = beaters.filter((c) => isMaster(c, view, played));
-  if (masterBeaters.length) return lowest(masterBeaters);
-  if (suitOf(cheapest) === trump && suitOf(cards[0]) !== trump) return cheapest; // ruff
-  if (view.trick.length === 2) return cheapest; // third hand high
-  return discard();
+  if (masterBeaters.length) return pick(lowest(masterBeaters), 'master');
+  if (view.trick.length === 2) return pick(cheapest, 'thirdHigh');
+  return discard('duck');
 }
+
+export const choosePlay = (view, legal) => playChoice(view, legal).card;
 
 /** Decide the bot's next action, or null if it has nothing to do. */
 export function botAction(view) {

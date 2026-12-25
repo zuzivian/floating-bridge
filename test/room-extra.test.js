@@ -135,3 +135,36 @@ describe('standing up and bot takeover', () => {
     assert.ok(room.data.game.partnerCard);
   });
 });
+
+describe('one hand each: nobody sees two hands of the same deal', () => {
+  test('someone who leaves mid-hand can take their own seat back, but not another one, until the hand ends', () => {
+    const room = Room.create('ABCDE', T(), { washRule: 'off' });
+    const [a, b, c] = [1, 2, 3].map(() => client(room));
+    [a, b].forEach((x, i) => x.say({ t: 'sit', seat: i })); // seats 2 and 3 are bots
+    a.say({ t: 'start' });
+    const own = [...room.data.game.hands[1]];
+    const third = room.data.game.hands[2];
+    b.say({ t: 'stand' });
+    b.msgs.length = 0;
+    b.say({ t: 'sit', seat: 2 });
+    assert.match(b.last('error').message, /only sit back in the seat you left/);
+    assert.equal(room.data.seats[2], null);
+    assert.ok(!third.some((card) => JSON.stringify(b.msgs).includes(`"${card}"`)), 'and none of its cards were sent');
+    // The same goes after leaving and coming back through the link, and after trying it twice.
+    room.disconnect(b.id, T());
+    const back = client(room, { token: b.token });
+    back.say({ t: 'sit', seat: 3 });
+    assert.equal(room.data.seats[3], null);
+    back.say({ t: 'sit', seat: 1 });
+    assert.equal(back.last().you, 1, 'their own seat is theirs to take back');
+    assert.ok(back.last().view.hand.every((card) => own.includes(card)));
+    // Someone who hasn't seen a hand may still sit in for a bot.
+    c.say({ t: 'sit', seat: 2 });
+    assert.equal(c.last().you, 2);
+    // Once a new hand is dealt it's forgotten.
+    back.say({ t: 'stand' });
+    room.data.game = { ...room.data.game, phase: 'done' };
+    back.say({ t: 'sit', seat: 3 });
+    assert.equal(back.last().you, 3);
+  });
+});

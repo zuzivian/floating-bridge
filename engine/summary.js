@@ -124,3 +124,17 @@ export function othersRatingChanges(changes, me) {
     .filter(({ seat, delta }) => seat !== me && Number.isFinite(delta))
     .map(({ seat, delta }) => ({ seat, delta, text: delta > 0 ? `+${delta}` : delta < 0 ? `−${-delta}` : '±0' }));
 }
+
+/** Levels of bids shown at once in the bid panel: enough for nearly every auction, and your hand stays on screen. */
+export const BID_LEVELS_SHOWN = 3;
+
+/**
+ * The levels the bid panel shows, { from, to, more }: the lowest level still open and the two above it, or
+ * everything from there up when `all` is asked for. `more` says whether higher levels are being held back.
+ */
+export function bidLevels(legal, all = false) {
+  const lowest = legal.length ? Math.min(...legal.map((b) => Number(b[0]))) : 7;
+  const from = Math.min(lowest, 8 - BID_LEVELS_SHOWN);
+  const short = from + BID_LEVELS_SHOWN - 1;
+  return { from, to: all ? 7 : short, more: short < 7 };
+}

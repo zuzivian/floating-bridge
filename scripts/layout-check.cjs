@@ -21,6 +21,7 @@ const VIEWPORTS = [
   ['iPad mini', 744, 1133],
   ['iPad landscape', 1180, 820],
   ['desktop', 1280, 860],
+  ['laptop', 1280, 760],
 ];
 const TEXT = [1, 1.25, 1.5, 2];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -68,6 +69,39 @@ async function toMidTrick(page, played = 1) {
           document.querySelector('#opt-seed').value = 'layout-1';
           document.querySelector('#btn-new').click();
         });
+        // Lesson 1's bidding and partner call, with the coach's tip up: you can't choose a bid, or a card to
+        // call, from a hand you can't see. (Phones held sideways still scroll here.)
+        if (scale === 1 && height >= 600) {
+          await page.evaluate(() => document.querySelector('#btn-guide').click());
+          await page.click('#btn-lesson-start');
+          await page.click('[data-key="bid:1D"]', { timeout: 15000 });
+          await page.waitForFunction(() => document.querySelector('.seat-south .seat-bid') && document.querySelector('#bid-grid'), null, { timeout: 15000 });
+          for (const stage of ['bidding', 'partner call']) {
+            await page.evaluate(() => scrollTo(0, 0));
+            await sleep(200);
+            const m = await page.evaluate(() => ({ hand: Math.round(document.querySelector('#hand').getBoundingClientRect().bottom), vh: innerHeight, coach: !document.querySelector('#coach').hidden, bid: Math.round(Math.min(44, ...[...document.querySelectorAll('.bid-btn')].map((b) => b.getBoundingClientRect().height))) }));
+            const fails = [];
+            if (!m.coach) fails.push('no coach tip to measure with');
+            if (m.hand > m.vh) fails.push(`hand ends at ${m.hand} > ${m.vh}`);
+            if (m.bid < 40) fails.push(`bid buttons ${m.bid}px tall < 40`);
+            // Every bid is one tap away, and calling a partner starts at the trump suit the coach talks about.
+            if (stage === 'bidding') {
+              await page.locator('[data-key="more-bids"]').click({ timeout: 1000 }).catch(() => {});
+              if ((await page.locator('[data-key="bid:7NT"]').count()) !== 1) fails.push('7NT cannot be reached');
+            } else if ((await page.getAttribute('[data-key="suit:D"]', 'aria-selected')) !== 'true') fails.push('the partner cards do not open on the trump suit');
+            if (fails.length) bad++;
+            console.log(`${fails.length ? 'FAIL' : 'ok  '} ${name} ${width}x${height} ${stage}${fails.length ? ': ' + fails.join('; ') : ''}`);
+            if (stage === 'bidding') {
+              await page.click('[data-key="bid:2D"]');
+              await page.waitForSelector('#partner-cards', { timeout: 15000 });
+            }
+          }
+          await page.reload(); // out of the lesson
+          await page.evaluate(() => {
+            document.querySelector('#opt-seed').value = 'layout-1';
+            document.querySelector('#btn-new').click();
+          });
+        }
         // The first trick, then (at the two smaller text sizes) a late trick, 7 or more cards in.
         const stages = scale <= 1.25 ? [['first trick', 1], ['late trick', 7]] : [['first trick', 1]];
         for (const [stage, played] of stages) {

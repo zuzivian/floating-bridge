@@ -51,6 +51,15 @@ describe('lessons', () => {
     }
   });
 
+  test('words a beginner meets in lesson 1 are explained before the first bid', () => {
+    const intro = LESSONS[0].intro.join(' ');
+    assert.match(intro, /trick is one card from each player/);
+    assert.match(intro, /trumps, the suit that beats the others/);
+    assert.match(intro, /points: ace 4, king 3, queen 2, jack 1/);
+    // The holder of the called card knows from the start, so "nobody knows" was wrong.
+    assert.doesNotMatch(LESSONS[1].intro.join(' '), /nobody knows/i);
+  });
+
   test('progress: stored count, clamped; next lesson or null', () => {
     assert.deepEqual(lessonState(null), { done: 0, next: 0 });
     assert.deepEqual(lessonState('1'), { done: 1, next: 1 });

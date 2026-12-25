@@ -33,6 +33,8 @@ p.on('pageerror', (e) => errors.push(e.message));
 await p.goto(base);
 await sleep(400);
 ok(await p.isVisible('#guide-offer'), 'a first visit offers the lessons');
+await sleep(1500);
+ok((await p.locator('.seat-bid').count()) === 0, 'the bots wait while a newcomer reads the offer');
 const offerText = (await p.textContent('#guide-offer')).replace(/\s+/g, ' ');
 ok(offerText.includes('Learn it in 3 short hands against the bots'), `banner text: "${offerText}"`);
 ok((await p.textContent('#btn-guide-start')).trim() === 'Learn in 3 hands', 'the primary button says Learn in 3 hands');
@@ -46,7 +48,7 @@ ok((await p.evaluate(() => localStorage.getItem('fb-guided-seen'))) === '1', 're
 
 const lines = new Set();
 const INTROS = [
-  ['Lesson 1 of 3: Bidding', 'Everyone bids for the right to pick trumps'],
+  ['Lesson 1 of 3: Bidding', 'The highest bidder picks trumps'],
   ['Lesson 2 of 3: Calling a partner', 'secret partner'],
   ['Lesson 3 of 3: Trick play', 'stop their side making their bid'],
 ];
@@ -114,6 +116,8 @@ ok((await p.evaluate(() => localStorage.getItem('fb-lessons'))) === '1', 'lesson
 ok((await p.textContent('#btn-next')).trim() === 'Next lesson: Calling a partner', `then the next lesson: "${await p.textContent('#btn-next')}"`);
 ok((await p.textContent('#result-body')).includes('You won the auction'), 'with what lesson 1 showed');
 ok((await p.locator('[data-guide-done]').count()) === 1, 'in the done card');
+ok((await p.textContent('.result-kicker')).trim() === INTROS[0][0], 'the card is headed with the lesson, not a match hand');
+ok((await p.locator('.result-standings').count()) === 0, 'a lesson has no match standings');
 if (shots) await p.screenshot({ path: 'docs/guide/done-1-375x667.png' });
 await p.click('#btn-next');
 await checkIntro(1);
@@ -135,6 +139,7 @@ await p.click('#btn-next');
 await sleep(800);
 ok((await p.evaluate(() => localStorage.getItem('fb-practice'))) === '0', 'practice starts, stored on this device');
 ok(await p.isVisible('#practice-bar'), 'the practice bar shows');
+ok((await p.textContent('#scores-sum')).includes('hand 1 of 4'), `three lessons later, the first real hand starts the match: "${await p.textContent('#scores-sum')}"`);
 ok((await p.textContent('#practice-label')).startsWith('Practice hand 1 of 3'), `labelled: "${await p.textContent('#practice-label')}"`);
 // Skip ahead to the last practice hand, turn tips off, and use Hint for one move: it brings its why.
 await p.evaluate(() => localStorage.setItem('fb-practice', '2'));
@@ -191,7 +196,46 @@ await q.evaluate(() => document.querySelector('#btn-new').click());
 await sleep(300);
 ok(await q.isHidden('#guide-offer'), 'dealing a hand of their own puts it away');
 ok((await q.evaluate(() => localStorage.getItem('fb-guided-seen'))) === '1', 'and it is remembered');
+await q.waitForFunction(() => document.querySelector('.seat-bid, #bid-grid'), null, { timeout: 5000 }); // and the bots play on
+// Leaving a lesson for a hand of your own, or for a room, leaves the lesson: no label, tips or progress.
+for (const [what, go] of [
+  ['New hand', () => q.evaluate(() => document.querySelector('#btn-new').click())],
+  ['a room', async () => {
+    await q.evaluate(() => { localStorage.setItem('fb-name', 'Ana'); document.querySelector('#btn-online').click(); });
+    await q.click('#btn-create');
+    await q.waitForSelector('[data-key="deal"]');
+  }],
+]) {
+  await q.evaluate(() => document.querySelector('#btn-guide').click());
+  await q.click('#btn-lesson-start');
+  await sleep(200);
+  ok(await q.isVisible('#practice-bar'), 'in a lesson');
+  await go();
+  await sleep(200);
+  ok(await q.isHidden('#practice-bar'), `${what} ends the lesson`);
+  ok(await q.isVisible('#scores'), `${what} is scored`);
+}
 await ctx2.close();
+
+// A hand weak enough to wash, while someone else is to bid: Hint offers the wash (it said "Nothing to do",
+// with the Wash button right there), and How to play tells the truth about the turn clock.
+const ctx3 = await b.newContext({ viewport: { width: 390, height: 844 } });
+const w = await ctx3.newPage();
+w.on('pageerror', (e) => errors.push(e.message));
+await w.goto(base);
+await sleep(300);
+const washHint = await w.evaluate(() => {
+  document.querySelector('#opt-seed').value = 'wash-2';
+  document.querySelector('#btn-new').click();
+  document.querySelector('#btn-hint').click();
+  return { marked: document.querySelector('.hinted')?.dataset.key, why: document.querySelector('#coach').textContent };
+});
+ok(washHint.marked === 'wash' && washHint.why.includes('you may call a wash'), `Hint out of turn offers the wash: ${JSON.stringify(washHint)}`);
+await w.click('#btn-menu');
+await w.click('#btn-help');
+const help = await w.textContent('#help-dialog');
+ok(help.includes('You have 45 seconds for each move') && !help.includes('no time limits'), 'How to play gives the real time per move');
+await ctx3.close();
 
 // A second visit doesn't offer it again (it's in the menu instead).
 await p.reload();
