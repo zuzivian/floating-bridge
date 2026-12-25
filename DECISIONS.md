@@ -224,3 +224,7 @@ One line per real tradeoff. Newest at the bottom.
   - **One move at a time, one socket at a time.** The page ignores more taps until the server has answered the last, says so when that takes over 0.8 seconds, and checks the connection after 4. Opening a connection closes the one before.
   - **Seat races:** a refused auto-sit tries the next seat at once, and up to four times, one per seat.
 - 2026-12-25 · The result card is yours to close: when someone else deals the next hand online, your card stays until you close it, your turn comes, or you may call a wash. It used to vanish for everyone the moment one person tapped "Next hand". The hand doesn't wait for readers, and the turn clock starts only when the card has gone.
+- 2026-12-25 · From a tester on a laptop window 599 px tall:
+  - **Short desktop windows** get their own sizes below 720 px: your bid sits beside your name, and the trick and gaps shrink, so the hand is on screen at every stage. The tube light above the table is gone; it read as an empty pill.
+  - **Words for the unknown partner.** The panel says "West + partner, 3+ · need 9" and "holder is secret" instead of "West + ?", "?" and "secret". "3+" is only the declarer's own tricks, so it still gives nothing away. A failed bid reads "took only 7 of the 9 tricks needed", not "down 2" or "contract defeated".
+  - **The winner before the advice.** The coach waits until a finished trick has cleared, so "You won the trick" always shows. On short screens the coach's line had replaced it whenever you were the winner.

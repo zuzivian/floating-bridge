@@ -119,6 +119,7 @@ const parts = {
     await a.evaluate(() => (document.querySelector('#settings').hidden = false));
     await set(a, '#opt-scoring', 'points');
     await set(a, '#opt-match', '8');
+    await a.click('#btn-settings-done');
     await a.click('#btn-menu');
     await a.click('#btn-online');
     await a.click('#btn-create');

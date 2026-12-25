@@ -1,0 +1,124 @@
+// Browser check: the small things a new player trips over (headless Chromium).
+//   node scripts/basics-check.mjs
+// - Hint says what it means in words, online too, not only with an outline.
+// - The first screen shows your whole hand in a short window.
+// - Rules and display fits a phone, and closes with Done, Escape or Menu, and Menu then works at the first tap.
+// - Who won each trick is said on screen, also when you win it with the coach on, on a short screen.
+// - The contract panel and the end of a hand say what they mean, with no "?" or "contract defeated".
+import { createRequire } from 'node:module';
+import { startServer } from '../server/local.js';
+import { botAction } from '../engine/bots.js';
+import { playerView } from '../engine/rules.js';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const { server, rooms, port } = await startServer({ port: 0, vapid: null });
+const base = `http://localhost:${port}/web/`;
+const b = await chromium.launch();
+const problems = [];
+const ok = (cond, what) => cond || problems.push(what);
+async function open(width, height, name = '') {
+  const ctx = await b.newContext({ viewport: { width, height } });
+  if (name) await ctx.addInitScript((n) => localStorage.setItem('fb-name', n), name);
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => problems.push(e.message));
+  return p;
+}
+
+async function settings() {
+  const p = await open(1280, 599);
+  await p.goto(base);
+  const hand = await p.evaluate(() => document.querySelector('#hand').getBoundingClientRect().bottom);
+  ok((await p.isVisible('#guide-offer')) && hand <= 599, `the first screen shows your whole hand under the offer (${Math.round(hand)} of 599)`);
+  const rules = async () => {
+    await p.click('#btn-menu');
+    await p.click('#btn-settings');
+    ok(await p.isVisible('#opt-wash'), 'Rules and display opens');
+  };
+  await rules();
+  await p.keyboard.press('Escape');
+  ok(await p.isHidden('#settings'), 'Escape closes Rules and display');
+  await p.evaluate(() => (document.querySelector('#settings').hidden = true));
+  await rules();
+  await p.click('#btn-settings-done', { timeout: 1000 }).catch(() => ok(false, 'a Done button'));
+  ok(await p.isHidden('#settings'), 'Done closes it');
+  await p.evaluate(() => (document.querySelector('#settings').hidden = true));
+  await rules();
+  await p.click('#btn-menu');
+  ok((await p.isHidden('#settings')) && (await p.isHidden('#menu')), 'the first tap on Menu closes it');
+  await p.click('#btn-menu');
+  ok(await p.isVisible('#menu'), 'and the next opens the menu');
+  await p.keyboard.press('Escape');
+  await p.setViewportSize({ width: 375, height: 667 });
+  await rules();
+  const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  ok(wide <= 0, `Rules and display fits a phone's width (${wide}px over)`);
+}
+
+/** Lesson 1, played by the hints, until you have won a trick. */
+async function tricks(width, height) {
+  const at = `${width}x${height}`;
+  const p = await open(width, height);
+  await p.goto(base);
+  await p.click('#btn-guide-start');
+  await p.click('#btn-lesson-start');
+  // Everything said while each finished trick is showing.
+  await p.evaluate(() => {
+    window.__said = [];
+    setInterval(() => {
+      const won = document.querySelector('.slot.won');
+      const s = document.querySelector('#status');
+      if (won) window.__said.push(`${won.dataset.pos}:${s.checkVisibility() ? s.textContent.trim() : '(nothing)'}`);
+    }, 50);
+  });
+  let panel = '';
+  for (let i = 0; i < 300; i++) {
+    if ((await p.evaluate(() => window.__said)).some((x) => x.startsWith('0:'))) break;
+    if (await p.isVisible('#coach')) {
+      await p.keyboard.press('i');
+      await p.keyboard.press('Enter');
+    }
+    if (await p.locator('.meter').count()) panel ||= await p.evaluate(() => [...document.querySelectorAll('.chip-note, .meter-label, .meter-count')].map((n) => n.textContent).join(' | '));
+    await p.waitForTimeout(100);
+  }
+  await p.waitForTimeout(400);
+  const said = [...new Set(await p.evaluate(() => window.__said))];
+  ok(said.includes('0:You won the trick.'), `${at}: says when you win a trick: ${said.join(' / ')}`);
+  ok(said.some((x) => /^[123]:(West|North|East) won the trick\.$/.test(x)), `${at}: says when someone else does: ${said.join(' / ')}`);
+  ok(/holder is secret/.test(panel) && /You \+ partner/.test(panel) && /0\+ · need 8/.test(panel) && !panel.includes('?'), `${at}: the panel in words: ${panel}`);
+}
+
+async function online() {
+  const p = await open(390, 844, 'Ana');
+  await p.goto(base);
+  await p.click('#btn-menu');
+  await p.click('#btn-online');
+  await p.click('#btn-create');
+  await p.waitForSelector('[data-key="deal"]');
+  const { room } = rooms.get((await p.textContent('#room-code')).trim());
+  const w = await open(390, 844, 'Bo');
+  await w.addInitScript((c) => localStorage.setItem(`fb-watching-${c}`, '1'), room.data.code);
+  await w.goto(`${base}?room=${room.data.code}`);
+  room.data.dealer = (room.data.seats.findIndex((s) => s) + 2) % 4; // Ana bids first
+  await p.click('[data-key="deal"]');
+  await p.waitForSelector('#bid-grid');
+  await p.click('#btn-hint');
+  ok((await p.isVisible('#coach')) && /^Hint: (bid|pass|your hand)/.test(await p.textContent('#coach')), `online, Hint is in words: "${await p.textContent('#coach')}"`);
+  while (room.data.game.phase !== 'done') {
+    const g = room.data.game;
+    room.apply(botAction(playerView(g, g.turn)), Date.now());
+  }
+  const r = room.data.game.result;
+  room.broadcast(Date.now());
+  for (const x of [p, w]) await x.waitForSelector('#result-dialog[open]');
+  const title = await w.textContent('#result-title');
+  ok(title.endsWith(r.made ? 'made their bid' : 'missed their bid'), `a watcher is told the result plainly: "${title}"`);
+  const sub = await p.textContent('#result-sub');
+  ok(sub.includes(r.made ? `made it: took ${r.declarerTricks} tricks (needed ${r.needed})` : `but took only ${r.declarerTricks} of the ${r.needed} tricks needed`), `and a player: "${sub}"`);
+}
+
+await Promise.all([settings(), tricks(1280, 599), tricks(375, 667), online()].map((x) => x.catch((e) => problems.push(e.message.split('\n')[0]))));
+for (const x of problems) console.error('FAIL:', x);
+if (!problems.length) console.log('BASICS OK');
+await b.close();
+server.close();
+process.exit(problems.length ? 1 : 0);

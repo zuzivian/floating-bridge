@@ -22,6 +22,7 @@ const VIEWPORTS = [
   ['iPad landscape', 1180, 820],
   ['desktop', 1280, 860],
   ['laptop', 1280, 760],
+  ['short laptop', 1280, 599],
 ];
 const TEXT = [1, 1.25, 1.5, 2];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -71,7 +72,7 @@ async function toMidTrick(page, played = 1) {
         });
         // Lesson 1's bidding and partner call, with the coach's tip up: you can't choose a bid, or a card to
         // call, from a hand you can't see. (Phones held sideways still scroll here.)
-        if (scale === 1 && height >= 600) {
+        if (scale === 1 && height >= 590) {
           await page.evaluate(() => document.querySelector('#btn-guide').click());
           await page.click('#btn-lesson-start');
           await page.click('[data-key="bid:1D"]', { timeout: 15000 });
