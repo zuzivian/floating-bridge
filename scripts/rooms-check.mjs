@@ -5,6 +5,8 @@
 // - "Next hand" doesn't put the tapper's own rules on the table; changing them in the room does, and
 //   everyone's form shows the table's rules. Leaving brings your own back.
 // - Two people tapping "Next hand" together see no error.
+// - Someone still reading the result card keeps it when another player deals, until they close it or it's
+//   their turn; a watcher can close theirs too.
 // - On a slow connection, impatient taps send one move, and the page says it's sending.
 // - A move that gets no answer at all makes the page check the connection and reconnect.
 import { createRequire } from 'node:module';
@@ -170,6 +172,45 @@ const parts = {
     await until('one hand dealt', () => room.data.handNo === 2);
     await sleep(200);
     for (const p of [a, x]) ok((await p.locator('#status .message').count()) === 0, `no error shown for tapping together: "${await p.textContent('#status')}"`);
+  },
+
+  async reading() {
+    const [a, x, w] = await Promise.all([person('Ana'), person('Bo'), person('Cy')]);
+    const { code, room } = await create(a);
+    room.data.config = { ...room.data.config, washRule: 'off' };
+    await join(x, code);
+    await w.addInitScript((c) => localStorage.setItem(`fb-watching-${c}`, '1'), code);
+    await w.goto(`${base}?room=${code}`);
+    await a.click('[data-key="deal"]');
+    await until('hand 1', () => room.data.handNo === 1);
+    const card = '#result-dialog[open]';
+    const endHand = async () => {
+      finish(room);
+      await Promise.all([a, x, w].map((p) => p.waitForSelector(card)));
+      room.data.dealer = (seatOf(room, 'Ana') + 2) % 4; // Ana bids first next, then a bot, then Bo
+    };
+    await endHand();
+    await a.click('#btn-next');
+    await a.waitForSelector('#bid-grid');
+    ok((await a.locator(card).count()) === 0, "the dealer's own card is closed");
+    await x.waitForFunction(() => document.querySelector('.seat.active')); // Bo's page has the new hand
+    ok((await x.locator(card).count()) === 1, 'Bo is still reading: the card stays');
+    await until('and its button goes back to the table', async () => (await x.textContent('#btn-next')).trim() === 'Back to the table', 3000);
+    ok((await w.locator(card).count()) === 1, "the watcher's stays too");
+    await w.click('#btn-next');
+    ok((await w.locator(card).count()) === 0, 'and the watcher can close it');
+    await a.click('[data-key="bid:1C"]');
+    await until("it closes when it's Bo's turn", async () => (await x.locator(card).count()) === 0 && x.isVisible('#bid-grid'));
+    ok(room.data.game.turn === seatOf(room, 'Bo'), "and not before Bo's turn");
+    // Closing it early deals nothing and shows no error.
+    await endHand();
+    await a.click('#btn-next');
+    await until('hand 3', () => room.data.handNo === 3);
+    await x.waitForFunction(() => document.querySelector('#btn-next').textContent === 'Back to the table');
+    await x.click('#btn-next');
+    await sleep(300);
+    ok((await x.locator(card).count()) === 0 && room.data.handNo === 3, 'closed, still hand 3');
+    ok((await x.locator('#status .message').count()) === 0, 'no error');
   },
 
   async slow() {
