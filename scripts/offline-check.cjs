@@ -73,6 +73,7 @@ async function playHand(page) {
     });
     console.log('fonts loaded offline:', fonts.join(', '));
     assert.ok(fonts.includes('Inter') && fonts.includes('Inter Display'));
+    await page.click('#btn-guide-skip'); // a first visit: the bots wait for this choice
     assert.ok(await playHand(page), 'a whole hand finished offline');
     console.log('offline hand:', (await page.textContent('#result-body')).replace(/\s+/g, ' ').slice(0, 90));
     await page.click('#btn-next');

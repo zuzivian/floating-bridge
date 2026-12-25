@@ -3,8 +3,8 @@
 // (engine/bots.js), so the coach and the Hint button never disagree. When it has nothing it can
 // explain truthfully, it returns the plain hint ("Hint: play the 4 of clubs."): never a wrong reason.
 
-import { botAction } from '../engine/bots.js';
-import { legalPlays, isTrump } from '../engine/rules.js';
+import { botAction, playChoice } from '../engine/bots.js';
+import { legalPlays } from '../engine/rules.js';
 import { handPoints, suitOf, cardName, bidName, strainName } from '../engine/cards.js';
 
 // The guided first hand: a seed (and dealer) whose deal, played with the coach's own suggestions, puts
@@ -48,9 +48,10 @@ export function withFallback(action, explain) {
  */
 export function coach(view, seat) {
   if (!view || seat == null) return null;
+  view = { ...view, you: seat };
   let a;
   try {
-    a = botAction({ ...view, you: seat });
+    a = botAction(view);
   } catch {
     return null;
   }
@@ -77,20 +78,45 @@ function explainMove(view, seat, a) {
     return line(`You have ${pts} points and ${count(hand, strain)} ${strainName(strain)}, so bid ${bidName(a.bid)} to make ${strainName(strain)} trumps if you win.`, 'bid');
   }
   if (a.type === 'pass') {
-    if (!view.highBid) return line(`${pts} points isn't quite enough to open the bidding, so pass and see what the others say.`, 'pass');
+    if (!view.highBid) return line(`Even with a partner, this hand (${pts} points) isn't likely to take 7 tricks, so pass and see what the others say.`, 'pass');
     return line(`The bidding is already at ${bidName(view.highBid)}, so pass rather than promise more tricks than your hand can take.`, 'pass');
   }
   if (a.type === 'callPartner') return line(`Call a card you don't hold, the ${cardName(a.card)}: whoever has it becomes your secret partner.`, 'callPartner');
   if (a.type === 'play') {
     const legal = legalPlays(view, seat);
+    const { card, why } = playChoice(view, legal);
+    if (card !== a.card) return null; // the reason must belong to the hinted card
+    const name = cardName(card);
+    const suit = SUIT_WORD[suitOf(card)];
+    if (why === 'last') return line(`The ${name} is your last card.`);
     if (!view.trick.length) {
-      if (legal.length < hand.length) return line(`Trumps can't be led until someone has played one, so lead the ${cardName(a.card)} from another suit.`, 'lead');
-      return line(`You lead this trick: the ${cardName(a.card)} is a good start.`, 'lead');
+      if (why === 'only') return line(`Trumps can't be led until someone has played one, so the ${name} is the only card you can lead.`, 'lead');
+      if (why === 'master') return line(`Nobody else has a higher ${suit} than the ${name}, so it's a strong card to lead.`, 'lead');
+      if (why === 'toward') return line(`Your partner's card is the ${cardName(view.partnerCard)}, so lead a low ${suit}, the ${name}, for them to win.`, 'lead');
+      if (why === 'drawTrumps') return line(`Others still hold trumps, so lead your highest, the ${name}, to draw them out.`, 'lead');
+      if (why === 'singleton') return line(`The ${name} is your only ${suit}, so lead it now and you can trump ${suit}s later.`, 'lead');
+      if (why === 'sequence') return line(`You hold the ${suit} just below it too, so the ${name} is a safe high card to lead.`, 'lead');
+      if (legal.length < hand.length) return line(`Trumps can't be led until someone has played one, so lead a card you can spare: the ${name}.`, 'lead');
+      return line(`No card of yours is sure to win, so lead one you can spare: the ${name}.`, 'lead');
     }
     const led = suitOf(view.trick[0].card);
-    if (suitOf(a.card) === led) return line(`You must follow suit when you can, so play a ${SUIT_WORD[led]}: the ${cardName(a.card)}.`, 'follow');
-    if (isTrump(view, a.card)) return line(`You have no ${SUIT_WORD[led]}s left, so you can trump this trick with the ${cardName(a.card)}.`, 'trump');
-    return line(`You have no ${SUIT_WORD[led]}s left, so throw away a card you won't need: the ${cardName(a.card)}.`, 'discard');
+    const ledWord = SUIT_WORD[led];
+    if (suitOf(card) === led) {
+      if (why === 'only') return line(`You must follow suit, and the ${name} is your only ${ledWord}.`, 'follow');
+      if (why === 'sideWinning') return line(`Your side is winning this trick, so follow suit with your lowest ${ledWord}: the ${name}.`, 'follow');
+      if (why === 'calledCard') return line(`You hold the card that was called, the ${name}, so play it to help your side win this trick.`, 'follow');
+      if (why === 'cannotWin') return line(`You must follow suit but can't win this trick, so play your lowest ${ledWord}: the ${name}.`, 'follow');
+      if (why === 'winLast') return line(`You must follow suit, and the ${name} is the lowest card of yours that wins this trick.`, 'follow');
+      if (why === 'master') return line(`You must follow suit, and nobody else has a higher ${ledWord} than the ${name}.`, 'follow');
+      if (why === 'thirdHigh') return line(`You must follow suit, and the ${name} is the lowest card of yours that takes the lead.`, 'follow');
+      if (why === 'duck') return line(`You must follow suit, but a later player may beat your high cards, so play low: the ${name}.`, 'follow');
+      return null;
+    }
+    if (why === 'ruff' || why === 'winLast') return line(`You have no ${ledWord}s left, so you can trump this trick with the ${name}.`, 'trump');
+    if (why === 'calledCard') return line(`You hold the card that was called, the ${name}, so play it to help your side win this trick.`, 'trump');
+    if (why === 'sideWinning') return line(`Your side is winning this trick, so throw away a card you can spare: the ${name}.`, 'discard');
+    if (why === 'cannotWin') return line(`You have no ${ledWord}s and can't win this trick, so throw away a card you can spare: the ${name}.`, 'discard');
+    return null;
   }
   return null;
 }
