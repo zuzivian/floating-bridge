@@ -335,8 +335,11 @@ function localAct(action) {
   else if (needsHandoff(local.state, local.humans, ui.me)) beginHandoff(nextViewer(local.state, local.humans, ui.me), trickEnded ? TRICK_PAUSE : 0);
   else if (ui.me !== null) setView(playerView(local.state, ui.me));
   if (local.state.phase === 'done' && before.phase !== 'done') {
-    local.match = recordHand(local.match, local.state);
-    syncMatch(local.match);
+    // A lesson is practice: it doesn't count towards the match being played at this table.
+    if (!ui.guided) {
+      local.match = recordHand(local.match, local.state);
+      syncMatch(local.match);
+    }
     setTimeout(showResult, TRICK_PAUSE);
   }
   render();
@@ -347,6 +350,8 @@ function scheduleLocal() {
   clearTimeout(local.timer);
   const s = local.state;
   if (ui.mode !== 'local' || s.phase === 'done') return;
+  // A newcomer reading the first-visit offer: the bots wait for them to choose (or to make a move).
+  if (!$('#guide-offer').hidden) return;
   const trickJustEnded = s.trick.length === 0 && s.tricks.length > 0 && ui.showLastTrick;
   const delay = trickJustEnded ? TRICK_PAUSE : BOT_DELAY;
   for (const p of [0, 1, 2, 3]) {
@@ -616,6 +621,7 @@ addEventListener('pageshow', (e) => e.persisted && checkConnection());
 async function joinRoom(code, name) {
   clearTimeout(local.timer);
   hideHandoff();
+  ui.guided = null; // leaving a lesson for a room: its result card and progress stay behind
   ui.anchor = null;
   online.code = code;
   online.name = name;
@@ -1385,6 +1391,7 @@ function renderLedger(v) {
     }),
   );
   const scoring = (ui.mode === 'online' ? ui.config?.scoring : readConfig().scoring) || 'hands';
+  $('#scores').hidden = !!ui.guided; // a lesson isn't scored
   $('#scores-sum').textContent = `${scoring === 'points' ? 'Points' : 'Hands won'} · ${matchLabel()}`;
   const best = Math.max(...ui.tally);
   $('#scores-body').replaceChildren(
@@ -1528,7 +1535,7 @@ function showResult() {
   const v = ui.view;
   if (!v || v.phase !== 'done') return;
   const r = v.result;
-  const m = ui.match;
+  const m = ui.guided ? null : ui.match; // a lesson stands apart from the match
   const points = v.config.scoring === 'points';
   const me = ui.me;
   const youWon = me !== null && r.winners.includes(me);
@@ -1590,7 +1597,7 @@ function showResult() {
     el(
       'header',
       { class: 'result-banner' },
-      el('span', { class: 'result-kicker' }, m && m.length ? (over ? `Hand ${m.length} of ${m.length}` : `Hand ${m.hands} of ${m.length}`) : `Hand ${ui.handsPlayed}`),
+      el('span', { class: 'result-kicker' }, ui.guided ? lessonLabel(ui.guided.lesson) : m && m.length ? (over ? `Hand ${m.length} of ${m.length}` : `Hand ${m.hands} of ${m.length}`) : `Hand ${ui.handsPlayed}`),
       el('h2', { id: 'result-title' }, title),
       el('p', { id: 'result-sub' }, sub),
     ),
@@ -1600,12 +1607,11 @@ function showResult() {
       { class: 'result-facts' },
       el('div', {}, el('dt', {}, 'Contract'), el('dd', {}, bidLabel(r.bid), ` by ${nameOf(v.declarer)}`)),
       el('div', {}, el('dt', {}, 'Partner'), el('dd', {}, cardText(v.partnerCard), v.partner === v.declarer ? ' (played alone)' : v.partner === me ? ' was you' : ` was ${nameOf(v.partner)}`)),
-      scored ? el('div', {}, el('dt', {}, 'Scored'), el('dd', {}, scored)) : '',
+      scored && !ui.guided ? el('div', {}, el('dt', {}, 'Scored'), el('dd', {}, scored)) : '',
       ratingFact(),
       othersRatingFact(),
     ),
-    el('h3', { class: 'result-h' }, over ? 'Final standings' : m && m.length === 0 ? 'Running tally' : 'Match so far'),
-    table,
+    ...(ui.guided ? [] : [el('h3', { class: 'result-h' }, over ? 'Final standings' : m && m.length === 0 ? 'Running tally' : 'Match so far'), table]),
     recapEl(v),
   );
   const lessonI = ui.guided ? ui.guided.lesson : -1;
@@ -1621,7 +1627,7 @@ function showResult() {
       el(
         'div',
         { class: 'guide-done', 'data-guide-done': '' },
-        el('p', {}, el('strong', {}, lessonLabel(li) + ' done.'), ' ' + LESSONS[li].done),
+        el('p', {}, LESSONS[li].done),
         ...(moreLessons
           ? []
           : [
@@ -1771,7 +1777,11 @@ document.addEventListener('focusin', (e) => {
   if (!$('#menu').hidden && !e.target.closest('#menu, #btn-menu')) setMenu(false);
 });
 
-$('#btn-new').addEventListener('click', () => (dismissGuideOffer(), startLocalHand()));
+$('#btn-new').addEventListener('click', () => {
+  dismissGuideOffer();
+  ui.guided = null; // a hand of your own, not the lesson you were in
+  startLocalHand();
+});
 $('#btn-next').addEventListener('click', () => {
   if (ui.mode === 'local' && ui.guided && ui.guided.lesson < LESSONS.length - 1) {
     const next = ui.guided.lesson + 1;
@@ -1937,6 +1947,7 @@ function startLesson(i) {
   store.set(GUIDE_SEEN_KEY, '1');
   $('#guide-offer').hidden = true;
   if (ui.mode === 'online') leaveRoom();
+  clearTimeout(local.timer); // the hand behind the intro stops here
   const L = LESSONS[i];
   const dlg = $('#lesson-dialog');
   $('#lesson-title').textContent = lessonLabel(i);
@@ -1971,11 +1982,13 @@ function dismissGuideOffer() {
   if ($('#guide-offer').hidden) return;
   store.set(GUIDE_SEEN_KEY, '1');
   $('#guide-offer').hidden = true;
+  scheduleLocal(); // the bots were waiting for this choice
 }
 
 function maybeOfferGuide() {
   const first = !store.get(GUIDE_SEEN_KEY) && !readHistory(store.get(HISTORY_KEY)).length;
   $('#guide-offer').hidden = !first;
+  if (first) clearTimeout(local.timer); // the bots wait for the choice: see scheduleLocal
 }
 
 /** "Rematch? 2 of 3 ready · Ana and Bo are in": names as the table already shows them. */
