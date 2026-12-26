@@ -18,9 +18,25 @@ export const LESSONS = Object.freeze([
     intro: [
       'A trick is one card from each player, and the best card wins it. The highest bidder picks trumps, the suit that beats the others.',
       'A bid is a number and a suit: 1♥ means your side will take at least 7 of the 13 tricks (6 + 1), with hearts as trumps.',
-      'Strength is counted in points: ace 4, king 3, queen 2, jack 1, and 1 for each card over four in a suit. About 10 is enough to bid.',
+      'Bid your longest, strongest suit. The numbers on your cards add up to your hand’s points.',
     ],
     done: 'You won the auction, so you picked trumps and played to make your bid.',
+    // Then the player decides, with no hint first. Every answer is the hint's own (test/lessons.test.js).
+    ask: [
+      {
+        q: 'Your turn. Nobody has bid: would you open this hand?',
+        hand: ['KS', 'QS', 'TS', '8S', '4S', 'AH', '6H', 'QD', '7D', '3D', 'JC', '5C', '2C'],
+        options: ['Yes, bid 1 spade', 'No, pass'],
+        right: 0,
+        why: 'It has 13 points, and about 10 is enough.',
+      },
+      {
+        q: 'Others bid over you. How high would you go?',
+        options: ['1 spade', '2 spades', '4 spades'],
+        right: 1,
+        why: 'Five spades and 13 points are worth 8 tricks with a partner, not 10.',
+      },
+    ],
   }),
   Object.freeze({
     id: 'partner',
@@ -33,6 +49,15 @@ export const LESSONS = Object.freeze([
       'Call a high card in your trump suit that you don’t hold yourself.',
     ],
     done: 'Your partner showed themselves when they played the card you called. From then on, everyone knew the sides.',
+    ask: [
+      {
+        q: 'Your turn. You won with 2 hearts: which card would you call?',
+        hand: ['KS', '8S', 'AH', 'QH', 'JH', '9H', '5H', '3H', 'QD', '6D', '4D', '7C', '2C'],
+        options: ['2D', 'KH', 'AC'],
+        right: 1,
+        why: 'It’s the highest trump you’re missing, so your partner makes your trumps stronger.',
+      },
+    ],
   }),
   Object.freeze({
     id: 'tricks',
@@ -42,9 +67,19 @@ export const LESSONS = Object.freeze([
     intro: [
       'This time someone else wins the bidding, and you try to stop their side making their bid.',
       'On each trick, play the suit that was led if you can. If you can’t, you can win the trick with a trump or throw away a low card.',
-      'You can’t lead a trump until one has been played on another suit, unless trumps are all you have left.',
+      'You can’t lead a trump until one has been played on another suit (then trumps are “broken”), unless they’re all you have left.',
     ],
     done: 'That’s the whole game: bid, call a partner, then win tricks. You’re ready to play.',
+    ask: [
+      {
+        q: 'Your turn. North is defending with you, and you play last. Which card would you play?',
+        trick: [['West', '5C'], ['North', 'KC'], ['East', '8C']],
+        hand: ['KH', '7H', 'AC', '9C', '4C', 'JD', '5D'],
+        options: ['AC', '9C', '4C'],
+        right: 2,
+        why: 'North’s king is already winning for your side, so keep your ace for later.',
+      },
+    ],
   }),
 ]);
 
@@ -55,15 +90,11 @@ export function lessonState(raw) {
 }
 
 /** What's happening now, for the line above the table: "Lesson 1 of 3 · Card play" once the bidding is over. */
-export const lessonNow = (i, phase) =>
-  `Lesson ${i + 1} of ${LESSONS.length} · ${{ bidding: 'Bidding', partner: 'Calling a partner' }[phase] ?? 'Card play'}`;
+export const lessonNow = (i, phase, yours = true) =>
+  `Lesson ${i + 1} of ${LESSONS.length} · ${phase === 'bidding' ? 'Bidding' : phase === 'partner' && yours ? 'Calling a partner' : 'Card play'}`;
 
 /** "Lesson 2 of 3: Calling a partner". */
 export const lessonLabel = (i) => `Lesson ${i + 1} of ${LESSONS.length}: ${LESSONS[i].title}`;
 
-/** The menu item that starts or resumes the course, by how many lessons are done. */
-export function menuLabel(done) {
-  if (done <= 0) return 'Learn in 3 hands';
-  if (done >= LESSONS.length) return 'Replay the lessons';
-  return `Continue lessons (${done} of ${LESSONS.length} done)`;
-}
+/** The course's one name, wherever it's offered, first time or again. */
+export const COURSE = 'Learn in 3 hands';
