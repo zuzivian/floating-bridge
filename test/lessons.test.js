@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { LESSONS, lessonState, lessonLabel } from '../web/lessons.js';
+import { LESSONS, lessonState, lessonLabel, lessonNow } from '../web/lessons.js';
 import { replay } from './helpers/replay.js';
 
 const plainBid = (s) => s.events.filter((e) => e.type === 'bid' && e.player === 0).length;
@@ -58,6 +58,17 @@ describe('lessons', () => {
     assert.match(intro, /points: ace 4, king 3, queen 2, jack 1/);
     // The holder of the called card knows from the start, so "nobody knows" was wrong.
     assert.doesNotMatch(LESSONS[1].intro.join(' '), /nobody knows/i);
+  });
+
+  test('the label above the table says what is happening, not only what the lesson is called', () => {
+    assert.deepEqual(['bidding', 'partner', 'play', 'done'].map((p) => lessonNow(0, p)), ['Lesson 1 of 3 · Bidding', 'Lesson 1 of 3 · Calling a partner', 'Lesson 1 of 3 · Card play', 'Lesson 1 of 3 · Card play']);
+  });
+
+  test('"trumps are broken" is explained in lesson 1, before lesson 2 stops you leading one', () => {
+    const { lines } = replay(LESSONS[0].seed, LESSONS[0].dealer);
+    const not = lines.findIndex((t) => /can't be led until broken \(none played yet\)/.test(t));
+    const now = lines.findIndex((t) => /^Trumps are broken, so you can lead them/.test(t));
+    assert.ok(not >= 0 && now > not, lines.join('\n'));
   });
 
   test('progress: stored count, clamped; next lesson or null', () => {

@@ -276,6 +276,8 @@ kbd {
   border-radius: 999px;
   color: #fff;
 }
+/* "West's partner" is a phrase, not a badge: ordinary letters, so it fits a phone's seat. */
+.role-partner { text-transform: none; letter-spacing: 0; white-space: nowrap; }
 .role-declarer { background: var(--terra); }
 .role-partner { background: #3f6b52; }
 .dealer {
@@ -349,6 +351,8 @@ button.card:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; 
 .card.black { color: var(--black); }
 .card .corner { position: absolute; top: 5px; left: 6px; font-family: var(--display); font-weight: 900; font-size: 1rem; line-height: 0.95; text-align: center; }
 .card .pip { position: absolute; right: 6px; bottom: 4px; font-size: 1.8rem; line-height: 1; }
+/* What a card adds to your points while you bid: bottom left, the part of a fanned card that shows. */
+.card .points { position: absolute; left: 3px; bottom: 3px; min-width: 20px; padding: 0 2px; font-size: 0.72rem; line-height: 1.35; font-weight: 700; text-align: center; color: var(--ink); background: var(--amber); border-radius: 6px; }
 .card.small { width: 44px; height: 60px; border-radius: 9px; }
 .card.small .corner { font-size: 0.85rem; }
 .card.small .pip { font-size: 1.2rem; }
@@ -743,6 +747,8 @@ body.four-colour .card.suit-D, body.four-colour .bid.strain-D, body.four-colour 
      the disc small enough to share one line in a third of a phone's width (layout-check, late trick). */
   .role { font-size: 0.6rem; letter-spacing: 0.02em; padding: 0 5px; }
   .dealer { width: 18px; height: 18px; font-size: 0.64rem; }
+  /* "West's partner" takes the whole line; who dealt only mattered for the bidding, which is over. */
+  .seat-name:has(.role-partner) .dealer { display: none; }
   .pips { margin-top: 2px; }
   .seat-south { width: auto; min-width: 140px; }
   .fan { height: 26px; }
@@ -753,6 +759,7 @@ body.four-colour .card.suit-D, body.four-colour .bid.strain-D, body.four-colour 
   .card { width: 52px; height: 72px; border-radius: 10px; }
   .card .corner { font-size: 0.92rem; top: 4px; left: 5px; }
   .card .pip { font-size: 1.35rem; }
+  .card .points { left: 1px; min-width: 0; font-size: 0.66rem; } /* a fanned card shows 26 px here */
   .hand { padding: 12px 0 2px; min-height: 92px; }
   .hand .card { margin-left: -26px; }
   /* Seven to a row, so the thirteen cards take two rows on the narrowest phone too. */

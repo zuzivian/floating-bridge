@@ -20,15 +20,15 @@ import {
 import { botAction } from '../engine/bots.js';
 import { needsHandoff, nextViewer, humanSeats } from '../engine/hotseat.js';
 import { SUIT_SYMBOL, rankOf, suitOf, cardLabel, cardName, bidName, strainName, handPoints, RANKS } from '../engine/cards.js';
-import { contractProgress, statusItems, seatRole, handRecap, othersRatingChanges, bidLevels } from '../engine/summary.js';
+import { contractProgress, statusItems, seatRole, handRecap, othersRatingChanges, bidLevels, partnerLabel } from '../engine/summary.js';
 import { newMatch, recordHand, matchOver, matchWinners, standings, cleanMatchLength } from '../engine/match.js';
 import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { PROVISIONAL_GAMES, WEEKLY_MIN_HANDS } from '../engine/rating.js';
 import { matchWindow } from '../engine/matchmaking.js';
 import { TURN_SECS_DEFAULT } from '../engine/table.js';
 import { REACTIONS, REACTION_SHOW_MS } from '../engine/reactions.js';
-import { coach, GUIDED } from './coach.js';
-import { LESSONS, LESSONS_KEY, lessonState, lessonLabel, menuLabel } from './lessons.js';
+import { coach, pointsByCard, GUIDED } from './coach.js';
+import { LESSONS, LESSONS_KEY, lessonState, lessonLabel, lessonNow, menuLabel } from './lessons.js';
 import { PRACTICE_KEY, READY_SEEN_KEY, practiceState, practiceLabel, readyLines } from './practice.js';
 
 import { shouldAutoSit, chooseSeat, afterSeatTaken, isFree, joinedText, LOST_SEAT_TEXT } from './autosit.js';
@@ -765,7 +765,7 @@ const plural = (n, word, many) => `${n} ${n === 1 ? word : many || `${word}s`}`;
  * A card. Interactive cards are buttons that stay focusable when unplayable (aria-disabled),
  * so keyboard and screen-reader users can still browse them.
  */
-function cardEl(card, { onclick, disabled, small, key, label } = {}) {
+function cardEl(card, { onclick, disabled, small, key, label, points } = {}) {
   const r = rankOf(card) === 'T' ? '10' : rankOf(card);
   const s = SUIT_SYMBOL[suitOf(card)];
   const interactive = !!onclick;
@@ -783,6 +783,7 @@ function cardEl(card, { onclick, disabled, small, key, label } = {}) {
     },
     el('span', { class: 'corner', 'aria-hidden': 'true' }, r, el('br'), s),
     el('span', { class: 'pip', 'aria-hidden': 'true' }, s),
+    points ? el('span', { class: 'points', 'aria-hidden': 'true' }, `+${points}`) : '',
   );
 }
 
@@ -937,7 +938,7 @@ function announceNewEvents(view) {
       view.phase === 'bidding' ? 'Your turn to bid' : view.phase === 'partner' ? 'Your turn to call a partner card' : 'Your turn to play',
     );
     // With the coach on, the why comes straight after "Your turn" in the same read-out.
-    const tip = coachOn() ? coach(view, ui.me)?.text : '';
+    const tip = coachOn() ? coach(view, ui.me, LOCAL_NAMES)?.text : '';
     if (tip) parts.push(tip.replace(/[.!?]$/, ''));
   }
   if (parts.length) announce(parts.join('. ') + '.');
@@ -1178,7 +1179,7 @@ function renderSeats(v) {
     node.classList.toggle('is-me', p === ui.me);
     if (active) node.setAttribute('aria-current', 'true');
     else node.removeAttribute('aria-current');
-    const facts = [bot ? 'bot' : '', role, v?.dealer === p ? 'dealer' : '', tricks !== null ? plural(tricks, 'trick') : '', cards !== null ? plural(cards, 'card') : '']
+    const facts = [bot ? 'bot' : '', role === 'partner' ? partnerLabel(v, ui.me, nameOf) : role, v?.dealer === p ? 'dealer' : '', tricks !== null ? plural(tricks, 'trick') : '', cards !== null ? plural(cards, 'card') : '']
       .filter(Boolean)
       .join(', ');
     node.replaceChildren(
@@ -1191,7 +1192,7 @@ function renderSeats(v) {
           ? el('span', { class: 'rating', title: 'Rating' }, el('span', { class: 'sr-only' }, ', rating '), ratingText(ui.roster[p].rating))
           : '',
         glyph,
-        role ? el('span', { class: `role role-${role}`, 'aria-hidden': 'true' }, role === 'declarer' ? 'Declarer' : 'Partner') : '',
+        role ? el('span', { class: `role role-${role}`, 'aria-hidden': 'true' }, role === 'declarer' ? 'Declarer' : partnerLabel(v, ui.me, nameOf)) : '',
         v?.dealer === p ? el('span', { class: 'dealer', title: 'Dealer', 'aria-hidden': 'true' }, 'D') : '',
         ui.roster?.[p]?.human && !ui.roster[p].connected ? el('span', { class: 'tag tag-away', 'data-away': String(p), title: awayTitle(p) }, awayText(p)) : '',
         ui.roster?.[p]?.idle && ui.roster[p].connected ? el('span', { class: 'tag tag-away', title: 'Timed out twice: the bot plays until they are back' }, 'Away · bot') : '',
@@ -1229,11 +1230,15 @@ function renderTrick(v) {
 function renderHand(v) {
   const hand = v ? v.hand : [];
   const legal = new Set(v && ui.me !== null ? legalPlays(v, ui.me) : []);
+  // While you bid with the coach (or have asked for a hint), your cards show the points it's counting.
+  const counting = !!v && v.phase === 'bidding' && ui.me !== null && (coachOn() || ui.whyAt === v.events.length);
+  const points = counting ? pointsByCard(hand) : {};
   const myTurnToPlay = !!v && v.phase === 'play' && v.turn === ui.me && !ui.showLastTrick && !(ui.mode === 'online' && online.sending);
   $('#hand').replaceChildren(
     ...hand.map((c) =>
       cardEl(c, {
         key: `hand:${c}`,
+        points: points[c],
         onclick: () => {
           if (prefs.confirmPlay && ui.selected !== c) {
             ui.selected = c;
@@ -1245,7 +1250,7 @@ function renderHand(v) {
           send({ type: 'play', player: ui.me, card: c });
         },
         disabled: !myTurnToPlay || !legal.has(c),
-        label: v.phase === 'play' && myTurnToPlay && !legal.has(c) ? `${cardName(c)}, cannot be played now` : cardName(c),
+        label: v.phase === 'play' && myTurnToPlay && !legal.has(c) ? `${cardName(c)}, cannot be played now` : `${cardName(c)}${points[c] ? `, ${plural(points[c], 'point')}` : ''}`,
       }),
     ),
   );
@@ -1816,7 +1821,7 @@ function showHint() {
     text = `Hint: call the ${cardName(a.card)}.`;
   }
   // Against the bots, the hint comes with its why (the coach line, web/coach.js).
-  const why = ui.mode === 'local' && !hotSeat() ? coach(v, ui.me) : null;
+  const why = ui.mode === 'local' && !hotSeat() ? coach(v, ui.me, LOCAL_NAMES) : null;
   // Shown as well as outlined, until the next move: the why if there is one, else the hint itself.
   ui.whyAt = v.events.length;
   ui.hintText = why?.text ?? text;
@@ -2030,13 +2035,13 @@ function renderCoach(v) {
   // Hint, against the bots, also shows the why line for that one move, until the next move is made.
   const asked = ui.whyAt != null && v && ui.whyAt === v.events.length;
   // Not while a finished trick is still showing: "You won the trick" goes first.
-  const c = coachOn() && !ui.showLastTrick && v && v.phase !== 'done' ? coach(v, ui.me) : null;
+  const c = coachOn() && !ui.showLastTrick && v && v.phase !== 'done' ? coach(v, ui.me, LOCAL_NAMES) : null;
   const text = asked && v.phase !== 'done' ? ui.hintText : c?.text;
   const pr = practiceState(store.get(PRACTICE_KEY));
   const inLesson = ui.mode === 'local' && !!ui.guided && !hotSeat();
   $('#practice-bar').hidden = !(practicing() || inLesson) || hotSeat();
   $('#btn-practice-tips').hidden = inLesson;
-  if (inLesson) $('#practice-label').textContent = lessonLabel(ui.guided.lesson);
+  if (inLesson) $('#practice-label').textContent = lessonNow(ui.guided.lesson, v?.phase);
   else if (practicing()) {
     $('#practice-label').textContent = `${practiceLabel(pr.played)} ·`;
     $('#btn-practice-tips').textContent = ui.practiceTipsOff ? 'Tips off' : 'Tips on';

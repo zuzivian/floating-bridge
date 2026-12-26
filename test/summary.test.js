@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 import { newGame, applyAction, playerView, ALL_BIDS } from '../engine/rules.js';
 import { botAction } from '../engine/bots.js';
-import { contractProgress, statusItems, seatRole, handRecap, bidLevels } from '../engine/summary.js';
+import { contractProgress, statusItems, seatRole, handRecap, bidLevels, partnerLabel } from '../engine/summary.js';
 
 /** Let bots play from the start until `stop(state)` is true. */
 function playUntil(stop, { seed = 'summary-1', config = { washRule: 'off' } } = {}) {
@@ -201,5 +201,33 @@ describe('bidLevels', () => {
       const all = bidLevels(legal, true);
       assert.ok(legal.every((b) => Number(b[0]) >= all.from && Number(b[0]) <= all.to), legal[0]);
     }
+  });
+});
+
+describe('partnerLabel', () => {
+  const names = ['You', 'West', 'North', 'Christopher'];
+  const nameOf = (i) => names[i];
+
+  test('says whose partner it is, so a defender never reads it as theirs', () => {
+    assert.equal(partnerLabel({ declarer: 0 }, 0, nameOf), 'Your partner');
+    assert.equal(partnerLabel({ declarer: 1 }, 0, nameOf), "West's partner");
+    assert.equal(partnerLabel({ declarer: 1 }, null, nameOf), "West's partner", 'watching');
+    assert.equal(partnerLabel({ declarer: 3 }, 0, nameOf), "Declarer's partner", 'a long name would crowd a phone');
+  });
+
+  test('no seat is marked before the partner shows, except to the partner', () => {
+    let s = newGame({ seed: 'label-1', dealer: 3, config: { washRule: 'off' } });
+    let hidden = 0;
+    while (s.phase !== 'done') {
+      const p = [0, 1, 2, 3].find((q) => botAction(playerView(s, q)));
+      s = applyAction(s, botAction(playerView(s, p)));
+      if (s.phase !== 'play' || s.partnerRevealed) continue;
+      hidden++;
+      for (const me of [0, 1, 2, 3, null]) {
+        const marked = [0, 1, 2, 3].filter((q) => seatRole(playerView(s, me), q) === 'partner');
+        assert.deepEqual(marked, me === s.partner ? [me] : []);
+      }
+    }
+    assert.ok(hidden > 0);
   });
 });
