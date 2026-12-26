@@ -18,7 +18,7 @@ export const LESSONS = Object.freeze([
     intro: [
       'A trick is one card from each player, and the best card wins it. The highest bidder picks trumps, the suit that beats the others.',
       'A bid is a number and a suit: 1♥ means your side will take at least 7 of the 13 tricks (6 + 1), with hearts as trumps.',
-      'Bid your longest, strongest suit. Strength is counted in points: ace 4, king 3, queen 2, jack 1, and 1 for each card over four in a suit.',
+      'Strength is counted in points: ace 4, king 3, queen 2, jack 1, and 1 for each card over four in a suit. About 10 is enough to bid.',
     ],
     done: 'You won the auction, so you picked trumps and played to make your bid.',
   }),
@@ -53,6 +53,10 @@ export function lessonState(raw) {
   const done = Math.max(0, Math.min(LESSONS.length, Number.parseInt(raw ?? '', 10) || 0));
   return { done, next: done < LESSONS.length ? done : null };
 }
+
+/** What's happening now, for the line above the table: "Lesson 1 of 3 · Card play" once the bidding is over. */
+export const lessonNow = (i, phase) =>
+  `Lesson ${i + 1} of ${LESSONS.length} · ${{ bidding: 'Bidding', partner: 'Calling a partner' }[phase] ?? 'Card play'}`;
 
 /** "Lesson 2 of 3: Calling a partner". */
 export const lessonLabel = (i) => `Lesson ${i + 1} of ${LESSONS.length}: ${LESSONS[i].title}`;

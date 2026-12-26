@@ -4,6 +4,9 @@
 // - The first screen shows your whole hand in a short window.
 // - Rules and display fits a phone, and closes with Done, Escape or Menu, and Menu then works at the first tap.
 // - Who won each trick is said on screen, also when you win it with the coach on, on a short screen.
+// - While you bid with the coach, the points on your cards add up to the number in its tip, and none is
+//   covered by the next card.
+// - Defending, the partner's label says whose partner it is, and it fits the seat.
 // - The contract panel and the end of a hand say what they mean, with no "?" or "contract defeated".
 import { createRequire } from 'node:module';
 import { startServer } from '../server/local.js';
@@ -61,6 +64,13 @@ async function tricks(width, height) {
   await p.goto(base);
   await p.click('#btn-guide-start');
   await p.click('#btn-lesson-start');
+  await p.waitForSelector('#bid-grid');
+  const pts = await p.evaluate(() => {
+    const cards = [...document.querySelectorAll('#hand .card')];
+    const seen = cards.map((c, i) => [c.querySelector('.points'), cards[i + 1]]).filter(([n]) => n);
+    return { sum: seen.reduce((t, [n]) => t + Number(n.textContent), 0), covered: seen.filter(([n, next]) => next && n.getBoundingClientRect().right > next.getBoundingClientRect().left + 0.5).length, tip: document.querySelector('#coach').textContent };
+  });
+  ok(pts.sum === 15 && pts.tip.includes('You have 15 points') && pts.covered === 0, `${at}: the points on the cards: ${JSON.stringify(pts)}`);
   // Everything said while each finished trick is showing.
   await p.evaluate(() => {
     window.__said = [];
@@ -85,6 +95,28 @@ async function tricks(width, height) {
   ok(said.includes('0:You won the trick.'), `${at}: says when you win a trick: ${said.join(' / ')}`);
   ok(said.some((x) => /^[123]:(West|North|East) won the trick\.$/.test(x)), `${at}: says when someone else does: ${said.join(' / ')}`);
   ok(/holder is secret/.test(panel) && /You \+ partner/.test(panel) && /0\+ · need 8/.test(panel) && !panel.includes('?'), `${at}: the panel in words: ${panel}`);
+}
+
+/** Lesson 3, where you defend, until the other side's partner shows. */
+async function defending(width, height) {
+  const p = await open(width, height);
+  await p.addInitScript(() => localStorage.setItem('fb-lessons', '2'));
+  await p.goto(base);
+  await p.evaluate(() => document.querySelector('#btn-guide').click());
+  await p.click('#btn-lesson-start');
+  for (let i = 0; i < 400 && !(await p.locator('.role-partner').count()); i++) {
+    if (await p.isVisible('#coach')) {
+      await p.keyboard.press('i');
+      await p.keyboard.press('Enter');
+    }
+    await p.waitForTimeout(100);
+  }
+  const m = await p.evaluate(() => {
+    const n = document.querySelector('.role-partner');
+    const [a, b] = [n, n?.closest('.seat')].map((x) => x?.getBoundingClientRect());
+    return { text: n?.textContent, seat: n?.closest('.seat').querySelector('.who').textContent, fits: !!n && a.left >= b.left && a.right <= b.right };
+  });
+  ok(m.text === "West's partner" && m.seat === 'East' && m.fits, `${width}x${height}: whose partner: ${JSON.stringify(m)}`);
 }
 
 async function online() {
@@ -116,7 +148,7 @@ async function online() {
   ok(sub.includes(r.made ? `made it: took ${r.declarerTricks} tricks (needed ${r.needed})` : `but took only ${r.declarerTricks} of the ${r.needed} tricks needed`), `and a player: "${sub}"`);
 }
 
-await Promise.all([settings(), tricks(1280, 599), tricks(375, 667), online()].map((x) => x.catch((e) => problems.push(e.message.split('\n')[0]))));
+await Promise.all([settings(), tricks(1280, 599), tricks(375, 667), defending(1280, 599), defending(375, 667), online()].map((x) => x.catch((e) => problems.push(e.message.split('\n')[0]))));
 for (const x of problems) console.error('FAIL:', x);
 if (!problems.length) console.log('BASICS OK');
 await b.close();

@@ -69,7 +69,7 @@ async function checkIntro(i) {
 async function playLesson(i) {
   let checked = 0;
   ok(await p.isVisible('#practice-bar'), 'the lesson label bar shows');
-  ok((await p.textContent('#practice-label')).trim() === INTROS[i][0], `lesson label while playing: "${await p.textContent('#practice-label')}"`);
+  ok((await p.textContent('#practice-label')).trim() === `Lesson ${i + 1} of 3 · Bidding`, `lesson label while bidding: "${await p.textContent('#practice-label')}"`);
   for (let n = 0; n < 400; n++) {
     if (await p.isVisible('#result-dialog')) break;
     if (await p.isVisible('#coach')) {
@@ -78,6 +78,7 @@ async function playLesson(i) {
       const m = await p.evaluate(() => ({ coach: document.querySelector('#coach').getBoundingClientRect(), hand: document.querySelector('#hand').getBoundingClientRect(), h: innerHeight, play: document.querySelector('#hand').classList.contains('your-turn') }));
       ok(m.coach.bottom <= m.h && m.coach.top >= 0, `coach on screen at 375x667 (${Math.round(m.coach.top)}-${Math.round(m.coach.bottom)})`);
       if (m.play) {
+        ok((await p.textContent('#practice-label')).endsWith('· Card play'), `the label follows the hand: "${await p.textContent('#practice-label')}"`);
         ok(m.hand.bottom <= m.h + 1, `the hand stays on screen at 375x667 (ends at ${Math.round(m.hand.bottom)})`);
         checked++;
       }
@@ -253,7 +254,7 @@ await sleep(300);
 ok((await p.textContent('#lesson-title')).trim() === INTROS[1][0], 'the menu resumes at lesson 2');
 await p.keyboard.press('Escape');
 await sleep(300);
-ok(await p.isHidden('#lesson-dialog') && (await p.textContent('#practice-label')).trim() === INTROS[1][0], 'Escape just starts the lesson');
+ok(await p.isHidden('#lesson-dialog') && (await p.textContent('#practice-label')).trim() === 'Lesson 2 of 3 · Bidding', 'Escape just starts the lesson');
 ok((await p.locator('#btn-guide').count()) === 1, 'still in the menu');
 
 ok(errors.length === 0, `page errors: ${errors.join('; ')}`);

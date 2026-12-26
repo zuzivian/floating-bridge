@@ -55,6 +55,17 @@ export function statusItems(view) {
   return items;
 }
 
+/**
+ * Whose partner the seat marked 'partner' is, for its label: "Your partner" when you declare, otherwise
+ * "West's partner", since "Partner" alone reads as yours when you're defending. A long name would crowd a
+ * phone's seat, so it gives way to "Declarer's partner".
+ */
+export function partnerLabel(view, me, nameOf) {
+  if (view.declarer === me) return 'Your partner';
+  const name = nameOf(view.declarer);
+  return name.length <= 7 ? `${name}'s partner` : "Declarer's partner";
+}
+
 /** One seat's role, shown once: 'declarer' | 'partner' | null (during bidding, nobody has a role yet). */
 export function seatRole(view, seat) {
   if (!view || view.phase === 'bidding') return null;
