@@ -60,7 +60,7 @@ describe('coach lines', () => {
     assert.equal(lead.moment, 'lead');
     assert.match(lead.text, /only club, so lead it now and you can trump clubs later/);
     const wait = coach({ ...base, declarer: 0, partnerCard: 'AS', hand: ['2S', '3C', '4C'] }, 0);
-    assert.match(wait.text, /can't be led until broken \(none played yet\)/);
+    assert.match(wait.text, /can't be led until one has been played/);
   });
 
   test('not your move: no line', () => {
@@ -130,12 +130,11 @@ describe('the coach tells the truth', () => {
           if (/two players to come/.test(t)) claim('two to come', down.length === 1 && legal.some((x) => others.some((y) => suitOf(y) === suitOf(x) && rankValue(y) > rankValue(x))), t, at);
           if (/your only/.test(t)) claim('only one', suit.length === 1, t, at);
           if (/last card/.test(t)) claim('last', s.hands[p].length === 1, t, at);
-          const drawing = /draw out the (\d+) others?\./.exec(t);
-          if (drawing) claim('counts the trumps still out', others.filter((x) => suitOf(x) === s.trump).length === Number(drawing[1]) && s.trumpBroken, t, at);
+          if (/others with a trump/.test(t)) claim('trumps still out, and broken', others.some((x) => suitOf(x) === s.trump) && s.trumpBroken && suitOf(card) === s.trump, t, at);
           if (/you still have the/.test(t)) claim('the next one down is yours', s.hands[p].some((x) => suitOf(x) === suitOf(card) && rankValue(x) === rankValue(card) - 1 && t.endsWith(`${cardName(x).split(' of ')[0]}.`)), t, at);
           if (/you have no (\w+)s/i.test(t)) claim('void', !s.hands[p].some((x) => suitOf(x) === suitOf(down[0])), t, at);
           if (/you can trump this trick/.test(t)) claim('trumps with no more than it needs', suitOf(card) === s.trump && takes(card) && !lower.some(takes), t, at);
-          if (/can't be led until broken/.test(t)) claim('trumps not broken', !s.trumpBroken && s.trump !== null && !s.trick.length, t, at);
+          if (/can't be led until one/.test(t)) claim('trumps not broken', !s.trumpBroken && s.trump !== null && !s.trick.length, t, at);
           if (/you can trump .* later/.test(t)) claim('singleton with trumps', suit.length === 1 && s.hands[p].some((x) => suitOf(x) === s.trump), t, at);
         }
         s = applyAction(s, c.action);
@@ -193,4 +192,10 @@ describe('points and how far to bid', () => {
       assert.match(coach({ ...v, highBid: limit, declarer: 1 }, 0).text, new RegExp(`worth ${bidName(limit)} at most`));
     }
   });
+});
+
+test('outbid, it says so in plain words, and names the top bid in full', () => {
+  const { lines } = replay(GUIDED.seed, GUIDED.dealer);
+  assert.equal(lines[0], 'You have 15 points and 6 diamonds, so bid 1 diamond, and go no higher than 3 diamonds.');
+  assert.equal(lines[1], 'East has bid over you, with 2 clubs, so bid 2 diamonds, and go no higher than 3 diamonds.');
 });

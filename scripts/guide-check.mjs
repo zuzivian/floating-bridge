@@ -104,6 +104,25 @@ async function playLesson(i) {
   ok(checked >= 3, `checked ${checked} moves of lesson ${i + 1} at 375x667`);
 }
 
+/** After each lesson: a question with no hint, an answer with its reason, and Next always there. */
+async function decide(i, pick, answer, right) {
+  const box = p.locator('[data-ask]');
+  await sleep(400); // the card has finished opening
+  ok((await p.textContent('.ask-q')).startsWith('Your turn.'), `lesson ${i + 1} ends with a question`);
+  ok((await p.textContent('.ask-answer')) === '' && (await box.locator('.points').count()) === 0 && (await box.locator('.right').count()) === 0, 'no hint before you choose');
+  const m = await p.evaluate(() => {
+    const d = document.querySelector('#result-dialog');
+    const hand = [...document.querySelectorAll('.ask-hand .card')].map((c) => c.getBoundingClientRect());
+    return { sideways: d.scrollWidth - d.clientWidth, right: Math.max(...hand.map((x) => x.right)) <= document.querySelector('[data-ask]').getBoundingClientRect().right - 4, small: [...document.querySelectorAll('.ask-options button')].filter((x) => x.getBoundingClientRect().height < 44).length };
+  });
+  ok(m.sideways <= 0 && m.right && m.small === 0, `the question fits a 375 px phone: ${JSON.stringify(m)}`);
+  if (shots) await p.screenshot({ path: `docs/guide/ask-${i + 1}-375x667.png` });
+  await p.click(`[data-answer="${pick}"]`);
+  const said = await p.textContent('.ask-answer');
+  ok(said.startsWith(`${right ? 'Yes' : 'Better'}: ${answer}. `), `the answer: "${said}"`);
+  ok(await p.isVisible('#btn-next'), 'and Next is there');
+}
+
 await checkIntro(0);
 await playLesson(0);
 const all1 = [...lines].join(' | ');
@@ -119,12 +138,18 @@ ok((await p.textContent('#result-body')).includes('You won the auction'), 'with 
 ok((await p.locator('[data-guide-done]').count()) === 1, 'in the done card');
 ok((await p.textContent('.result-kicker')).trim() === INTROS[0][0], 'the card is headed with the lesson, not a match hand');
 ok((await p.locator('.result-standings').count()) === 0, 'a lesson has no match standings');
-if (shots) await p.screenshot({ path: 'docs/guide/done-1-375x667.png' });
+await decide(0, 1, 'bid 1 spade', false);
+ok((await p.locator('[data-ask] .points').count()) > 0, 'then the points are shown, to check your own count');
+await p.click('[data-ask-more]');
+ok((await p.textContent('.ask-q')).includes('How high would you go?'), 'and how high');
+await p.click('[data-answer="1"]');
+ok((await p.textContent('.ask-answer')).startsWith('Yes: 2 spades. '), `answered: "${await p.textContent('.ask-answer')}"`);
 await p.click('#btn-next');
 await checkIntro(1);
 await playLesson(1);
 ok((await p.evaluate(() => localStorage.getItem('fb-lessons'))) === '2', 'lesson 2 is remembered');
 ok((await p.textContent('#btn-next')).trim() === 'Next lesson: Trick play', 'then lesson 3');
+await decide(1, 1, 'the king of hearts', true);
 await p.click('#btn-next');
 await checkIntro(2);
 await playLesson(2);
@@ -132,7 +157,8 @@ ok((await p.evaluate(() => localStorage.getItem('fb-lessons'))) === '3', 'lesson
 ok((await p.textContent('#btn-next')).trim() === 'Play a real hand', 'then a real hand');
 ok((await p.textContent('#result-body')).includes('That’s the whole game'), 'with what lesson 3 showed');
 ok((await p.locator('[data-guide-done]').count()) === 1, "and what they've seen, with Find a game online");
-ok((await p.locator('[data-guide-done] button').count()) === 1, 'Find a game online is offered');
+ok((await p.locator('#result-body button', { hasText: 'Find a game online' }).count()) === 1, 'Find a game online is offered');
+await decide(2, 0, 'the 4 of clubs', false);
 if (shots) await p.screenshot({ path: 'docs/guide/done-375x667.png' });
 
 // Then practice hands, with tips on, counted on this device.
@@ -238,16 +264,26 @@ const help = await w.textContent('#help-dialog');
 ok(help.includes('You have 45 seconds for each move') && !help.includes('no time limits'), 'How to play gives the real time per move');
 await ctx3.close();
 
-// A second visit doesn't offer it again (it's in the menu instead).
+// A returning player gets a clear start: the bots wait, and there are three ways on.
 await p.reload();
-await sleep(400);
-ok(await p.isHidden('#guide-offer'), 'not offered twice');
-ok((await p.textContent('#btn-guide')).trim() === 'Replay the lessons', 'all three done: the menu says Replay');
+await sleep(1200);
+ok((await p.isVisible('#guide-offer')) && (await p.locator('.seat-bid').count()) === 0, 'back again: a clear start, not the middle of a bot hand');
+const ways = async () => (await p.locator('#guide-offer button:visible').allTextContents()).map((t) => t.trim()).sort().join(' / ');
+ok((await ways()) === 'Continue with bots / Learn in 3 hands / Quick match', `the ways on: ${await ways()}`);
+ok((await p.textContent('#guide-text')).trim() === 'Welcome back.' && (await p.locator('#btn-guide-skip.primary').count()) === 1, 'the bots first, once the lessons are done');
+ok(await p.evaluate(() => document.querySelector('#hand').getBoundingClientRect().bottom <= innerHeight), `with your hand on screen (${await p.evaluate(() => Math.round(document.querySelector('#hand').getBoundingClientRect().bottom))} of 667)`);
+if (shots) await p.screenshot({ path: 'docs/guide/back-375x667.png' });
+ok((await p.textContent('#btn-guide')).trim() === 'Learn in 3 hands', 'the menu keeps the one name');
+await p.click('#btn-guide-skip');
+await p.waitForFunction(() => document.querySelector('.seat-bid, #bid-grid'), null, { timeout: 5000 });
 await p.evaluate(() => localStorage.setItem('fb-lessons', '1'));
 await p.reload();
 await sleep(400);
-ok((await p.textContent('#btn-guide')).trim() === 'Continue lessons (1 of 3 done)', `menu after one lesson: "${await p.textContent('#btn-guide')}"`);
-ok(await p.isHidden('#guide-offer'), 'no banner once lessons were started');
+ok((await p.textContent('#guide-text')).includes('Lesson 2 of 3 is next.') && (await p.locator('#btn-guide-start.primary').count()) === 1, 'partway through, the lessons come first');
+ok((await p.textContent('#btn-guide')).trim() === 'Learn in 3 hands', `menu after one lesson: "${await p.textContent('#btn-guide')}"`);
+await p.click('#btn-guide-quick');
+ok(await p.isVisible('#online-dialog'), 'Quick match goes to Find a game (asking for a name first)');
+await p.keyboard.press('Escape');
 await p.click('#btn-menu');
 await p.click('#btn-guide');
 await sleep(300);

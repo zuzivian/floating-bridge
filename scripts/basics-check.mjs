@@ -19,8 +19,10 @@ const base = `http://localhost:${port}/web/`;
 const b = await chromium.launch();
 const problems = [];
 const ok = (cond, what) => cond || problems.push(what);
-async function open(width, height, name = '') {
+async function open(width, height, name = '', text = 1) {
   const ctx = await b.newContext({ viewport: { width, height } });
+  // Larger text, as a phone's text-size setting gives it.
+  if (text !== 1) await ctx.addInitScript((t) => document.addEventListener('DOMContentLoaded', () => (document.documentElement.style.fontSize = `${t * 100}%`)), text);
   if (name) await ctx.addInitScript((n) => localStorage.setItem('fb-name', n), name);
   const p = await ctx.newPage();
   p.on('pageerror', (e) => problems.push(e.message));
@@ -62,6 +64,8 @@ async function tricks(width, height) {
   const at = `${width}x${height}`;
   const p = await open(width, height);
   await p.goto(base);
+  const first = await p.evaluate(() => document.querySelector('#hand').getBoundingClientRect().bottom);
+  ok(first <= height, `${at}: the first screen shows your whole hand (${Math.round(first)})`);
   await p.click('#btn-guide-start');
   await p.click('#btn-lesson-start');
   await p.waitForSelector('#bid-grid');
@@ -95,6 +99,38 @@ async function tricks(width, height) {
   ok(said.includes('0:You won the trick.'), `${at}: says when you win a trick: ${said.join(' / ')}`);
   ok(said.some((x) => /^[123]:(West|North|East) won the trick\.$/.test(x)), `${at}: says when someone else does: ${said.join(' / ')}`);
   ok(/holder is secret/.test(panel) && /You \+ partner/.test(panel) && /0\+ · need 8/.test(panel) && !panel.includes('?'), `${at}: the panel in words: ${panel}`);
+}
+
+/** Lesson 3's bidding: every point in your hand is numbered, in plain sight, at every text size. */
+async function numbered(width, height, text) {
+  const at = `${width}x${height} text ${text * 100}%`;
+  const p = await open(width, height, '', text);
+  await p.addInitScript(() => localStorage.setItem('fb-lessons', '2'));
+  await p.goto(base);
+  await p.evaluate(() => document.querySelector('#btn-guide').click());
+  await p.click('#btn-lesson-start');
+  await p.waitForSelector('#bid-grid');
+  const got = await p.evaluate(() => {
+    document.querySelector('#hand').scrollIntoView({ block: 'end' });
+    return [...document.querySelectorAll('#hand .card .points')].map((n) => {
+      const r = n.getBoundingClientRect();
+      const seen = [r.left + 2, r.right - 2].every((x) => n.contains(document.elementFromPoint(x, (r.top + r.bottom) / 2)));
+      return `${n.closest('.card').dataset.key.slice(5)}${n.textContent}${seen ? '' : ' covered'}`;
+    }).join(', ');
+  });
+  ok(got === 'JS+1, QH+2, AD+4, KD+3, JD+1, 5D+1', `${at}: the points in lesson 3: ${got}`);
+  ok(await p.isVisible('#points-key'), `${at}: and what they mean`);
+  // While West calls a partner, the heading doesn't set you that task.
+  await p.evaluate(() => {
+    window.__labels = new Set();
+    setInterval(() => window.__labels.add(document.querySelector('#practice-label').textContent), 30);
+  });
+  for (let i = 0; i < 100 && !(await p.evaluate(() => [...window.__labels].some((x) => x.includes('Card play')) && !!document.querySelector('.slot .card'))); i++) {
+    if (await p.isVisible('#bid-grid')) await p.keyboard.press('p');
+    await p.waitForTimeout(80);
+  }
+  const labels = await p.evaluate(() => [...window.__labels].join(' / '));
+  ok(labels.includes('Card play') && !labels.includes('Calling a partner'), `${at}: headings in lesson 3: ${labels}`);
 }
 
 /** Lesson 3, where you defend, until the other side's partner shows. */
@@ -148,7 +184,7 @@ async function online() {
   ok(sub.includes(r.made ? `made it: took ${r.declarerTricks} tricks (needed ${r.needed})` : `but took only ${r.declarerTricks} of the ${r.needed} tricks needed`), `and a player: "${sub}"`);
 }
 
-await Promise.all([settings(), tricks(1280, 599), tricks(375, 667), defending(1280, 599), defending(375, 667), online()].map((x) => x.catch((e) => problems.push(e.message.split('\n')[0]))));
+await Promise.all([settings(), tricks(1280, 599), tricks(375, 667), numbered(1280, 599, 1), numbered(390, 844, 1.5), numbered(375, 667, 1.25), defending(1280, 599), defending(375, 667), online()].map((x) => x.catch((e) => problems.push(e.message.split('\n')[0]))));
 for (const x of problems) console.error('FAIL:', x);
 if (!problems.length) console.log('BASICS OK');
 await b.close();

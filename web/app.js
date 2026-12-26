@@ -28,7 +28,7 @@ import { matchWindow } from '../engine/matchmaking.js';
 import { TURN_SECS_DEFAULT } from '../engine/table.js';
 import { REACTIONS, REACTION_SHOW_MS } from '../engine/reactions.js';
 import { coach, pointsByCard, GUIDED } from './coach.js';
-import { LESSONS, LESSONS_KEY, lessonState, lessonLabel, lessonNow, menuLabel } from './lessons.js';
+import { LESSONS, LESSONS_KEY, lessonState, lessonLabel, lessonNow, COURSE } from './lessons.js';
 import { PRACTICE_KEY, READY_SEEN_KEY, practiceState, practiceLabel, readyLines } from './practice.js';
 
 import { shouldAutoSit, chooseSeat, afterSeatTaken, isFree, joinedText, LOST_SEAT_TEXT } from './autosit.js';
@@ -393,7 +393,7 @@ function scheduleLocal() {
   clearTimeout(local.timer);
   const s = local.state;
   if (ui.mode !== 'local' || s.phase === 'done') return;
-  // A newcomer reading the first-visit offer: the bots wait for them to choose (or to make a move).
+  // Someone choosing where to start: the bots wait until they have (or make a move).
   if (!$('#guide-offer').hidden) return;
   const trickJustEnded = s.trick.length === 0 && s.tricks.length > 0 && ui.showLastTrick;
   const delay = trickJustEnded ? TRICK_PAUSE : BOT_DELAY;
@@ -1233,6 +1233,7 @@ function renderHand(v) {
   // While you bid with the coach (or have asked for a hint), your cards show the points it's counting.
   const counting = !!v && v.phase === 'bidding' && ui.me !== null && (coachOn() || ui.whyAt === v.events.length);
   const points = counting ? pointsByCard(hand) : {};
+  $('#points-key').hidden = !counting; // the one place points are explained: with the numbers themselves
   const myTurnToPlay = !!v && v.phase === 'play' && v.turn === ui.me && !ui.showLastTrick && !(ui.mode === 'online' && online.sending);
   $('#hand').replaceChildren(
     ...hand.map((c) =>
@@ -1425,7 +1426,7 @@ function renderBoard(v) {
     if (it.kind === 'trumps') {
       if (!it.suit) return chip('Trumps', 'None', 'no trump');
       return chip('Trumps', el('span', { class: `suit ${it.suit === 'H' || it.suit === 'D' ? 'red' : ''}` }, SUIT_SYMBOL[it.suit], el('span', { class: 'sr-only' }, ` ${strainName(it.suit)}`)),
-        it.broken === null ? '' : it.broken ? 'broken' : 'not broken');
+        it.broken === null ? '' : it.broken ? 'can be led' : "can't lead yet");
     }
     return chip('Partner card', cardText(it.card), it.who === null ? 'holder is secret' : nameOf(it.who));
   });
@@ -1625,6 +1626,49 @@ function recapEl(v) {
   );
 }
 
+/**
+ * A question or two to decide alone, after a lesson: no hint first, then the answer with its one reason.
+ * Skipping is fine: Next is always there. Any answer moves on; nothing is scored.
+ */
+function askEl(questions) {
+  const box = el('div', { class: 'ask', 'data-ask': '' });
+  let hand = null;
+  const show = (i) => {
+    const q = questions[i];
+    hand = q.hand ?? hand; // a follow-up is about the same hand
+    const isCards = suitOf(q.options[0]) in SUIT_SYMBOL && q.options[0].length === 2;
+    const cards = el('div', { class: 'ask-hand', role: 'group', 'aria-label': `The hand: ${hand.map(cardName).join(', ')}` });
+    const drawHand = (points) => cards.replaceChildren(...hand.map((c) => cardEl(c, { small: true, points: points?.[c] })));
+    drawHand();
+    const answer = el('p', { class: 'ask-answer', role: 'status' });
+    const buttons = q.options.map((o, k) =>
+      el('button', { type: 'button', 'data-answer': String(k), 'aria-label': isCards ? cardName(o) : null, onclick: () => choose(k) }, isCards ? cardText(o) : o),
+    );
+    const choose = (k) => {
+      buttons.forEach((n, x) => {
+        n.disabled = true;
+        n.classList.toggle('right', x === q.right);
+      });
+      const best = isCards ? `the ${cardName(q.options[q.right])}` : q.options[q.right].replace(/^(Yes|No), /, '');
+      answer.textContent = `${k === q.right ? 'Yes' : 'Better'}: ${best}. ${q.why}`;
+      if (!isCards) drawHand(pointsByCard(hand)); // the count, to check their own against
+      if (questions[i + 1]) {
+        const more = el('button', { type: 'button', class: 'link', 'data-ask-more': '', onclick: () => show(i + 1) }, 'And if others bid too?');
+        box.append(more);
+      }
+    };
+    box.replaceChildren(
+      el('p', { class: 'ask-q' }, el('strong', {}, q.q)),
+      q.trick ? el('div', { class: 'ask-trick' }, q.trick.map(([who, c]) => el('span', {}, who, ' ', cardText(c)))) : '',
+      cards,
+      el('div', { class: 'ask-options' }, buttons),
+      answer,
+    );
+  };
+  show(0);
+  return box;
+}
+
 function showResult() {
   const v = ui.view;
   if (!v || v.phase !== 'done') return;
@@ -1695,18 +1739,22 @@ function showResult() {
       el('h2', { id: 'result-title' }, title),
       el('p', { id: 'result-sub' }, sub),
     ),
-    slots,
-    el(
-      'dl',
-      { class: 'result-facts' },
-      el('div', {}, el('dt', {}, 'Contract'), el('dd', {}, bidLabel(r.bid), ` by ${nameOf(v.declarer)}`)),
-      el('div', {}, el('dt', {}, 'Partner'), el('dd', {}, cardText(v.partnerCard), v.partner === v.declarer ? ' (played alone)' : v.partner === me ? ' was you' : ` was ${nameOf(v.partner)}`)),
-      scored && !ui.guided ? el('div', {}, el('dt', {}, 'Scored'), el('dd', {}, scored)) : '',
-      ratingFact(),
-      othersRatingFact(),
-    ),
-    ...(ui.guided ? [] : [el('h3', { class: 'result-h' }, over ? 'Final standings' : m && m.length === 0 ? 'Running tally' : 'Match so far'), table]),
-    recapEl(v),
+    // After a lesson the card is for what it taught and a question, not the hand's details.
+    ...(ui.guided ? [] : [
+      slots,
+      el(
+        'dl',
+        { class: 'result-facts' },
+        el('div', {}, el('dt', {}, 'Contract'), el('dd', {}, bidLabel(r.bid), ` by ${nameOf(v.declarer)}`)),
+        el('div', {}, el('dt', {}, 'Partner'), el('dd', {}, cardText(v.partnerCard), v.partner === v.declarer ? ' (played alone)' : v.partner === me ? ' was you' : ` was ${nameOf(v.partner)}`)),
+        scored ? el('div', {}, el('dt', {}, 'Scored'), el('dd', {}, scored)) : '',
+        ratingFact(),
+        othersRatingFact(),
+      ),
+      el('h3', { class: 'result-h' }, over ? 'Final standings' : m && m.length === 0 ? 'Running tally' : 'Match so far'),
+      table,
+      recapEl(v),
+    ]),
   );
   const lessonI = ui.guided ? ui.guided.lesson : -1;
   const moreLessons = lessonI >= 0 && lessonI < LESSONS.length - 1;
@@ -1718,17 +1766,9 @@ function showResult() {
     store.set(LESSONS_KEY, String(Math.max(had, li + 1)));
     refreshGuideMenu();
     $('#result-body').append(
-      el(
-        'div',
-        { class: 'guide-done', 'data-guide-done': '' },
-        el('p', {}, LESSONS[li].done),
-        ...(moreLessons
-          ? []
-          : [
-              el('p', { class: 'muted' }, 'Coach tips can stay on for the next hands under Menu → Rules and display.'),
-              el('button', { type: 'button', onclick: () => ($('#result-dialog').close(), (ui.guided = null), openOnlineDialog()) }, 'Find a game online'),
-            ]),
-      ),
+      el('div', { class: 'guide-done', 'data-guide-done': '' }, el('p', {}, LESSONS[li].done)),
+      askEl(LESSONS[li].ask),
+      moreLessons ? '' : el('button', { type: 'button', onclick: () => ($('#result-dialog').close(), (ui.guided = null), openOnlineDialog()) }, 'Find a game online'),
     );
   }
   if (ui.mode === 'online' && ui.me === null) $('#btn-next').textContent = 'Close'; // watching: nothing to deal
@@ -2041,7 +2081,7 @@ function renderCoach(v) {
   const inLesson = ui.mode === 'local' && !!ui.guided && !hotSeat();
   $('#practice-bar').hidden = !(practicing() || inLesson) || hotSeat();
   $('#btn-practice-tips').hidden = inLesson;
-  if (inLesson) $('#practice-label').textContent = lessonNow(ui.guided.lesson, v?.phase);
+  if (inLesson) $('#practice-label').textContent = lessonNow(ui.guided.lesson, v?.phase, v?.declarer === ui.me);
   else if (practicing()) {
     $('#practice-label').textContent = `${practiceLabel(pr.played)} ·`;
     $('#btn-practice-tips').textContent = ui.practiceTipsOff ? 'Tips off' : 'Tips on';
@@ -2079,7 +2119,7 @@ function startLesson(i) {
 const startLessons = () => startLesson(lessonState(store.get(LESSONS_KEY)).next ?? 0);
 
 function refreshGuideMenu() {
-  $('#btn-guide').textContent = menuLabel(lessonState(store.get(LESSONS_KEY)).done);
+  $('#btn-guide').textContent = COURSE;
 }
 
 /** "Ready to play people?": what online play is like, from the constants the game really uses. */
@@ -2099,8 +2139,16 @@ function dismissGuideOffer() {
 
 function maybeOfferGuide() {
   const first = !store.get(GUIDE_SEEN_KEY) && !readHistory(store.get(HISTORY_KEY)).length;
-  $('#guide-offer').hidden = !first;
-  if (first) clearTimeout(local.timer); // the bots wait for the choice: see scheduleLocal
+  const { done, next } = lessonState(store.get(LESSONS_KEY));
+  const midway = !first && done > 0 && next !== null;
+  if (!first) $('#guide-text').replaceChildren(el('strong', {}, 'Welcome back.'), midway ? ` Lesson ${next + 1} of ${LESSONS.length} is next.` : '');
+  $('#btn-guide-skip').textContent = first ? 'Play now with bots' : 'Continue with bots';
+  $('#btn-guide-quick').hidden = first;
+  // The likeliest choice stands out: the lessons for a newcomer or someone partway, else the bots.
+  $('#btn-guide-start').classList.toggle('primary', first || midway);
+  $('#btn-guide-skip').classList.toggle('primary', !first && !midway);
+  $('#guide-offer').hidden = false;
+  clearTimeout(local.timer); // the bots wait for the choice: see scheduleLocal
 }
 
 /** "Rematch? 2 of 3 ready · Ana and Bo are in": names as the table already shows them. */
@@ -2582,7 +2630,8 @@ const roomParam = (new URL(location.href).searchParams.get('room') || '').toUppe
 startLocalHand();
 if (!CODE_RE.test(roomParam)) maybeOfferGuide();
 refreshGuideMenu();
-$('#btn-guide-start').addEventListener('click', () => startLesson(0));
+$('#btn-guide-start').addEventListener('click', () => startLessons());
+$('#btn-guide-quick').addEventListener('click', () => (dismissGuideOffer(), $('#btn-quickmatch').click()));
 $('#btn-lesson-start').addEventListener('click', () => $('#lesson-dialog').close());
 $('#btn-guide-skip').addEventListener('click', dismissGuideOffer);
 $('#btn-guide').addEventListener('click', () => (setMenu(false), startLessons()));

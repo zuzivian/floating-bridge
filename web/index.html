@@ -126,11 +126,12 @@
 
   <div id="announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
-  <div id="guide-offer" class="guide-offer" role="region" aria-label="New to floating bridge?" hidden>
-    <p><strong>New to floating bridge?</strong> Learn it in 3 short hands against the bots, with a tip at every move.</p>
+  <div id="guide-offer" class="guide-offer" role="region" aria-label="Where to start" hidden>
+    <p id="guide-text"><strong>New to floating bridge?</strong> Learn it in 3 short hands against the bots, with a tip at every move.</p>
     <div class="guide-actions">
       <button id="btn-guide-start" type="button" class="primary">Learn in 3 hands</button>
       <button id="btn-guide-skip" type="button">Play now with bots</button>
+      <button id="btn-guide-quick" type="button" hidden>Quick match</button>
     </div>
   </div>
   <main class="layout">
@@ -155,6 +156,7 @@
         <!-- In the centre box, so every table layout gives it the full width (not a stray grid cell). -->
         <p id="practice-bar" class="practice-bar" hidden><span id="practice-label"></span> <button id="btn-practice-tips" type="button" class="link" aria-pressed="true">Tips on</button></p>
         <p id="coach" class="coach" hidden></p>
+        <p id="points-key" class="points-key" hidden><span aria-hidden="true">A4 K3 Q2 J1, +1 per card over 4 in a suit. About 10 to open.</span><span class="sr-only">Points: ace 4, king 3, queen 2, jack 1, and 1 for each card over four in a suit. About 10 is enough to open the bidding.</span></p>
       </div>
 
       <div class="seat seat-south" data-pos="0"></div>

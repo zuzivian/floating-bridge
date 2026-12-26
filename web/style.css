@@ -352,7 +352,7 @@ button.card:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; 
 .card .corner { position: absolute; top: 5px; left: 6px; font-family: var(--display); font-weight: 900; font-size: 1rem; line-height: 0.95; text-align: center; }
 .card .pip { position: absolute; right: 6px; bottom: 4px; font-size: 1.8rem; line-height: 1; }
 /* What a card adds to your points while you bid: bottom left, the part of a fanned card that shows. */
-.card .points { position: absolute; left: 3px; bottom: 3px; min-width: 20px; padding: 0 2px; font-size: 0.72rem; line-height: 1.35; font-weight: 700; text-align: center; color: var(--ink); background: var(--amber); border-radius: 6px; }
+.card .points { position: absolute; left: 3px; bottom: 3px; min-width: 20px; padding: 0 2px; font-size: 11.5px; /* cards don't grow with the text size, so neither does this */ line-height: 1.35; font-weight: 700; text-align: center; color: var(--ink); background: var(--amber); border-radius: 6px; }
 .card.small { width: 44px; height: 60px; border-radius: 9px; }
 .card.small .corner { font-size: 0.85rem; }
 .card.small .pip { font-size: 1.2rem; }
@@ -532,7 +532,7 @@ dialog h2 { margin-top: 0; font-family: var(--display); font-weight: 900; }
 
 /* ---------- end of hand: the result card ---------- */
 
-dialog.result { width: min(92vw, 440px); padding: 0; overflow: hidden; }
+dialog.result { width: min(92vw, 440px); padding: 0; overflow: hidden auto; }
 .result #result-body { padding: 0 18px 4px; }
 .result-banner {
   position: relative;
@@ -759,7 +759,7 @@ body.four-colour .card.suit-D, body.four-colour .bid.strain-D, body.four-colour 
   .card { width: 52px; height: 72px; border-radius: 10px; }
   .card .corner { font-size: 0.92rem; top: 4px; left: 5px; }
   .card .pip { font-size: 1.35rem; }
-  .card .points { left: 1px; min-width: 0; font-size: 0.66rem; } /* a fanned card shows 26 px here */
+  .card .points { left: 1px; min-width: 0; font-size: 10.5px; } /* a fanned card shows 26 px here */
   .hand { padding: 12px 0 2px; min-height: 92px; }
   .hand .card { margin-left: -26px; }
   /* Seven to a row, so the thirteen cards take two rows on the narrowest phone too. */
@@ -1031,6 +1031,22 @@ body.conn-lost #hand, body.conn-lost #panel { opacity: 0.45; pointer-events: non
 .guide-offer p { margin: 0; flex: 1 1 16rem; }
 .guide-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .guide-done { margin-top: 10px; }
+.points-key { order: 1; margin: 0; font-size: 0.72rem; font-weight: 600; text-align: center; color: var(--text); }
+.ask { margin: 4px 0 12px; padding: 10px 12px; background: var(--paper-2); border: var(--line) solid var(--ink); border-radius: 12px; }
+.ask p { margin: 0 0 8px; }
+.ask-hand { display: flex; margin-bottom: 10px; }
+.ask-hand .card.small { width: 44px; height: 60px; margin-left: -24.5px; }
+.ask-hand .card.small .corner { top: 4px; left: 3px; font-size: 13px; }
+@media (min-width: 480px) { .ask-hand .card.small { margin-left: -19px; } }
+.ask-hand .card.small:first-child { margin-left: 0; }
+.ask-hand .card.small .points { left: 0; min-width: 0; font-size: 9.5px; }
+.ask-trick { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 8px; font-weight: 600; }
+.ask-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.ask-options button { padding: 4px 12px; background: #fff; }
+.ask-options button.right { background: var(--amber); opacity: 1; }
+.ask .ask-answer { margin: 8px 0 0; }
+.ask .ask-answer:empty { display: none; }
+.ask .link { color: var(--text); min-height: 44px; }
 
 /* ---------- practice hands and the ready card ---------- */
 .practice-bar { margin: 0; text-align: center; font-size: 0.85rem; font-weight: 600; color: var(--text); }
@@ -1050,9 +1066,15 @@ body.conn-lost #hand, body.conn-lost #panel { opacity: 0.45; pointer-events: non
   /* The coach line takes the status line's place: it says more, and adds almost no height. */
   .centre:has(#coach:not([hidden])) .status { display: none; }
   .practice-bar { margin-top: 0; font-size: 0.78rem; }
+  /* Choosing where to start: nothing is played yet, so the empty trick gives its room to your hand. */
+  .guide-offer:not([hidden]) ~ .layout .centre { min-height: 0; }
+  .guide-offer:not([hidden]) ~ .layout .trick { height: 50px; }
   /* Everyone holds 13 cards while bidding, so the fans of backs say nothing (nor while calling a partner): give the room to your hand. */
   .table:has(#bid-grid, #partner-cards) .fan { display: none; }
   .table:has(#bid-grid, #partner-cards) .hand { padding-top: 6px; min-height: 0; }
+  /* Your last bid beside your name, which leaves the line that explains the points. */
+  .table:has(#bid-grid) .seat-south { display: flex; align-items: center; justify-content: center; gap: 10px; }
+  .table:has(#bid-grid) .seat-south .seat-bid { margin: 0; }
   .bid-btn { min-height: 40px; }
 }
 

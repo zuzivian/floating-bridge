@@ -127,9 +127,10 @@ function explainMove(view, seat, a, names) {
     const limit = bidLimit(view);
     if (a.type === 'bid') {
       const strain = a.bid.slice(1);
+      const top = limit === a.bid ? 'and go no higher' : `and go no higher than ${bidName(limit)}`;
+      if (view.auction?.some((x) => x.player === seat && x.bid)) return line(`${names[view.declarer]} has bid over you, with ${bidName(view.highBid)}, so bid ${bidName(a.bid)}, ${top}.`, 'bid');
       const has = strain === 'NT' ? `${pts} points spread across the suits` : `${pts} points and ${count(hand, strain)} ${strainName(strain)}`;
-      if (limit === a.bid) return line(`You have ${has}, so bid ${bidName(a.bid)}, and go no higher.`, 'bid');
-      return line(`You have ${has}, so bid ${bidName(a.bid)}, and go no higher than ${limit[0]}.`, 'bid');
+      return line(`You have ${has}, so bid ${bidName(a.bid)}, ${top}.`, 'bid');
     }
     if (limit) return line(`Your hand is worth ${bidName(limit)} at most, and the bidding is at ${bidName(view.highBid)}, so stop here and pass.`, 'pass');
     if (pts < OPENING_POINTS) return line(`You have ${pts} points, and a bid usually needs about ${OPENING_POINTS}, so pass.`, 'pass');
@@ -144,14 +145,13 @@ function explainMove(view, seat, a, names) {
     const suit = SUIT_WORD[suitOf(card)];
     if (why === 'last') return line(`The ${name} is your last card.`);
     if (!view.trick.length) {
-      const unbroken = "Trumps can't be led until broken (none played yet)";
+      const unbroken = "Trumps can't be led until one has been played";
       if (why === 'only') return line(`${unbroken}, and the ${name} is your only other card.`, 'lead');
       if (why === 'master') return line(`${whyHighest(view, card)}: a strong card to lead.`, 'lead');
       if (why === 'toward') return line(`Your partner has the ${cardName(view.partnerCard)}, so lead a low ${suit}, the ${name}, for them to win.`, 'lead');
       if (why === 'drawTrumps') {
-        const seen = new Set([...view.tricks.flatMap((t) => t.cards.map((c) => c.card)), ...hand]);
-        const out = RANKS.filter((r) => !seen.has(r + view.trump)).length;
-        return line(`${view.config.trumpMustBeBroken ? "Trumps are broken, so you can lead them" : 'You can lead trumps'}: play the ${name} to draw out the ${out} other${out === 1 ? '' : 's'}.`, 'lead');
+        const why = view.config.trumpMustBeBroken ? 'Trumps are "broken" (one has been played), so lead' : 'Lead';
+return line(`${why} the ${name}: others with a trump must spend one.`, 'lead');
       }
       if (why === 'singleton') return line(`The ${name} is your only ${suit}, so lead it now and you can trump ${suit}s later.`, 'lead');
       if (why === 'sequence') {

@@ -2,8 +2,13 @@
 // coach's own moves, under the standard rules.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
-import { LESSONS, lessonState, lessonLabel, lessonNow } from '../web/lessons.js';
+import { LESSONS, lessonState, lessonLabel, lessonNow, COURSE } from '../web/lessons.js';
+import { bidLimit, OPENING_POINTS } from '../web/coach.js';
+import { botAction } from '../engine/bots.js';
+import { legalPlays, DEFAULT_CONFIG } from '../engine/rules.js';
+import { handPoints, bidName } from '../engine/cards.js';
 import { replay } from './helpers/replay.js';
 
 const plainBid = (s) => s.events.filter((e) => e.type === 'bid' && e.player === 0).length;
@@ -55,19 +60,20 @@ describe('lessons', () => {
     const intro = LESSONS[0].intro.join(' ');
     assert.match(intro, /trick is one card from each player/);
     assert.match(intro, /trumps, the suit that beats the others/);
-    assert.match(intro, /points: ace 4, king 3, queen 2, jack 1/);
+assert.match(intro, /numbers on your cards add up to your hand’s points/); // the count itself is explained beside them (index.html, points-key)
     // The holder of the called card knows from the start, so "nobody knows" was wrong.
     assert.doesNotMatch(LESSONS[1].intro.join(' '), /nobody knows/i);
   });
 
   test('the label above the table says what is happening, not only what the lesson is called', () => {
     assert.deepEqual(['bidding', 'partner', 'play', 'done'].map((p) => lessonNow(0, p)), ['Lesson 1 of 3 · Bidding', 'Lesson 1 of 3 · Calling a partner', 'Lesson 1 of 3 · Card play', 'Lesson 1 of 3 · Card play']);
+    assert.equal(lessonNow(2, 'partner', false), 'Lesson 3 of 3 · Card play', 'someone else calling a partner is not your task');
   });
 
   test('"trumps are broken" is explained in lesson 1, before lesson 2 stops you leading one', () => {
     const { lines } = replay(LESSONS[0].seed, LESSONS[0].dealer);
-    const not = lines.findIndex((t) => /can't be led until broken \(none played yet\)/.test(t));
-    const now = lines.findIndex((t) => /^Trumps are broken, so you can lead them/.test(t));
+    const not = lines.findIndex((t) => /can't be led until one has been played/.test(t));
+    const now = lines.findIndex((t) => /^Trumps are "broken" \(one has been played\), so lead/.test(t));
     assert.ok(not >= 0 && now > not, lines.join('\n'));
   });
 
@@ -81,10 +87,55 @@ describe('lessons', () => {
   });
 });
 
-import { menuLabel as _menuLabel } from '../web/lessons.js';
-test('menuLabel follows progress', () => {
-  assert.equal(_menuLabel(0), 'Learn in 3 hands');
-  assert.equal(_menuLabel(1), 'Continue lessons (1 of 3 done)');
-  assert.equal(_menuLabel(2), 'Continue lessons (2 of 3 done)');
-  assert.equal(_menuLabel(3), 'Replay the lessons');
+test('the course has one name, first time or again', () => {
+  const page = readFileSync(new URL('../web/index.html', import.meta.url), 'utf8') + readFileSync(new URL('../web/app.js', import.meta.url), 'utf8');
+  assert.equal(COURSE, 'Learn in 3 hands');
+  assert.doesNotMatch(page, /Replay the lessons|Continue lessons|guided hand<|Play a guided hand/);
+});
+
+describe('the questions after each lesson', () => {
+  const table = { you: 0, turn: 0, highBid: null, auction: [], events: [], trick: [], tricks: [], partner: null, partnerCard: null, config: { ...DEFAULT_CONFIG } };
+  const [open, call, play] = LESSONS.map((l) => l.ask);
+
+  test('each lesson ends with a decision, and only its answer explains', () => {
+    for (const l of LESSONS) {
+      assert.ok(l.ask.length >= 1);
+      for (const q of l.ask) {
+        assert.ok(q.options[q.right] && q.options.length >= 2);
+        assert.ok(q.q.length <= 90 && q.why.length <= 90, `${q.q} ${q.why}`);
+        assert.match(q.why, /^[^.!?]+\.$/, 'one reason');
+      }
+      const hand = l.ask[0].hand;
+      assert.equal(new Set(hand).size, hand.length);
+    }
+    assert.ok(!/points|about 10/.test(open[0].q), 'no hint in the question');
+  });
+
+  test('would you open: the engine opens it, with the count the answer gives', () => {
+    const view = { ...table, phase: 'bidding', hand: open[0].hand };
+    assert.equal(view.hand.length, 13);
+    assert.deepEqual(botAction(view), { type: 'bid', player: 0, bid: '1S' });
+    assert.equal(open[0].options[open[0].right], 'Yes, bid 1 spade');
+    assert.ok(open[0].why.includes(`${handPoints(view.hand)} points`) && open[0].why.includes(`about ${OPENING_POINTS}`));
+  });
+
+  test('how high: where the hint itself would stop', () => {
+    assert.equal(bidName(bidLimit({ ...table, phase: 'bidding', hand: open[0].hand })), open[1].options[open[1].right]);
+  });
+
+  test('which card to call: the one the engine calls, and the others are worse', () => {
+    const q = call[0];
+    const view = { ...table, phase: 'partner', declarer: 0, contract: { bid: '2H', strain: 'H', level: 2 }, trump: 'H', hand: q.hand };
+    assert.equal(q.hand.length, 13);
+    assert.equal(botAction(view).card, q.options[q.right]);
+    for (const c of q.options) assert.ok(!q.hand.includes(c), `${c} could be called`);
+  });
+
+  test('which card to play: every option is legal, and the engine keeps the ace', () => {
+    const q = play[0];
+    const seats = { West: 1, North: 2, East: 3 };
+    const view = { ...table, phase: 'play', trump: 'S', trumpBroken: true, declarer: 1, partner: 3, partnerCard: 'AS', contract: { bid: '2S', strain: 'S', level: 2 }, hand: q.hand, trick: q.trick.map(([who, card]) => ({ player: seats[who], card })) };
+    for (const c of q.options) assert.ok(legalPlays(view, 0).includes(c));
+    assert.equal(botAction(view).card, q.options[q.right]);
+  });
 });
