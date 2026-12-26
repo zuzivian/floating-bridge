@@ -39,6 +39,35 @@ describe('static site build (Vercel)', () => {
     }
   });
 
+  // Follow Vercel's own rules for a request: a trailingSlash setting redirects first, then `redirects`. With
+  // trailingSlash false, /web/ went to /web, which our redirect sent back to /web/, for ever. A browser with
+  // an old saved copy never noticed, but new visitors got nothing and no update could install.
+  function visit(path, cfg = vercel) {
+    for (let hops = 0; hops < 10; hops++) {
+      let to = null;
+      if (cfg.trailingSlash === false && path !== '/' && path.endsWith('/')) to = path.slice(0, -1);
+      else if (cfg.trailingSlash === true && !path.endsWith('/') && !posix.extname(path)) to = `${path}/`;
+      else to = cfg.redirects.find((r) => r.source === path)?.destination ?? null;
+      if (to === null) return path;
+      path = to;
+    }
+    return 'loop';
+  }
+
+  test('every way in, and every file the worker installs, arrives without a redirect loop', () => {
+    assert.equal(visit('/'), '/web/');
+    assert.equal(visit('/web'), '/web/');
+    assert.equal(visit('/web/'), '/web/');
+    assert.equal(visit('/ladder'), '/web/ladder.html');
+    assert.equal(visit('/web/', { ...vercel, trailingSlash: false }), 'loop', 'the check sees the loop we had');
+    const sw = readFileSync(join(root, 'web/sw.js'), 'utf8');
+    const assets = JSON.parse(sw.match(/const ASSETS = (\[[\s\S]*?\]);/)[1].replace(/'/g, '"').replace(/,\s*\]/, ']'));
+    for (const a of [...assets, 'sw.js']) {
+      const path = posix.join('/web/', a);
+      assert.equal(visit(path), path, `${path} is served directly`);
+    }
+  });
+
   test('nothing else: no server, tests, scripts, notes or config', () => {
     const extra = files.filter((f) => !(f === 'index.html' || f.startsWith('web/') || f.startsWith('engine/')));
     assert.deepEqual(extra, []);
