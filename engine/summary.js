@@ -66,6 +66,22 @@ export function partnerLabel(view, me, nameOf) {
   return name.length <= 7 ? `${name}'s partner` : "Declarer's partner";
 }
 
+/**
+ * The word on a seat during the play that says whose side it's on, for the player at `me`, or null:
+ *   { kind: 'partner', text }  the declarer's partner, once this player may know (see partnerLabel)
+ *   { kind: 'side', text }     your fellow defender, known at the same moment
+ *   { kind: 'unknown', text }  not known to you yet
+ * It reads only the player's own view, so it can't give a hidden partner away. The declarer has their own
+ * label, and your own seat needs none unless you're the partner. Watchers have no side.
+ */
+export function sideLabel(view, me, seat, nameOf) {
+  if (!view || (view.phase !== 'play' && view.phase !== 'done') || seat === view.declarer) return null;
+  if (seat === view.partner) return { kind: 'partner', text: partnerLabel(view, me, nameOf) };
+  if (me === null || seat === me) return null;
+  if (view.partner === null || view.partner === undefined) return { kind: 'unknown', text: 'Side unknown' };
+  return me !== view.declarer && me !== view.partner ? { kind: 'side', text: 'Your side' } : null;
+}
+
 /** One seat's role, shown once: 'declarer' | 'partner' | null (during bidding, nobody has a role yet). */
 export function seatRole(view, seat) {
   if (!view || view.phase === 'bidding') return null;

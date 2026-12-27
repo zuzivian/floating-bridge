@@ -277,7 +277,10 @@ kbd {
   color: #fff;
 }
 /* "West's partner" is a phrase, not a badge: ordinary letters, so it fits a phone's seat. */
-.role-partner { text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.role-partner, .role-side, .role-unknown { text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.role-side { background: #3f6b52; }
+.role-partner.with-declarer { background: var(--terra); } /* the declarer's colour: the same side */
+.role-unknown { background: transparent; color: var(--text); border-style: dashed; }
 .role-declarer { background: var(--terra); }
 .role-partner { background: #3f6b52; }
 .dealer {
@@ -748,7 +751,7 @@ body.four-colour .card.suit-D, body.four-colour .bid.strain-D, body.four-colour 
   .role { font-size: 0.6rem; letter-spacing: 0.02em; padding: 0 5px; }
   .dealer { width: 18px; height: 18px; font-size: 0.64rem; }
   /* "West's partner" takes the whole line; who dealt only mattered for the bidding, which is over. */
-  .seat-name:has(.role-partner) .dealer { display: none; }
+  .seat-name:has(.role-partner, .role-side, .role-unknown) .dealer { display: none; }
   .pips { margin-top: 2px; }
   .seat-south { width: auto; min-width: 140px; }
   .fan { height: 26px; }
@@ -765,6 +768,12 @@ body.four-colour .card.suit-D, body.four-colour .bid.strain-D, body.four-colour 
   /* Seven to a row, so the thirteen cards take two rows on the narrowest phone too. */
   .partner-cards { display: grid; grid-template-columns: repeat(7, 1fr); }
   .card.small { width: 100%; height: 56px; }
+}
+
+/* Every seat can carry a side label from the first card on: two pixels less padding keeps your hand on a
+   small phone's screen. */
+@media (max-width: 600px) and (max-height: 720px) {
+  .seat { padding: 3px 4px 4px; }
 }
 
 /* ---------- phones held sideways, and other short screens ---------- */
