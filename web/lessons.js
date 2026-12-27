@@ -17,8 +17,8 @@ export const LESSONS = Object.freeze([
     dealer: GUIDED.dealer,
     intro: [
       'A trick is one card from each player, and the best card wins it. The highest bidder picks trumps, the suit that beats the others.',
-      'A bid is a number and a suit: 1♥ means your side will take at least 7 of the 13 tricks (6 + 1), with hearts as trumps.',
-      'Bid your longest, strongest suit. The numbers on your cards add up to your hand’s points.',
+      'A bid of 1♥ means your side will take at least 7 of the 13 tricks (6 + 1), with hearts as trumps. Bid your longest, strongest suit.',
+      'Points: ace 4, king 3, queen 2, jack 1. A suit longer than four adds 1 for each extra card. About 10 is enough to open.',
     ],
     done: 'You won the auction, so you picked trumps and played to make your bid.',
     // Then the player decides, with no hint first. Every answer is the hint's own (test/lessons.test.js).
@@ -28,7 +28,7 @@ export const LESSONS = Object.freeze([
         hand: ['KS', 'QS', 'TS', '8S', '4S', 'AH', '6H', 'QD', '7D', '3D', 'JC', '5C', '2C'],
         options: ['Yes, bid 1 spade', 'No, pass'],
         right: 0,
-        why: 'It has 13 points, and about 10 is enough.',
+        why: 'It has 13 points, 12 in high cards and 1 for the fifth spade, and about 10 is enough.',
       },
       {
         q: 'Others bid over you. How high would you go?',

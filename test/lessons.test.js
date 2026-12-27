@@ -60,7 +60,7 @@ describe('lessons', () => {
     const intro = LESSONS[0].intro.join(' ');
     assert.match(intro, /trick is one card from each player/);
     assert.match(intro, /trumps, the suit that beats the others/);
-assert.match(intro, /numbers on your cards add up to your hand’s points/); // the count itself is explained beside them (index.html, points-key)
+    assert.match(intro, /ace 4, king 3, queen 2, jack 1\. A suit longer than four adds 1 for each extra card/, 'before the first +1 shows on a card');
     // The holder of the called card knows from the start, so "nobody knows" was wrong.
     assert.doesNotMatch(LESSONS[1].intro.join(' '), /nobody knows/i);
   });
@@ -138,4 +138,20 @@ describe('the questions after each lesson', () => {
     for (const c of q.options) assert.ok(legalPlays(view, 0).includes(c));
     assert.equal(botAction(view).card, q.options[q.right]);
   });
+});
+
+test('one opening rule everywhere: every text that gives a number gives the one the hint opens on', () => {
+  const read = (f) => readFileSync(new URL(`../web/${f}`, import.meta.url), 'utf8');
+  const said = ['index.html', 'lessons.js', 'coach.js', 'practice.js', 'app.js'].flatMap((f) =>
+    [...read(f).matchAll(/about (\d+|\$\{OPENING_POINTS\})(?= (?:to open|is enough))/gi)].map((m) => [f, m[1]]),
+  );
+  for (const [f, n] of said) assert.ok(n === '${OPENING_POINTS}' || Number(n) === OPENING_POINTS, `${f} says about ${n}`);
+  assert.deepEqual([...new Set(said.map(([f]) => f))].sort(), ['coach.js', 'index.html', 'lessons.js']);
+  for (const f of ['index.html', 'lessons.js', 'coach.js']) assert.doesNotMatch(read(f), /\d\+ points|\d+ or more points/);
+});
+
+test("the first answer's 13 points add up for someone who counted only the high cards", () => {
+  const { hand, why } = LESSONS[0].ask[0];
+  const high = hand.reduce((n, c) => n + ({ A: 4, K: 3, Q: 2, J: 1 }[c[0]] || 0), 0);
+  assert.ok(why.includes(`${handPoints(hand)} points, ${high} in high cards and ${handPoints(hand) - high} for the fifth spade`));
 });

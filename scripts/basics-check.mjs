@@ -140,19 +140,25 @@ async function defending(width, height) {
   await p.goto(base);
   await p.evaluate(() => document.querySelector('#btn-guide').click());
   await p.click('#btn-lesson-start');
+  let before = '';
   for (let i = 0; i < 400 && !(await p.locator('.role-partner').count()); i++) {
+    if (!before && (await p.locator('.role-unknown').count())) before = await p.evaluate(() => [...document.querySelectorAll('.role-unknown')].map((n) => `${n.closest('.seat').querySelector('.who').textContent}: ${n.textContent}`).sort().join(', '));
     if (await p.isVisible('#coach')) {
       await p.keyboard.press('i');
       await p.keyboard.press('Enter');
     }
     await p.waitForTimeout(100);
   }
-  const m = await p.evaluate(() => {
-    const n = document.querySelector('.role-partner');
-    const [a, b] = [n, n?.closest('.seat')].map((x) => x?.getBoundingClientRect());
-    return { text: n?.textContent, seat: n?.closest('.seat').querySelector('.who').textContent, fits: !!n && a.left >= b.left && a.right <= b.right };
-  });
-  ok(m.text === "West's partner" && m.seat === 'East' && m.fits, `${width}x${height}: whose partner: ${JSON.stringify(m)}`);
+  ok(before === 'East: Side unknown, North: Side unknown', `${width}x${height}: before that, plainly unknown: ${before}`);
+  const m = await p.evaluate(() =>
+    [...document.querySelectorAll('.seat')].flatMap((seat) => [...seat.querySelectorAll('.role')].map((n) => {
+      const [a, b] = [n, seat].map((x) => x.getBoundingClientRect());
+      return `${seat.querySelector('.who').textContent}: ${n.textContent}${a.left >= b.left && a.right <= b.right ? '' : ' (does not fit)'}`;
+    })).sort().join(', '),
+  );
+  const colour = await p.evaluate(() => Object.fromEntries(['declarer', 'partner', 'side'].map((k) => [k, getComputedStyle(document.querySelector(`.role-${k}`)).backgroundColor])));
+  ok(colour.partner === colour.declarer && colour.side !== colour.declarer, `${width}x${height}: colour goes by side: ${JSON.stringify(colour)}`);
+  ok(m === "East: West's partner, North: Your side, West: Declarer", `${width}x${height}: the sides, once known: ${m}`);
 }
 
 async function online() {

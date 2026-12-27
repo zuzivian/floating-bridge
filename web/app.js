@@ -20,7 +20,7 @@ import {
 import { botAction } from '../engine/bots.js';
 import { needsHandoff, nextViewer, humanSeats } from '../engine/hotseat.js';
 import { SUIT_SYMBOL, rankOf, suitOf, cardLabel, cardName, bidName, strainName, handPoints, RANKS } from '../engine/cards.js';
-import { contractProgress, statusItems, seatRole, handRecap, othersRatingChanges, bidLevels, partnerLabel } from '../engine/summary.js';
+import { contractProgress, statusItems, seatRole, handRecap, othersRatingChanges, bidLevels, sideLabel } from '../engine/summary.js';
 import { newMatch, recordHand, matchOver, matchWinners, standings, cleanMatchLength } from '../engine/match.js';
 import { tidyName, isBlockedName, FALLBACK_NAME } from '../engine/names.js';
 import { PROVISIONAL_GAMES, WEEKLY_MIN_HANDS } from '../engine/rating.js';
@@ -1169,7 +1169,8 @@ function renderSeats(v) {
     const lastBid = v?.phase === 'bidding' ? v.auction.findLast((a) => a.player === p) : null;
     const canSit = ui.mode === 'online' && ui.me === null && ui.roster && isFree(ui.roster[p]);
     const active = !!v && v.turn === p && v.phase !== 'done';
-    const role = seatRole(v, p);
+    const declarer = seatRole(v, p) === 'declarer';
+    const side = sideLabel(v, ui.me, p, nameOf);
     const bot = isBotSeat(p);
     const tricks = v && (v.phase === 'play' || v.phase === 'done') ? v.tricksWon[p] : null;
     const cards = v && p !== ui.me ? v.handCounts[p] : null;
@@ -1179,7 +1180,7 @@ function renderSeats(v) {
     node.classList.toggle('is-me', p === ui.me);
     if (active) node.setAttribute('aria-current', 'true');
     else node.removeAttribute('aria-current');
-    const facts = [bot ? 'bot' : '', role === 'partner' ? partnerLabel(v, ui.me, nameOf) : role, v?.dealer === p ? 'dealer' : '', tricks !== null ? plural(tricks, 'trick') : '', cards !== null ? plural(cards, 'card') : '']
+    const facts = [bot ? 'bot' : '', declarer ? 'declarer' : side?.text ?? '', v?.dealer === p ? 'dealer' : '', tricks !== null ? plural(tricks, 'trick') : '', cards !== null ? plural(cards, 'card') : '']
       .filter(Boolean)
       .join(', ');
     node.replaceChildren(
@@ -1192,7 +1193,8 @@ function renderSeats(v) {
           ? el('span', { class: 'rating', title: 'Rating' }, el('span', { class: 'sr-only' }, ', rating '), ratingText(ui.roster[p].rating))
           : '',
         glyph,
-        role ? el('span', { class: `role role-${role}`, 'aria-hidden': 'true' }, role === 'declarer' ? 'Declarer' : partnerLabel(v, ui.me, nameOf)) : '',
+        declarer ? el('span', { class: 'role role-declarer', 'aria-hidden': 'true' }, 'Declarer') : '',
+        side ? el('span', { class: `role role-${side.kind}${side.kind === 'partner' && v.declarer !== ui.me ? ' with-declarer' : ''}`, 'aria-hidden': 'true' }, side.text) : '',
         v?.dealer === p ? el('span', { class: 'dealer', title: 'Dealer', 'aria-hidden': 'true' }, 'D') : '',
         ui.roster?.[p]?.human && !ui.roster[p].connected ? el('span', { class: 'tag tag-away', 'data-away': String(p), title: awayTitle(p) }, awayText(p)) : '',
         ui.roster?.[p]?.idle && ui.roster[p].connected ? el('span', { class: 'tag tag-away', title: 'Timed out twice: the bot plays until they are back' }, 'Away · bot') : '',

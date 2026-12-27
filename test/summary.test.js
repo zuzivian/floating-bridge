@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 import { newGame, applyAction, playerView, ALL_BIDS } from '../engine/rules.js';
 import { botAction } from '../engine/bots.js';
-import { contractProgress, statusItems, seatRole, handRecap, bidLevels, partnerLabel } from '../engine/summary.js';
+import { contractProgress, statusItems, seatRole, handRecap, bidLevels, partnerLabel, sideLabel } from '../engine/summary.js';
 
 /** Let bots play from the start until `stop(state)` is true. */
 function playUntil(stop, { seed = 'summary-1', config = { washRule: 'off' } } = {}) {
@@ -229,5 +229,52 @@ describe('partnerLabel', () => {
       }
     }
     assert.ok(hidden > 0);
+  });
+});
+
+describe('sideLabel', () => {
+  const nameOf = (i) => ['South', 'West', 'North', 'East'][i];
+  const text = (view, me, seat) => sideLabel(view, me, seat, nameOf)?.text ?? null;
+
+  test("defending: the other side's partner and your fellow defender are named together, not before", () => {
+    const view = { phase: 'play', declarer: 1, partner: null };
+    assert.deepEqual([0, 1, 2, 3].map((q) => text(view, 0, q)), [null, null, 'Side unknown', 'Side unknown']);
+    assert.deepEqual([0, 1, 2, 3].map((q) => text({ ...view, partner: 3 }, 0, q)), [null, null, 'Your side', "West's partner"]);
+  });
+
+  test('declaring, being the partner, playing alone, watching, and before the play', () => {
+    assert.deepEqual([1, 2, 3].map((q) => text({ phase: 'play', declarer: 0, partner: null }, 0, q)), ['Side unknown', 'Side unknown', 'Side unknown']);
+    assert.deepEqual([1, 2, 3].map((q) => text({ phase: 'play', declarer: 0, partner: 2 }, 0, q)), [null, 'Your partner', null]);
+    assert.deepEqual([0, 2, 3].map((q) => text({ phase: 'play', declarer: 1, partner: 0 }, 0, q)), ["West's partner", null, null]);
+    assert.deepEqual([2, 3].map((q) => text({ phase: 'play', declarer: 1, partner: 1 }, 0, q)), ['Your side', 'Your side']);
+    assert.deepEqual([0, 2, 3].map((q) => text({ phase: 'play', declarer: 1, partner: null }, null, q)), [null, null, null]);
+    assert.deepEqual([1, 2, 3].map((q) => text({ phase: 'bidding', declarer: 1, partner: null }, 0, q)), [null, null, null]);
+  });
+
+  test('over whole hands: right once it shows, and only "unknown" while the partner is hidden from you', () => {
+    let early = 0;
+    let known = 0;
+    for (let i = 0; i < 40; i++) {
+      let s = newGame({ seed: `side-${i}`, dealer: i % 4, config: { washRule: 'off' } });
+      while (s.phase !== 'done') {
+        const p = [0, 1, 2, 3].find((q) => botAction(playerView(s, q)));
+        s = applyAction(s, botAction(playerView(s, p)));
+        if (s.phase !== 'play') continue;
+        const decl = (q) => q === s.declarer || q === s.partner;
+        for (const me of [0, 1, 2, 3])
+          for (const seat of [0, 1, 2, 3]) {
+            const got = sideLabel(playerView(s, me), me, seat, nameOf);
+            if (!s.partnerRevealed && me !== s.partner) {
+              assert.ok(got === null || got.kind === 'unknown', `${got?.text} shown early`);
+              assert.equal(got === null, seat === me || seat === s.declarer, 'and the same for every hidden seat');
+              early++;
+            } else if (got) {
+              assert.equal(got.kind === 'side' ? decl(seat) === decl(me) : seat === s.partner, true);
+              known++;
+            }
+          }
+      }
+    }
+    assert.ok(early > 500 && known > 500);
   });
 });

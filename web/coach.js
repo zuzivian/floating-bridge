@@ -133,7 +133,7 @@ function explainMove(view, seat, a, names) {
       return line(`You have ${has}, so bid ${bidName(a.bid)}, ${top}.`, 'bid');
     }
     if (limit) return line(`Your hand is worth ${bidName(limit)} at most, and the bidding is at ${bidName(view.highBid)}, so stop here and pass.`, 'pass');
-    if (pts < OPENING_POINTS) return line(`You have ${pts} points, and a bid usually needs about ${OPENING_POINTS}, so pass.`, 'pass');
+    if (pts < OPENING_POINTS) return line(`You have ${pts} points, and about ${OPENING_POINTS} is enough to open, so pass.`, 'pass');
     return line(`Your ${pts} points are spread too thinly to take 7 tricks, even with a partner, so pass.`, 'pass');
   }
   if (a.type === 'callPartner') return line(`Call a card you don't hold, the ${cardName(a.card)}: whoever has it becomes your secret partner.`, 'callPartner');

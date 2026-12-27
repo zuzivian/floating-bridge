@@ -14,6 +14,7 @@ const report = process.argv.includes('--report');
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 const VIEWPORTS = [
   ['iPhone SE', 375, 667],
+  ['iPhone 14', 390, 844],
   ['iPhone 15', 393, 852],
   ['iPhone 15 Pro Max', 430, 932],
   ['iPhone SE landscape', 667, 375],
