@@ -43,8 +43,8 @@ const code = (await ana.textContent('#room-code')).trim();
 const bo = await open('Bo');
 await bo.goto(`${base}?room=${code}`);
 await sleep(300);
-await bo.fill('#online-name', 'Bo');
-await bo.click('#btn-join');
+await bo.fill('#start-name', 'Bo');
+await bo.click('#start-go');
 await sleep(900);
 const room = rooms.get(code).room;
 
@@ -60,7 +60,7 @@ room.broadcast(Date.now());
 ok(room.data.game.phase === 'done' && room.data.match.hands === room.data.match.length, 'the match is over');
 await sleep(2200); // the result card opens after the last trick's pause
 ok(await ana.isVisible('#result-dialog'), 'Ana sees the result card');
-ok((await ana.textContent('#btn-next')).trim() === 'Rematch', `the card offers a rematch: "${await ana.textContent('#btn-next')}"`);
+ok((await ana.textContent('#btn-next')).trim() === 'Play again', `the card offers a rematch: "${await ana.textContent('#btn-next')}"`);
 const hand = room.data.handNo;
 await ana.click('#btn-next');
 await sleep(500);
@@ -68,11 +68,12 @@ ok(room.data.handNo === hand, 'one vote deals nobody in');
 await bo.keyboard.press('Escape');
 await sleep(300);
 const status = await bo.textContent('[data-rematch]');
-ok(status.startsWith('Rematch? 1 of 2 ready · Ana is in'), `Bo is told: "${status}"`);
+ok(status.startsWith('Play again? 1 of 2 ready · Ana is in'), `Bo is told: "${status}"`);
 if (shots) await bo.screenshot({ path: 'docs/rematch/vote-390.png' });
 await bo.click('[data-key="rematch"]');
 await sleep(600);
 ok(room.data.handNo === hand + 1 && room.data.match.hands === 0, 'everyone said yes: a new match is dealt');
+ok(room.data.seats.map((s) => s?.name ?? '').filter(Boolean).sort().join() === 'Ana,Bo' && (await ana.textContent('#room-code')).trim() === code, 'same room, same code, same seats');
 ok((await bo.locator('[data-rematch]').count()) === 0, 'and the vote is gone');
 
 ok(errors.length === 0, `page errors: ${errors.join('; ')}`);

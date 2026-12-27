@@ -1,7 +1,7 @@
 // Browser check: the small things a new player trips over (headless Chromium).
 //   node scripts/basics-check.mjs
 // - Hint says what it means in words, online too, not only with an outline.
-// - The first screen shows your whole hand in a short window.
+// - The start screen fits a short window.
 // - Rules and display fits a phone, and closes with Done, Escape or Menu, and Menu then works at the first tap.
 // - Who won each trick is said on screen, also when you win it with the coach on, on a short screen.
 // - While you bid with the coach, the points on your cards add up to the number in its tip, and none is
@@ -33,7 +33,9 @@ async function settings() {
   const p = await open(1280, 599);
   await p.goto(base);
   const hand = await p.evaluate(() => document.querySelector('#hand').getBoundingClientRect().bottom);
-  ok((await p.isVisible('#guide-offer')) && hand <= 599, `the first screen shows your whole hand under the offer (${Math.round(hand)} of 599)`);
+  const start = await p.evaluate(() => ({ bottom: document.querySelector('#btn-guide-skip').getBoundingClientRect().bottom, tall: document.documentElement.scrollHeight }));
+  ok((await p.isVisible('#guide-offer')) && start.bottom <= 599 && start.tall <= 599, `the start screen fits without scrolling (${JSON.stringify(start)})`);
+  await p.click('#btn-guide-skip');
   const rules = async () => {
     await p.click('#btn-menu');
     await p.click('#btn-settings');
@@ -64,8 +66,8 @@ async function tricks(width, height) {
   const at = `${width}x${height}`;
   const p = await open(width, height);
   await p.goto(base);
-  const first = await p.evaluate(() => document.querySelector('#hand').getBoundingClientRect().bottom);
-  ok(first <= height, `${at}: the first screen shows your whole hand (${Math.round(first)})`);
+  const first = await p.evaluate(() => document.querySelector('#btn-guide-start').getBoundingClientRect().bottom);
+  ok(first <= height, `${at}: the start screen shows Learn without scrolling (${Math.round(first)})`);
   await p.click('#btn-guide-start');
   await p.click('#btn-lesson-start');
   await p.waitForSelector('#bid-grid');

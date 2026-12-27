@@ -51,7 +51,7 @@ ok(!!room.toJSON().seats.find((s) => s?.push), 'server stored the subscription')
 room.data.dealer = 2; // so the seat we sat in might bid first; find our seat
 const me = room.toJSON().seats.findIndex((s) => s?.push);
 room.data.dealer = (me + 2) % 4;
-await p.locator('#panel button.primary').click(); await p.waitForTimeout(600);
+await p.locator('[data-key="deal"]').click(); await p.waitForTimeout(600);
 ok(room.toJSON().game.turn === me && posts.length === 0, 'no push while the game is on screen');
 await p.evaluate(() => window.__setHidden(true)); await p.waitForTimeout(600);
 ok(posts.length === 1 && posts[0] === fakeSub.endpoint, 'one push after hiding on my turn');

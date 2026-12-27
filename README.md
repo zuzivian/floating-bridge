@@ -2,7 +2,12 @@
 
 Singaporean (floating) bridge in the browser. Four players, a 52-card deck, a secret partner.
 
-**Status:** live at bridge.natwong.dev. A tested rules engine; a local table against three bots, or 2–4 people on one device; and online rooms. Share a 5-letter code, or use "Find a game" to be matched by rating; bots fill empty seats. Online play adds:
+**Status:** live at bridge.natwong.dev. A tested rules engine; online rooms; and, as a backup, a local table against three bots or 2–4 people on one device.
+
+**Play with friends** is the way in: one tap makes a room, the table shows its code, a Share button and a QR code, and the hand deals itself 5 seconds after the fourth person sits (anyone seated can tap Wait). A friend opens the link (or types the code) and is seated. With two or three, "Start with bots" fills the seats. "Find a game" (Menu) matches by rating instead. Online play adds:
+
+<img src="docs/start/start-375.png" width="180" alt="Start screen"> <img src="docs/start/waiting-375.png" width="180" alt="Waiting room with code, Share and QR code"> <img src="docs/start/countdown-375.png" width="180" alt="Countdown to the deal">
+
 - Elo-style ratings: no accounts, one anonymous ID per device. The result card explains each change.
 - An opt-in leaderboard (all time and this week), with Report.
 - Your own stats in My profile, kept on your device only.
@@ -19,7 +24,7 @@ Needs Node 22+. No install step, no dependencies.
 npm start          # http://localhost:8080/ — local play plus online rooms (in memory)
 ```
 
-Open <http://localhost:8080/>. New to the game? The first visit offers a guided hand with a tip at every move (also under *Menu → Play a guided hand*). To share one device between 2–4 people, pick **People at this device** under *Menu → Rules and display*. Choose **Menu → Play online** to create a room, then open the invite link in another browser
+Open <http://localhost:8080/>. New to the game? Tap **Learn** on the start screen for three guided hands (also under *Menu → Learn in 3 hands*). To share one device between 2–4 people, pick **People at this device** under *Menu → Rules and display*. Tap **Play with friends**, then open the invite link in another browser
 to play each other. (Opening `web/index.html` straight from disk won't work because browsers block ES modules on `file://`.)
 
 Production hosting of rooms (Cloudflare Workers + Durable Objects) is in [DEPLOY.md](DEPLOY.md).
@@ -55,14 +60,15 @@ There is no official rulebook for this game, so these are all house rules. The d
 | Declarer may call their own card and play alone | off |
 | Scoring: hands won / points (1, 2, 4 … 64 by bid level; undertricks on the same scale) | hands won |
 | Match length: 4 hands / 8 hands / a running tally | 4 hands |
-| Time per move, online: 45 / 30 / 90 seconds / no limit (quick tables always 45). When it runs out the bot makes that move, labelled "timed out" | 45 seconds |
+| Time per move, online: 20 / 30 / 45 / 90 seconds / no limit (quick tables always 20). It starts once a finished trick has shown; the last 5 seconds turn red. When it runs out the bot makes that move, labelled "timed out" | 20 seconds |
 
 ## Layout
 
 ```
 engine/   rules.js (pure rules engine), cards.js, rng.js, bots.js, match.js, rating.js (Elo maths),
           matchmaking.js, names.js (name moderation), reactions.js, table.js (table timings), hotseat.js, summary.js
-web/      index.html, style.css, app.js (table UI, local + online), profile.js (history and stats),
+web/      index.html, style.css, app.js (table UI, local + online), start.js + start.css (start screen,
+          waiting room, countdown), qr.js (the invite QR code), profile.js (history and stats),
           autosit.js, coach.js (the coach and guided hand), practice.js, install.js, sw.js (offline),
           config.js (room server URL)
 server/   room.js (online room logic), ratings.js (ratings, leaderboard, reports), lobby.js,
@@ -71,7 +77,8 @@ server/   room.js (online room logic), ratings.js (ratings, leaderboard, reports
 test/     node:test suites; source-guard.test.js also checks every script parses
 scripts/  browser checks (e2e-online, keyboard, offline, online, invite, lobby, board, push,
           reactions, clock, rematch, guide, layout, contrast,
-          table: four people and a whole match; rooms: switching, slow links, house rules), bot tools (bot-tourney, bot-ab, calibrate-ratings)
+          table: four people and a whole match; friends: taps from
+          opening the site to the first deal; rooms: switching, slow links, house rules), bot tools (bot-tourney, bot-ab, calibrate-ratings)
 docs/     multiplayer-design.md, IPHONE-CHECKLIST.md, screenshots from the browser checks
 legacy/   the original 2019 Expo prototype, kept for reference
 ```

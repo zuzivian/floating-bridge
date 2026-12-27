@@ -34,10 +34,13 @@ import { PRACTICE_KEY, READY_SEEN_KEY, practiceState, practiceLabel, readyLines 
 import { shouldAutoSit, chooseSeat, afterSeatTaken, isFree, joinedText, LOST_SEAT_TEXT } from './autosit.js';
 import { HISTORY_KEY, readHistory, addHand, summarize, sparkline, whyText, notRatedText, stats, countText, roleIn, botPlayedFor } from './profile.js';
 import { ROOM_SERVER_URL } from './config.js';
+import * as start from './start.js';
 import { shouldShowInstallHint, shouldKeepAwake, watchForUpdate } from './install.js';
 
 const BOT_DELAY = 650;
 const TRICK_PAUSE = 1300;
+const OLD_SERVER_SECS = 45; // a room server that doesn't say its time per move gives this
+const WARN_MS = 5000; // the clock's last seconds: a clear warning
 const LOCAL_NAMES = ['You', 'West', 'North', 'East'];
 const CODE_RE = /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{5}$/;
 
@@ -141,7 +144,10 @@ function nameOf(seat) {
 
 function send(action) {
   dismissGuideOffer(); // playing a move of your own is choosing to just play
-  if (ui.mode === 'local') return localAct(action);
+  if (ui.mode === 'local') {
+    local.acted = true; // a hand worth keeping (see saveLocal)
+    return localAct(action);
+  }
   // One move at a time: on a slow connection a second, impatient tap could otherwise land as the lead to
   // the next trick. If no answer comes at all, the socket may be dead: check it.
   if (online.sending) return;
@@ -231,6 +237,28 @@ function turnCue() {
   cue.played = (cue.played || 0) + 1; // for the browser checks
 }
 
+/** The last five seconds of your own clock: three short low beeps (and a buzz), if turn cues are on. */
+function warnCue() {
+  if (!prefs.turnCue || document.hidden) return;
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) navigator.vibrate?.([60, 60, 60]);
+  cue.warned = (cue.warned || 0) + 1;
+  const ctx = cue.ctx;
+  if (!ctx || ctx.state !== 'running') return;
+  const t = ctx.currentTime;
+  for (let i = 0; i < 3; i++) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.frequency.value = 440;
+    gain.gain.setValueAtTime(0.0001, t + i * 0.16);
+    gain.gain.exponentialRampToValueAtTime(0.14, t + i * 0.16 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.16 + 0.1);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(t + i * 0.16);
+    osc.stop(t + i * 0.16 + 0.12);
+  }
+}
+
 // ---------- local mode ----------
 
 const local = { state: null, dealer: 3, timer: null, humans: [0], handoffTimer: null };
@@ -265,7 +293,7 @@ for (const sel of Object.values(RULE_FIELDS)) $(sel).addEventListener('change', 
 function syncRoomRules(m) {
   if (m.handNo !== roomRules.handNo) roomRules.changed = false; // dealt: the changes went in, or someone else dealt first
   roomRules.handNo = m.handNo;
-  if (!roomRules.changed) writeConfig({ turnSecs: TURN_SECS_DEFAULT, ...m.config, matchLength: m.match?.length });
+  if (!roomRules.changed) writeConfig({ ...m.config, turnSecs: m.table?.turnSecs ?? m.config?.turnSecs ?? OLD_SERVER_SECS, matchLength: m.match?.length });
 }
 /** Deal the next hand in a room. */
 const dealOnline = () => online.send({ t: 'start', ...(roomRules.changed ? { config: readConfig() } : {}) });
@@ -293,6 +321,7 @@ function startLocalHand(opts = {}) {
   // The guided hand is dealt under the standard rules, so its teaching moments come up as planned.
   local.state = newGame({ seed, dealer: local.dealer, config: opts.rules ?? rules });
   local.humans = opts.humans ?? humanSeats($('#opt-humans').value);
+  local.acted = false;
   ui.showLastTrick = false;
   ui.message = '';
   ui.view = null;
@@ -307,6 +336,43 @@ function startLocalHand(opts = {}) {
     ui.me = 0;
     setView(playerView(local.state, 0));
   }
+  render();
+  scheduleLocal();
+}
+
+// ---------- a bot hand in progress is kept, so the start screen can offer it again ----------
+
+/** Worth keeping: you've made a move in this hand, or the match is under way. Lessons aren't kept. */
+const handInProgress = () => !ui.guided && !!local.state && (local.acted || (local.match?.hands ?? 0) > 0) && !local.match?.over && !matchOver(local.match ?? newMatch(0));
+
+function saveLocal() {
+  if (ui.mode !== 'local' || !handInProgress()) return;
+  store.set(start.HAND_KEY, JSON.stringify({ state: local.state, match: local.match, dealer: local.dealer, humans: local.humans }));
+}
+
+/** "Continue": the hand still in this page, or the one saved on this device. */
+function continueLocal() {
+  const saved = handInProgress() || ui.guided ? null : start.savedHand();
+  if (saved) {
+    local.match = saved.match;
+    syncMatch(local.match);
+    local.state = saved.state;
+    local.dealer = saved.dealer;
+    local.humans = saved.humans;
+    local.acted = true;
+    ui.view = null;
+    if (hotSeat()) {
+      ui.me = null;
+      ui.anchor = 0;
+      beginHandoff(nextViewer(local.state, local.humans, local.humans[0]), 0);
+    } else {
+      ui.me = 0;
+      setView(playerView(local.state, 0));
+    }
+  }
+  start.close();
+  // Left on a finished hand: the match carries on with the next one.
+  if (local.state.phase === 'done' && !ui.guided) return startLocalHand();
   render();
   scheduleLocal();
 }
@@ -384,7 +450,9 @@ function localAct(action) {
       syncMatch(local.match);
     }
     setTimeout(showResult, TRICK_PAUSE);
+    if (ui.match?.over && !ui.guided) start.clearHand(); // the match is finished: nothing to continue
   }
+  saveLocal();
   render();
   scheduleLocal();
 }
@@ -566,6 +634,7 @@ const online = {
     }
     if (m.t === 'welcome') {
       store.set(`fb-token-${this.code}`, m.token);
+      start.rememberRoom(this.code);
       this.lastSeq = -1;
       // Our seat went to someone else while we were away: say so until we sit again.
       // Don't quietly seat them elsewhere either: let them read that, and choose.
@@ -576,6 +645,7 @@ const online = {
       return;
     }
     if (m.t === 'react') {
+      if (start.onReact(m.seat, m.i)) return; // "Wait", in the waiting room
       showReaction(m.seat, m.i);
       return;
     }
@@ -644,6 +714,7 @@ const online = {
     syncRoomRules(m);
     ui.message = '';
     setView(m.view);
+    start.onState(m);
     if (m.view?.phase === 'done' && !wasDone) setTimeout(showResult, TRICK_PAUSE);
     else if (ratingArrived && $('#result-dialog').open) showResult(); // ratings can land just after the card opens
     render();
@@ -722,6 +793,8 @@ async function joinRoom(code, name, { created = false } = {}) {
   $('#room-code').textContent = code;
   notify.fetchKey();
   setConn('Connecting…', { lost: false });
+  start.close();
+  start.newRoom();
   render();
   online.connect();
 }
@@ -738,6 +811,7 @@ function leaveSocket() {
 
 function leaveRoom() {
   leaveSocket();
+  start.newRoom();
   ui.quickNote = '';
   if (roomRules.mine) writeConfig(roomRules.mine);
   const url = new URL(location.href);
@@ -921,7 +995,7 @@ function describeEvent(e) {
 }
 
 function announceNewEvents(view) {
-  if (!view) {
+  if (!view || start.isOpen()) {
     lastEventCount = 0;
     return;
   }
@@ -958,6 +1032,8 @@ function render() {
   $('#btn-push').textContent = ui.pushOn ? 'Turn notifications off' : 'Notify me on my turn';
   $('#btn-push').setAttribute('aria-pressed', String(!!ui.pushOn));
   $('#online-bar').hidden = !isOnline;
+  document.body.classList.toggle('waiting', start.isWaiting());
+  $('#btn-home').hidden = isOnline;
   $('#btn-online').hidden = isOnline;
   $('#btn-quickmatch').hidden = isOnline; // leave this table first
   $('#btn-new').hidden = isOnline;
@@ -1052,29 +1128,38 @@ function lookingText() {
   const w = matchWindow(Date.now() - ui.lookingSince);
   return w === Infinity ? 'Looking for anyone to join: the range is fully open now.' : `Looking for players near ${near} (±${Math.round(w)})… widening.`;
 }
-/** The turn clock on the active seat: seconds left, with a ring for the last 15 (a plain number under reduce motion). */
+/** Milliseconds left on the turn clock, never more than the full time (it waits for a finished trick). */
+const clockLeft = () => Math.max(0, Math.min((ui.clock?.at ?? 0) - Date.now(), (ui.clock?.secs ?? 0) * 1000));
+/** The turn clock on the active seat: seconds left, red with an emptying ring for the last five. */
 function clockEl() {
-  const left = Math.max(0, (ui.clock?.at ?? 0) - Date.now());
-  const urgent = left <= 15_000;
+  const left = clockLeft();
+  const urgent = left <= WARN_MS;
   return el(
     'span',
-    { class: `turn-clock${urgent ? ' urgent' : ''}`, 'data-clock': '', title: 'Time to move; then the bot moves for them', style: `--left:${Math.min(1, left / 15_000).toFixed(3)}` },
+    { class: `turn-clock${urgent ? ' urgent' : ''}`, 'data-clock': '', title: 'Time to move; then the bot moves for them', style: `--left:${Math.min(1, left / WARN_MS).toFixed(3)}` },
     el('span', { class: 'sr-only' }, ', time left '),
     mmss(left),
   );
 }
 function tickClock() {
-  for (const tag of document.querySelectorAll('[data-clock]')) tag.replaceWith(clockEl());
-  // Read out once, to the person whose move it is, at 10 seconds.
-  if (ui.clock && ui.clock.seat === ui.me && ui.clockWarned !== ui.clock.at && ui.clock.at - Date.now() <= 10_000) {
+  for (const tag of document.querySelectorAll('[data-clock]')) {
+    const next = clockEl();
+    if (next.textContent !== tag.textContent || next.className !== tag.className) tag.replaceWith(next);
+  }
+  const mine = ui.mode === 'online' && !!ui.clock && ui.clock.seat === ui.me && ui.view?.phase !== 'done';
+  const hurry = mine && clockLeft() <= WARN_MS && clockLeft() > 0;
+  document.body.classList.toggle('hurry', hurry);
+  // Said (and sounded) once, to the person whose move it is.
+  if (hurry && ui.clockWarned !== ui.clock.at) {
     ui.clockWarned = ui.clock.at;
-    announce('10 seconds to make your move');
+    announce('5 seconds to make your move');
+    warnCue();
   }
 }
+setInterval(tickClock, 250);
 
 // Tick the countdowns once a second, touching only those tags.
 setInterval(() => {
-  tickClock();
   for (const p of document.querySelectorAll('[data-looking]')) p.textContent = lookingText();
   for (const p of document.querySelectorAll('[data-autodeal]')) p.textContent = autoDealText();
   for (const tag of document.querySelectorAll('[data-away]')) tag.textContent = awayText(Number(tag.dataset.away));
@@ -1169,6 +1254,20 @@ function renderSeats(v) {
     const lastBid = v?.phase === 'bidding' ? v.auction.findLast((a) => a.player === p) : null;
     const canSit = ui.mode === 'online' && ui.me === null && ui.roster && isFree(ui.roster[p]);
     const active = !!v && v.turn === p && v.phase !== 'done';
+    // In the waiting room an empty seat is a gap to fill, not a bot.
+    const gap = start.isWaiting() && !ui.roster[p].human;
+    node.classList.toggle('empty', gap);
+    if (gap) {
+      node.classList.remove('active', 'is-me');
+      node.removeAttribute('aria-current');
+      node.replaceChildren(
+        el('div', { class: 'seat-name' }, el('span', { class: 'empty-mark', 'aria-hidden': 'true' }, '+'), el('span', { class: 'sr-only' }, 'Empty seat')),
+        canSit
+          ? el('button', { type: 'button', class: 'sit', 'data-key': `sit:${p}`, onclick: () => (store.set(`fb-watching-${online.code}`, '0'), online.send({ t: 'sit', seat: p, name: online.name })) }, 'Sit here')
+          : '',
+      );
+      continue;
+    }
     const declarer = seatRole(v, p) === 'declarer';
     const side = sideLabel(v, ui.me, p, nameOf);
     const bot = isBotSeat(p);
@@ -1267,6 +1366,14 @@ function renderPanel(v) {
   panel.replaceChildren();
   panel.hidden = true;
   const me = ui.me;
+  panel.classList.toggle('waitroom', start.isWaiting());
+
+  // Before the first deal of a room: the waiting room (web/start.js).
+  if (start.isWaiting()) {
+    panel.hidden = false;
+    panel.append(start.waitingRoom());
+    return;
+  }
 
   // Timed out twice: the bot is playing for you until you say you're back.
   if (ui.mode === 'online' && me !== null && ui.roster?.[me]?.idle) {
@@ -1293,7 +1400,7 @@ function renderPanel(v) {
         'div',
         { class: 'panel-actions' },
         ui.rematch && !ui.rematch.in.includes(me)
-          ? el('button', { type: 'button', class: 'primary', 'data-key': 'rematch', onclick: () => online.send({ t: 'rematch' }) }, 'Rematch')
+          ? el('button', { type: 'button', class: 'primary', 'data-key': 'rematch', onclick: () => online.send({ t: 'rematch' }) }, 'Play again')
           : '',
         ui.rematch && ui.rematch.in.includes(me) ? el('button', { type: 'button', 'data-key': 'unrematch', onclick: () => online.send({ t: 'rematch', yes: false }) }, 'Not this time') : '',
         el(
@@ -1760,7 +1867,7 @@ function showResult() {
   );
   const lessonI = ui.guided ? ui.guided.lesson : -1;
   const moreLessons = lessonI >= 0 && lessonI < LESSONS.length - 1;
-  $('#btn-next').textContent = moreLessons ? `Next lesson: ${LESSONS[lessonI + 1].title}` : ui.guided ? 'Play a real hand' : over ? (ui.mode === 'online' ? 'Rematch' : 'New match') : 'Next hand';
+  $('#btn-next').textContent = moreLessons ? `Next lesson: ${LESSONS[lessonI + 1].title}` : ui.guided ? 'Play a real hand' : over ? (ui.mode === 'online' ? 'Play again' : 'New match') : 'Next hand';
   if (ui.guided) {
     // The end of a lesson: what it showed, and where to go next.
     const li = ui.guided.lesson;
@@ -1878,6 +1985,7 @@ function showHint() {
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.target.closest?.('input, select, textarea') || document.querySelector('dialog[open]')) return;
+  if (start.isOpen() && e.key !== '?') return; // the start screen: nothing to play yet
   const v = ui.view;
   const key = e.key.toLowerCase();
   if (key === 'h') announce(describeHand(v ? v.hand : []));
@@ -1917,6 +2025,7 @@ document.addEventListener('focusin', (e) => {
 $('#btn-new').addEventListener('click', () => {
   dismissGuideOffer();
   ui.guided = null; // a hand of your own, not the lesson you were in
+  start.clearHand();
   startLocalHand();
 });
 $('#btn-next').addEventListener('click', () => {
@@ -2131,26 +2240,13 @@ function openReady() {
   $('#ready-dialog').showModal();
 }
 
-/** The player chose something else (a move, a new hand, Skip): stop offering, on this device. */
+/** The player chose something else (a move, a new hand, Play bots): the start screen goes. */
 function dismissGuideOffer() {
-  if ($('#guide-offer').hidden) return;
+  if (!start.isOpen()) return;
   store.set(GUIDE_SEEN_KEY, '1');
-  $('#guide-offer').hidden = true;
+  start.close();
+  render();
   scheduleLocal(); // the bots were waiting for this choice
-}
-
-function maybeOfferGuide() {
-  const first = !store.get(GUIDE_SEEN_KEY) && !readHistory(store.get(HISTORY_KEY)).length;
-  const { done, next } = lessonState(store.get(LESSONS_KEY));
-  const midway = !first && done > 0 && next !== null;
-  if (!first) $('#guide-text').replaceChildren(el('strong', {}, 'Welcome back.'), midway ? ` Lesson ${next + 1} of ${LESSONS.length} is next.` : '');
-  $('#btn-guide-skip').textContent = first ? 'Play now with bots' : 'Continue with bots';
-  $('#btn-guide-quick').hidden = first;
-  // The likeliest choice stands out: the lessons for a newcomer or someone partway, else the bots.
-  $('#btn-guide-start').classList.toggle('primary', first || midway);
-  $('#btn-guide-skip').classList.toggle('primary', !first && !midway);
-  $('#guide-offer').hidden = false;
-  clearTimeout(local.timer); // the bots wait for the choice: see scheduleLocal
 }
 
 /** "Rematch? 2 of 3 ready · Ana and Bo are in": names as the table already shows them. */
@@ -2159,7 +2255,7 @@ function rematchText() {
   if (!r) return '';
   const single = r.in.length === 1 && r.in[0] !== ui.me;
   const who = r.in.length ? ` · ${joinNames(r.in)} ${single ? 'is' : 'are'} in` : '';
-  return `Rematch? ${r.in.length} of ${r.of.length} ready${who}. It starts when everyone here says yes.`;
+  return `Play again? ${r.in.length} of ${r.of.length} ready${who}. It starts when everyone here says yes.`;
 }
 
 /** "Your play": made as declarer, won as partner, beaten as defender, and the rest, from this device's history. */
@@ -2413,7 +2509,7 @@ function openHelp() {
       ? 'Matches: no end; the table keeps a running tally.'
       : `Matches: ${ui.mode === 'online' ? ui.match?.length ?? 4 : cfg.matchLength} scored hands (washes don't count). The highest total wins, and ties share the win.`),
   );
-  const secs = cfg.turnSecs ?? TURN_SECS_DEFAULT;
+  const secs = ui.mode === 'online' ? ui.table?.turnSecs ?? cfg.turnSecs ?? OLD_SERVER_SECS : cfg.turnSecs ?? TURN_SECS_DEFAULT;
   $('#help-dialog').querySelector('[data-rule="turn-clock"]').textContent = `${
     secs ? `You have ${secs} seconds for each move, then the bot makes it for you; after two in a row it plays your seat until you tap “I'm back”.` : 'There is no time limit for a move at this table.'
   } Empty seats are played by bots.`;
@@ -2460,6 +2556,11 @@ $('#conn-banner-retry').addEventListener('click', () => {
 });
 applyPrefs();
 
+// A time per move chosen on purpose is kept on this device; anyone who never chose gets the default.
+const TURN_KEY = 'fb-turn-secs';
+if ([...$('#opt-turn').options].some((o) => o.value === store.get(TURN_KEY))) $('#opt-turn').value = store.get(TURN_KEY);
+$('#opt-turn').addEventListener('change', (e) => store.set(TURN_KEY, e.target.value));
+
 $('#online-form').addEventListener('submit', async (e) => {
   const choice = e.submitter?.value;
   if (choice === 'cancel') return;
@@ -2503,34 +2604,19 @@ $('#online-form').addEventListener('submit', async (e) => {
   }
 });
 
-// Phones get the system share sheet (Messages, WhatsApp, Telegram …); elsewhere the link is copied.
-const canShare = typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches;
-if (canShare) $('#btn-copy').textContent = 'Invite friends';
+if (start.canShare()) $('#btn-copy').textContent = 'Invite friends';
 $('#btn-copy').addEventListener('click', async () => {
-  const url = new URL(location.href);
-  url.search = `?room=${online.code}`;
-  if (canShare) {
-    try {
-      await navigator.share({ title: 'Floating Bridge', text: `Come and play Floating Bridge with me: room ${online.code}`, url: url.toString() });
-      return;
-    } catch (e) {
-      if (e?.name === 'AbortError') return; // closed the sheet: nothing to do
-      /* share failed: fall back to copying */
-    }
-  }
-  try {
-    await navigator.clipboard.writeText(url.toString());
-    setConn('Invite link copied.');
-  } catch {
-    prompt('Copy this invite link:', url.toString());
-  }
+  if ((await start.share(online.code)) === 'copied') setConn('Invite link copied.');
 });
 $('#btn-stand').addEventListener('click', () => {
   online.autoSitDone = true; // stood up on purpose: don't sit back down by ourselves,
   store.set(`fb-watching-${online.code}`, '1'); // not even after a reload
   online.send({ t: 'stand' });
 });
-$('#btn-leave').addEventListener('click', leaveRoom);
+$('#btn-leave').addEventListener('click', () => {
+  leaveRoom();
+  start.show();
+});
 
 // ---------- installable app: offline cache, updates, and the iOS "Add to Home Screen" hint ----------
 
@@ -2627,18 +2713,45 @@ addEventListener('online', () => {
   online.connect();
 });
 
-// Start: join a room from the URL, or play locally.
+// Start: a room in the URL (an invite link, a reload, a notification) goes straight there; a friend
+// with no name yet types one first. Otherwise the start screen.
 const roomParam = (new URL(location.href).searchParams.get('room') || '').toUpperCase();
+start.init({
+  store,
+  apiBase,
+  playerId,
+  roomExists: (code) => online.roomExists(code),
+  join: joinRoom,
+  ui,
+  code: () => online.code,
+  nameOf,
+  announce,
+  render: () => render(),
+  send: (msg) => online.send(msg),
+  deal: dealOnline,
+  // The room's maker sends its rules with the first deal, so their page deals first.
+  isMaker: () => roomRules.changed,
+  connected: () => online.ws?.readyState === WebSocket.OPEN,
+  handInProgress: () => handInProgress() || !!ui.guided,
+  continueHand: continueLocal,
+  playBots: () => (dismissGuideOffer()),
+  learn: () => startLessons(),
+  pause: () => clearTimeout(local.timer),
+  leaveRoom,
+});
 startLocalHand();
-if (!CODE_RE.test(roomParam)) maybeOfferGuide();
 refreshGuideMenu();
-$('#btn-guide-start').addEventListener('click', () => startLessons());
-$('#btn-guide-quick').addEventListener('click', () => (dismissGuideOffer(), $('#btn-quickmatch').click()));
+$('#btn-home').addEventListener('click', () => (setMenu(false), start.show()));
 $('#btn-lesson-start').addEventListener('click', () => $('#lesson-dialog').close());
-$('#btn-guide-skip').addEventListener('click', dismissGuideOffer);
 $('#btn-guide').addEventListener('click', () => (setMenu(false), startLessons()));
-if (CODE_RE.test(roomParam)) {
-  const name = store.get('fb-name');
-  if (name) joinRoom(roomParam, name);
-  else openOnlineDialog(roomParam);
-}
+if (!CODE_RE.test(roomParam)) start.show();
+else if (store.get('fb-name')) {
+  joinRoom(roomParam, store.get('fb-name'));
+  // A link to a room that has closed: say so now, rather than after a few failed reconnects.
+  online.roomExists(roomParam).then((exists) => {
+    if (exists !== false || online.code !== roomParam || ui.mode !== 'online') return;
+    leaveRoom();
+    start.show({ note: `No room ${roomParam}.` });
+  });
+} else start.show({ invite: roomParam });
+render();

@@ -66,14 +66,22 @@ async function playHand(page) {
     await ctx.setOffline(true);
     server.kill();
     await page.reload();
-    await page.waitForSelector('#hand button.card', { timeout: 10000 });
+    await page.waitForSelector('#guide-offer:not([hidden])', { timeout: 10000 });
+    // Offline, the start screen says so plainly and points at the bots.
+    await page.fill('#start-name', 'Offline');
+    await page.click('#start-friends');
+    await page.waitForFunction(() => /offline|Can't reach/.test(document.querySelector('#start-note').textContent));
+    console.log('play with friends while offline:', await page.textContent('#start-note'));
+    assert.match(await page.textContent('#start-note'), /Play bots/);
+    assert.equal(await page.evaluate(() => document.querySelector('#btn-guide-skip').classList.contains('primary')), true);
     const fonts = await page.evaluate(async () => {
       await document.fonts.ready;
       return [...new Set([...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family))];
     });
     console.log('fonts loaded offline:', fonts.join(', '));
     assert.ok(fonts.includes('Inter') && fonts.includes('Inter Display'));
-    await page.click('#btn-guide-skip'); // a first visit: the bots wait for this choice
+    await page.click('#btn-guide-skip'); // "Play bots": the bots wait for this choice
+    await page.waitForSelector('#hand button.card', { timeout: 10000 });
     assert.ok(await playHand(page), 'a whole hand finished offline');
     console.log('offline hand:', (await page.textContent('#result-body')).replace(/\s+/g, ' ').slice(0, 90));
     await page.click('#btn-next');

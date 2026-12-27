@@ -32,13 +32,12 @@ p.on('pageerror', (e) => errors.push(e.message));
 
 await p.goto(base);
 await sleep(400);
-ok(await p.isVisible('#guide-offer'), 'a first visit offers the lessons');
+ok(await p.isVisible('#guide-offer'), 'a first visit shows the start screen');
 await sleep(1500);
-ok((await p.locator('.seat-bid').count()) === 0, 'the bots wait while a newcomer reads the offer');
-const offerText = (await p.textContent('#guide-offer')).replace(/\s+/g, ' ');
-ok(offerText.includes('Learn it in 3 short hands against the bots'), `banner text: "${offerText}"`);
-ok((await p.textContent('#btn-guide-start')).trim() === 'Learn in 3 hands', 'the primary button says Learn in 3 hands');
-ok((await p.textContent('#btn-guide-skip')).trim() === 'Play now with bots', 'and the other says Play now with bots');
+ok((await p.locator('.seat-bid').count()) === 0, 'the bots wait while a newcomer reads it');
+ok((await p.textContent('#btn-guide-start')).trim() === 'Learn', 'Learn, in a word');
+ok((await p.textContent('#btn-guide-skip')).trim() === 'Play bots', 'and Play bots');
+ok((await p.textContent('#start-friends')).trim() === 'Play with friends', 'under one big Play with friends');
 ok((await p.textContent('#btn-guide')).trim() === 'Learn in 3 hands', 'menu label before any lesson');
 if (shots) await p.screenshot({ path: 'docs/guide/offer-375x667.png' });
 await p.click('#btn-guide-start');
@@ -202,7 +201,7 @@ await sleep(500);
 // After the last practice hand: the plain-words card about playing people.
 ok(await p.isVisible('#ready-dialog'), '"Ready to play people?" opens');
 const ready = await p.textContent('#ready-lines');
-ok(ready.includes('a minute') && ready.includes('45 seconds') && ready.includes('first 20 rated hands'), `it says what the game does: "${ready.slice(0, 160)}"`);
+ok(ready.includes('a minute') && ready.includes('20 seconds') && ready.includes('first 20 rated hands'), `it says what the game does: "${ready.slice(0, 160)}"`);
 ok((await p.locator('#ready-lines li').count()) === 5, 'five points');
 if (shots) await p.screenshot({ path: 'docs/guide/ready-390.png' });
 await p.click('#btn-ready-invite');
@@ -230,7 +229,8 @@ for (const [what, go] of [
   ['a room', async () => {
     await q.evaluate(() => { localStorage.setItem('fb-name', 'Ana'); document.querySelector('#btn-online').click(); });
     await q.click('#btn-create');
-    await q.waitForSelector('[data-key="deal"]');
+    await q.click('[data-key="deal"]'); // the ledger (and its score) comes with the first deal
+    await q.waitForSelector('#hand button.card');
   }],
 ]) {
   await q.evaluate(() => document.querySelector('#btn-guide').click());
@@ -261,29 +261,24 @@ ok(washHint.marked === 'wash' && washHint.why.includes('you may call a wash'), `
 await w.click('#btn-menu');
 await w.click('#btn-help');
 const help = await w.textContent('#help-dialog');
-ok(help.includes('You have 45 seconds for each move') && !help.includes('no time limits'), 'How to play gives the real time per move');
+ok(help.includes('You have 20 seconds for each move') && !help.includes('no time limits'), 'How to play gives the real time per move');
 await ctx3.close();
 
-// A returning player gets a clear start: the bots wait, and there are three ways on.
+// A returning player gets the same start screen, and a bot match in progress is offered, not lost.
 await p.reload();
 await sleep(1200);
-ok((await p.isVisible('#guide-offer')) && (await p.locator('.seat-bid').count()) === 0, 'back again: a clear start, not the middle of a bot hand');
-const ways = async () => (await p.locator('#guide-offer button:visible').allTextContents()).map((t) => t.trim()).sort().join(' / ');
-ok((await ways()) === 'Continue with bots / Learn in 3 hands / Quick match', `the ways on: ${await ways()}`);
-ok((await p.textContent('#guide-text')).trim() === 'Welcome back.' && (await p.locator('#btn-guide-skip.primary').count()) === 1, 'the bots first, once the lessons are done');
-ok(await p.evaluate(() => document.querySelector('#hand').getBoundingClientRect().bottom <= innerHeight), `with your hand on screen (${await p.evaluate(() => Math.round(document.querySelector('#hand').getBoundingClientRect().bottom))} of 667)`);
+ok((await p.isVisible('#guide-offer')) && (await p.isHidden('#hand')), 'back again: the start screen, not the middle of a bot hand');
+const ways = async () => (await p.locator('#guide-offer button:visible').allTextContents()).map((t) => t.trim()).filter((t) => !t.includes('✎')).sort().join(' / ');
+ok((await ways()) === 'Continue hand / Learn / Play with friends', `the ways on: ${await ways()}`);
 if (shots) await p.screenshot({ path: 'docs/guide/back-375x667.png' });
-ok((await p.textContent('#btn-guide')).trim() === 'Learn in 3 hands', 'the menu keeps the one name');
 await p.click('#btn-guide-skip');
-await p.waitForFunction(() => document.querySelector('.seat-bid, #bid-grid'), null, { timeout: 5000 });
-await p.evaluate(() => localStorage.setItem('fb-lessons', '1'));
+await p.waitForSelector('#hand button.card');
+ok((await p.textContent('#scores-sum')).includes('of 4'), 'the match goes on');
+await p.evaluate(() => (localStorage.setItem('fb-lessons', '1'), localStorage.removeItem('fb-local-hand')));
 await p.reload();
 await sleep(400);
-ok((await p.textContent('#guide-text')).includes('Lesson 2 of 3 is next.') && (await p.locator('#btn-guide-start.primary').count()) === 1, 'partway through, the lessons come first');
-ok((await p.textContent('#btn-guide')).trim() === 'Learn in 3 hands', `menu after one lesson: "${await p.textContent('#btn-guide')}"`);
-await p.click('#btn-guide-quick');
-ok(await p.isVisible('#online-dialog'), 'Quick match goes to Find a game (asking for a name first)');
-await p.keyboard.press('Escape');
+ok((await ways()) === 'Learn / Play bots / Play with friends', `with nothing in progress: ${await ways()}`);
+await p.click('#btn-guide-skip');
 await p.click('#btn-menu');
 await p.click('#btn-guide');
 await sleep(300);

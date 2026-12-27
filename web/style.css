@@ -709,15 +709,12 @@ body.four-colour .card.suit-D, body.four-colour .bid.strain-D, body.four-colour 
 @media (min-width: 960px) and (max-height: 720px) {
   .topbar { padding-top: 5px; }
   .layout { padding-top: 10px; gap: 12px; }
-  .guide-offer { margin-top: 6px; padding-top: 5px; padding-bottom: 5px; }
   .table { padding-top: 10px; padding-bottom: 14px; gap: 4px; }
   .seat { padding: 3px 10px 5px; }
   .seat-south { display: flex; align-items: center; justify-content: center; gap: 10px; }
   .seat-south .seat-bid, .seat-south .pips { margin: 0; }
   .centre { min-height: 0; gap: 4px; }
   .trick { height: 176px; }
-  .guide-offer:not([hidden]) ~ .layout { min-height: 0; }
-  .guide-offer:not([hidden]) ~ .layout .trick { height: 120px; } /* nothing is played yet */
   .hand { min-height: 94px; padding: 10px 4px 2px; }
 }
 
@@ -988,7 +985,6 @@ body.conn-lost #hand, body.conn-lost #panel { opacity: 0.45; pointer-events: non
   font-family: 'Inter', system-ui, sans-serif;
   font-size: 0.78rem;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
 }
 /* The last 15 seconds: an amber ring that empties as time runs out. */
 .turn-clock.urgent {
@@ -1023,22 +1019,6 @@ body.conn-lost #hand, body.conn-lost #panel { opacity: 0.45; pointer-events: non
   line-height: 1.35;
   text-align: center;
 }
-.guide-offer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-  margin: 6px auto 0;
-  width: min(48rem, calc(100% - 20px));
-  padding: 6px 12px;
-  border: var(--line) solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--amber-2);
-  color: var(--text);
-  box-shadow: var(--shadow);
-}
-.guide-offer p { margin: 0; flex: 1 1 16rem; }
-.guide-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .guide-done { margin-top: 10px; }
 .points-key { order: 1; margin: 0; font-size: 0.72rem; font-weight: 600; text-align: center; color: var(--text); }
 .ask { margin: 4px 0 12px; padding: 10px 12px; background: var(--paper-2); border: var(--line) solid var(--ink); border-radius: 12px; }
@@ -1075,9 +1055,6 @@ body.conn-lost #hand, body.conn-lost #panel { opacity: 0.45; pointer-events: non
   /* The coach line takes the status line's place: it says more, and adds almost no height. */
   .centre:has(#coach:not([hidden])) .status { display: none; }
   .practice-bar { margin-top: 0; font-size: 0.78rem; }
-  /* Choosing where to start: nothing is played yet, so the empty trick gives its room to your hand. */
-  .guide-offer:not([hidden]) ~ .layout .centre { min-height: 0; }
-  .guide-offer:not([hidden]) ~ .layout .trick { height: 50px; }
   /* Everyone holds 13 cards while bidding, so the fans of backs say nothing (nor while calling a partner): give the room to your hand. */
   .table:has(#bid-grid, #partner-cards) .fan { display: none; }
   .table:has(#bid-grid, #partner-cards) .hand { padding-top: 6px; min-height: 0; }

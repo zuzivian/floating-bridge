@@ -22,6 +22,7 @@
   <link rel="apple-touch-startup-image" href="icons/launch-1320x2868.png" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
   <link rel="preload" href="fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="start.css">
 </head>
 <body>
   <header class="topbar">
@@ -32,6 +33,7 @@
     </div>
     <div id="menu" class="menu" hidden>
       <button id="btn-update" type="button" class="primary" hidden>Update ready: reload</button>
+      <button id="btn-home" type="button">Play with friends</button>
       <button id="btn-new" type="button">New hand</button>
       <button id="btn-online" type="button">Play online</button>
       <button id="btn-quickmatch" type="button">Quick match</button>
@@ -106,10 +108,11 @@
     </label>
     <label>Time per move (online)
       <select id="opt-turn">
-        <option value="45">45 seconds, then the bot moves for you</option>
+        <option value="20" selected>20 seconds, then the bot moves for you</option>
         <option value="30">30 seconds</option>
+        <option value="45">45 seconds</option>
         <option value="90">90 seconds</option>
-        <option value="0">No limit (friend rooms; quick tables always use 45)</option>
+        <option value="0">No limit (friend rooms; quick tables always use 20)</option>
       </select>
     </label>
     <label><input type="checkbox" id="opt-self"> Declarer may call own card (play alone)</label>
@@ -126,19 +129,30 @@
 
   <div id="announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
-  <div id="guide-offer" class="guide-offer" role="region" aria-label="Where to start" hidden>
-    <p id="guide-text"><strong>New to floating bridge?</strong> Learn it in 3 short hands against the bots, with a tip at every move.</p>
-    <div class="guide-actions">
-      <button id="btn-guide-start" type="button" class="primary">Learn in 3 hands</button>
-      <button id="btn-guide-skip" type="button">Play now with bots</button>
-      <button id="btn-guide-quick" type="button" hidden>Quick match</button>
-    </div>
-  </div>
   <main class="layout">
     <section class="table" id="table" aria-label="Card table">
       <div id="conn-banner" class="conn-banner" role="status" hidden>
         <span id="conn-banner-text"></span>
         <button type="button" id="conn-banner-retry" hidden>Try now</button>
+      </div>
+      <!-- The start screen (web/start.js): over the table until you pick how to play. -->
+      <div id="guide-offer" class="start" role="region" aria-labelledby="start-title" hidden>
+        <h2 id="start-title" class="sr-only">Start</h2>
+        <p id="start-code-big" class="wr-code" hidden></p>
+        <p id="start-note" class="start-note" role="status" hidden></p>
+        <input id="start-name" class="start-name" maxlength="20" autocomplete="nickname" enterkeyhint="go" placeholder="Your name" aria-label="Your name">
+        <button id="start-back" type="button" class="start-wide" hidden></button>
+        <button id="start-friends" type="button" class="primary start-big"></button>
+        <button id="start-go" type="button" class="primary start-big" hidden>Join</button>
+        <div id="start-code-row" class="start-row">
+          <input id="start-code" class="start-code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="CODE" aria-label="Friend's room code, or paste their invite link">
+          <button id="start-join" type="button" hidden>Join</button>
+        </div>
+        <div id="start-more" class="start-row">
+          <button id="btn-guide-skip" type="button">Play bots</button>
+          <button id="btn-guide-start" type="button">Learn</button>
+        </div>
+        <button id="start-as" type="button" class="link start-as" hidden></button>
       </div>
       <div class="seat seat-north" data-pos="2"></div>
       <div class="seat seat-west" data-pos="1"></div>
@@ -218,7 +232,7 @@
       <ul>
         <li data-rule="turn-clock"></li>
         <li><strong>Find a game</strong> (under Play online) seats you at a public table with people near your rating, or opens one. It looks close first, and the range widens the longer a table waits, so nobody waits long. Newer players, whose ratings are still settling, are matched more loosely. It deals by itself a minute after someone sits down, with bots in any empty seats. <strong>Open tables</strong> lists public tables with a free seat; a new room is private unless you tick the box to list it.</li>
-        <li><strong>Invite friends</strong> sends the room link from your phone's share sheet (on a computer it copies the link). Joining takes a free seat straight away; to just watch, choose <strong>Stand up</strong>.</li>
+        <li><strong>Play with friends</strong> (on the start screen) opens a room. Share its 5-letter code, link or QR code; joining takes a free seat straight away (to just watch, choose <strong>Stand up</strong>). When the fourth person sits, the hand deals after 5 seconds unless someone taps <strong>Wait</strong>. With fewer, <strong>Start with bots</strong>.</li>
         <li>If you lose your connection, a banner says so, and the game reconnects by itself as soon as it can, also when you come back to the app. A bot plays your seat after 90 seconds (the others see the countdown by your name). Open the same invite link on the same device to take your seat back, at any time.</li>
         <li>When it's your turn online, the game plays a short chime and vibrates where the phone allows. Turn this off under <strong>Menu → Rules and display</strong>.</li>
         <li>Anyone with the link can watch. Watchers never see anyone's cards.</li>

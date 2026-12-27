@@ -15,7 +15,7 @@
 //   Newer pages decide for themselves (web/install.js, shouldReloadNow): only if nobody has touched them.
 // - A version's cache goes once no open page uses it.
 
-const VERSION = 'fb-d78c473d21';
+const VERSION = 'fb-0a37055aeb';
 const ASSETS = [
   './',
   'index.html',
@@ -30,6 +30,9 @@ const ASSETS = [
   'install.js',
   'profile.js',
   'style.css',
+  'start.css',
+  'start.js',
+  'qr.js',
   'manifest.webmanifest',
   'fonts/Inter-Regular.woff2',
   'fonts/Inter-SemiBold.woff2',

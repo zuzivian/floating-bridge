@@ -3,7 +3,9 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { Room, ABANDON_MS, TURN_SECS_DEFAULT, TIMEOUTS_TO_AWAY } from '../server/room.js';
+import { Room, ABANDON_MS, TURN_SECS_DEFAULT, TURN_SECS_CHOICES, TRICK_PAUSE_MS, TIMEOUTS_TO_AWAY } from '../server/room.js';
+import { botAction } from '../engine/bots.js';
+import { playerView } from '../engine/rules.js';
 
 let clock = 60_000_000;
 const T = () => clock;
@@ -57,7 +59,7 @@ describe('turn clock', () => {
     const s = ana.last();
     assert.equal(s.clock.seat, seat);
     assert.equal(s.clock.secs, TURN_SECS_DEFAULT);
-    assert.ok(s.clock.inMs > 0 && s.clock.inMs <= TURN_SECS_DEFAULT * 1000);
+    assert.ok(s.clock.inMs > 0 && s.clock.inMs <= TURN_SECS_DEFAULT * 1000 + TRICK_PAUSE_MS);
     assert.deepEqual(bo.last().clock.seat, seat, 'the other player sees it too');
     assert.ok(room.nextAlarm(T()) <= room.data.clock.at, 'the alarm is armed for it');
   });
@@ -128,6 +130,44 @@ describe('turn clock', () => {
     assert.equal(back.last('welcome').seat, seat);
     const at = room.data.clock.at;
     assert.ok(at - T() === TURN_SECS_DEFAULT * 1000, 'a full clock after reconnecting');
+  });
+
+  test('20 seconds by default, quick tables too; 30, 45, 90 and no limit stay as choices', () => {
+    assert.equal(TURN_SECS_DEFAULT, 20);
+    assert.deepEqual(TURN_SECS_CHOICES, [0, 20, 30, 45, 90]);
+    for (const secs of [30, 45, 90]) {
+      const t = table({ turnSecs: secs });
+      untilPersonTurn(t.room);
+      assert.equal(t.ana.last().clock.secs, secs);
+      assert.equal(t.ana.last().table.turnSecs, secs, 'the page is told the time this server gives');
+    }
+  });
+
+  test('after a trick, the clock starts once the trick has finished showing', () => {
+    const { room, cs } = table();
+    let seen = false;
+    for (let i = 0; i < 600 && room.data.game.phase !== 'done' && !seen; i++) {
+      const before = room.data.game.tricks.length;
+      const turn = room.data.game.turn;
+      clock += 1600;
+      if (cs[turn]) cs[turn].say({ t: 'action', action: botAction(playerView(room.data.game, turn)) });
+      else room.tick(T());
+      const g = room.data.game;
+      if (g.tricks.length > before && room.data.clock) {
+        assert.equal(room.data.clock.at - T(), TRICK_PAUSE_MS + TURN_SECS_DEFAULT * 1000);
+        assert.ok(cs[room.data.clock.seat].last().clock.inMs > TURN_SECS_DEFAULT * 1000);
+        seen = true;
+      }
+    }
+    assert.ok(seen, 'a person led after a trick');
+  });
+
+  test('two missed moves by someone still here: the bot plays, but nobody can take the seat', () => {
+    const { room } = table();
+    room.data.game = null;
+    room.data.seats[0].idleAway = true;
+    assert.equal(room.isBotSeat(0, T()), true);
+    assert.equal(room.isOpenSeat(0, T()), false);
   });
 
   test('friend rooms can choose the time or turn it off; quick tables always use the default', () => {

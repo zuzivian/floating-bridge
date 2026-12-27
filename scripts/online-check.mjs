@@ -51,8 +51,8 @@ await sleep(800);
 const code = await A.p.textContent('#room-code');
 await B.p.goto(`${base}?room=${code}`);
 await sleep(300);
-await B.p.fill('#online-name', 'Bo');
-await B.p.click('#btn-join');
+await B.p.fill('#start-name', 'Bo');
+await B.p.click('#start-go');
 await sleep(800);
 await sleep(400);
 const room = rooms.get(code).room;
@@ -66,7 +66,7 @@ const seatA = room.toJSON().seats.findIndex((s) => s?.name === 'Ana');
 
 // Turn cue: make it Ana's turn to bid and check the cue fired (the page counts as touched by the clicks above).
 room.data.dealer = (seatA + 2) % 4; // start() moves the dealer on one, and the next seat bids first: Ana
-await A.p.locator('#panel button.primary').click();
+await A.p.locator('[data-key="deal"]').click();
 await sleep(600);
 ok(room.toJSON().game.turn === seatA, 'Ana to bid');
 ok((await A.p.evaluate(() => window.__vibrations)) === 1, 'turn cue on my turn');
