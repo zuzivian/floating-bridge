@@ -8,7 +8,7 @@ import { coach } from '../../web/coach.js';
  * Play a hand as the local table does: South (0) makes the coach's move, the three bots their own
  * (a bot may call a wash out of turn). Returns the moments seen, every coach line, and the end state.
  */
-export function replay(seed, dealer, config = DEFAULT_CONFIG) {
+export function replay(seed, dealer, config = DEFAULT_CONFIG, onMove = null) {
   let s = newGame({ seed, dealer, config: { ...config } });
   const seen = new Set();
   const lines = [];
@@ -18,6 +18,7 @@ export function replay(seed, dealer, config = DEFAULT_CONFIG) {
       const c = coach(playerView(s, 0), 0);
       assert.ok(c && c.text, `a line at every move of South's (step ${i}, ${s.phase})`);
       lines.push(c.text);
+      onMove?.(playerView(s, 0), c);
       if (c.moment) seen.add(c.moment);
       a = c.action;
     } else {

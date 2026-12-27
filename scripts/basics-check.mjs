@@ -69,14 +69,13 @@ async function tricks(width, height) {
   const first = await p.evaluate(() => document.querySelector('#btn-guide-start').getBoundingClientRect().bottom);
   ok(first <= height, `${at}: the start screen shows Learn without scrolling (${Math.round(first)})`);
   await p.click('#btn-guide-start');
-  await p.click('#btn-lesson-start');
-  await p.waitForSelector('#bid-grid');
+  await p.waitForSelector('#bid-grid .cue-glow');
   const pts = await p.evaluate(() => {
     const cards = [...document.querySelectorAll('#hand .card')];
     const seen = cards.map((c, i) => [c.querySelector('.points'), cards[i + 1]]).filter(([n]) => n);
-    return { sum: seen.reduce((t, [n]) => t + Number(n.textContent), 0), covered: seen.filter(([n, next]) => next && n.getBoundingClientRect().right > next.getBoundingClientRect().left + 0.5).length, tip: document.querySelector('#coach').textContent };
+    return { sum: seen.reduce((t, [n]) => t + Number(n.textContent), 0), covered: seen.filter(([n, next]) => next && n.getBoundingClientRect().right > next.getBoundingClientRect().left + 0.5).length, tip: document.querySelector('#coach').textContent, total: document.querySelector('.seat-total').textContent };
   });
-  ok(pts.sum === 15 && pts.tip.includes('You have 15 points') && pts.covered === 0, `${at}: the points on the cards: ${JSON.stringify(pts)}`);
+  ok(pts.sum === 15 && pts.total === '15 pts' && pts.tip.includes('You have 15 points') && pts.covered === 0, `${at}: the points on the cards: ${JSON.stringify(pts)}`);
   // Everything said while each finished trick is showing.
   await p.evaluate(() => {
     window.__said = [];
@@ -89,7 +88,7 @@ async function tricks(width, height) {
   let panel = '';
   for (let i = 0; i < 300; i++) {
     if ((await p.evaluate(() => window.__said)).some((x) => x.startsWith('0:'))) break;
-    if (await p.isVisible('#coach')) {
+    if (await p.isVisible('#cue')) {
       await p.keyboard.press('i');
       await p.keyboard.press('Enter');
     }
@@ -110,7 +109,6 @@ async function numbered(width, height, text) {
   await p.addInitScript(() => localStorage.setItem('fb-lessons', '2'));
   await p.goto(base);
   await p.evaluate(() => document.querySelector('#btn-guide').click());
-  await p.click('#btn-lesson-start');
   await p.waitForSelector('#bid-grid');
   const got = await p.evaluate(() => {
     document.querySelector('#hand').scrollIntoView({ block: 'end' });
@@ -122,17 +120,17 @@ async function numbered(width, height, text) {
   });
   ok(got === 'JS+1, QH+2, AD+4, KD+3, JD+1, 5D+1', `${at}: the points in lesson 3: ${got}`);
   ok(await p.isVisible('#points-key'), `${at}: and what they mean`);
-  // While West calls a partner, the heading doesn't set you that task.
+  // While West calls a partner, nothing sets you that task: the heading is the lesson's, and no cue asks.
   await p.evaluate(() => {
     window.__labels = new Set();
-    setInterval(() => window.__labels.add(document.querySelector('#practice-label').textContent), 30);
+    setInterval(() => window.__labels.add([...document.querySelectorAll('#practice-label strong, #cue:not([hidden]) .cue-label')].map((n) => n.textContent).join(': ')), 30);
   });
-  for (let i = 0; i < 100 && !(await p.evaluate(() => [...window.__labels].some((x) => x.includes('Card play')) && !!document.querySelector('.slot .card'))); i++) {
+  for (let i = 0; i < 100 && !(await p.evaluate(() => !!document.querySelector('.slot .card'))); i++) {
     if (await p.isVisible('#bid-grid')) await p.keyboard.press('p');
     await p.waitForTimeout(80);
   }
   const labels = await p.evaluate(() => [...window.__labels].join(' / '));
-  ok(labels.includes('Card play') && !labels.includes('Calling a partner'), `${at}: headings in lesson 3: ${labels}`);
+  ok(labels.includes('Trick play') && !/partner/i.test(labels), `${at}: headings in lesson 3: ${labels}`);
 }
 
 /** Lesson 3, where you defend, until the other side's partner shows. */
@@ -141,11 +139,10 @@ async function defending(width, height) {
   await p.addInitScript(() => localStorage.setItem('fb-lessons', '2'));
   await p.goto(base);
   await p.evaluate(() => document.querySelector('#btn-guide').click());
-  await p.click('#btn-lesson-start');
   let before = '';
   for (let i = 0; i < 400 && !(await p.locator('.role-partner').count()); i++) {
     if (!before && (await p.locator('.role-unknown').count())) before = await p.evaluate(() => [...document.querySelectorAll('.role-unknown')].map((n) => `${n.closest('.seat').querySelector('.who').textContent}: ${n.textContent}`).sort().join(', '));
-    if (await p.isVisible('#coach')) {
+    if (await p.isVisible('#cue')) {
       await p.keyboard.press('i');
       await p.keyboard.press('Enter');
     }

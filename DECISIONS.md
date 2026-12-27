@@ -254,3 +254,9 @@ One line per real tradeoff. Newest at the bottom.
   - Two missed moves still hand the seat to the bot until you tap "I'm back", but a connected player's seat can no longer be taken by someone else: a short look at another app must not cost the seat.
   - The server has to change to accept 20 (merging deploys it). Until then it ignores 20 and gives 45; the page shows the server's clock and says the server's time.
   - The clock's digits had been invisible: `tabular-nums` asks for glyphs the font subset leaves empty.
+- 2026-12-27 · The lessons teach on the table, not in prose (the owner: "too wordy, not visual enough"):
+  - No intro dialogs. Each lesson starts on its deal with a short title and a 1-2-3 mark. The intro's sentences are read out with the first move, for screen readers.
+  - Each move shows a glow and arrow on the move to make, a picture built from cards, suit symbols and trick pips, and at most six words (web/cue.js, pure and tested). The coach's sentence is unchanged, read out as before, and behind "?".
+  - Ideas that need saying once (the locked trump suit, its unlocking, the partner turning up) are shown once.
+  - The questions after each lesson are tapped on the real table: a tick, or a cross and a shake, and the reason in a few words. The second bidding question now has someone actually bid over you.
+  - Ordinary hands, practice tips and online play are unchanged.

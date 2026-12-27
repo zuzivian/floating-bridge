@@ -24,7 +24,7 @@ Needs Node 22+. No install step, no dependencies.
 npm start          # http://localhost:8080/ — local play plus online rooms (in memory)
 ```
 
-Open <http://localhost:8080/>. New to the game? Tap **Learn** on the start screen for three guided hands (also under *Menu → Learn in 3 hands*). To share one device between 2–4 people, pick **People at this device** under *Menu → Rules and display*. Tap **Play with friends**, then open the invite link in another browser
+Open <http://localhost:8080/>. New to the game? Tap **Learn** on the start screen for three short lessons that teach on the table itself: a glowing move, a small picture and a few words, with the full sentence behind **?** (also under *Menu → Learn in 3 hands*). To share one device between 2–4 people, pick **People at this device** under *Menu → Rules and display*. Tap **Play with friends**, then open the invite link in another browser
 to play each other. (Opening `web/index.html` straight from disk won't work because browsers block ES modules on `file://`.)
 
 Production hosting of rooms (Cloudflare Workers + Durable Objects) is in [DEPLOY.md](DEPLOY.md).
@@ -69,7 +69,7 @@ engine/   rules.js (pure rules engine), cards.js, rng.js, bots.js, match.js, rat
           matchmaking.js, names.js (name moderation), reactions.js, table.js (table timings), hotseat.js, summary.js
 web/      index.html, style.css, app.js (table UI, local + online), start.js + start.css (start screen,
           waiting room, countdown), qr.js (the invite QR code), profile.js (history and stats),
-          autosit.js, coach.js (the coach and guided hand), practice.js, install.js, sw.js (offline),
+          autosit.js, coach.js (the coach and guided hand), lessons.js, cue.js and pictures.js (what a lesson shows at each move), practice.js, install.js, sw.js (offline),
           config.js (room server URL)
 server/   room.js (online room logic), ratings.js (ratings, leaderboard, reports), lobby.js,
           limiter.js (rate limits and salted keys), sha256.js, webpush.js,
