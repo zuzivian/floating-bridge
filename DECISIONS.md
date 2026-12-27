@@ -242,3 +242,9 @@ One line per real tradeoff. Newest at the bottom.
   - **Points are explained in one place**, beside the numbers on the cards, instead of in the intro. The numbers no longer grow with the text size, because the next card then covered them.
   - **A clear start for everyone.** Each time the game opens at the bots' table, the bots wait while you choose: Continue with bots, Quick match, or Learn in 3 hands. It costs a returning player one tap, and they no longer land in the middle of an auction. The course has that one name everywhere, also when replayed.
 - 2026-12-27 · Last wording pass on the lessons. "About 10 to open" is the one opening rule, and a test fails if any text gives another number. Lesson 1's intro says a suit longer than four adds 1 for each extra card, before the first +1 shows. During the play each seat says whose side it's on, in words: "Your partner" or "West's partner", "Your side" for your fellow defender, and "Side unknown" until the called card shows. The labels read only the player's own view.
+- 2026-12-27 · The lessons teach on the table, not in prose (the owner: "too wordy, not visual enough"):
+  - No intro dialogs. Each lesson starts on its deal with a short title and a 1-2-3 mark. The intro's sentences are read out with the first move, for screen readers.
+  - Each move shows a glow and arrow on the move to make, a picture built from cards, suit symbols and trick pips, and at most six words (web/cue.js, pure and tested). The coach's sentence is unchanged, read out as before, and behind "?".
+  - Ideas that need saying once (the locked trump suit, its unlocking, the partner turning up) are shown once.
+  - The questions after each lesson are tapped on the real table: a tick, or a cross and a shake, and the reason in a few words. The second bidding question now has someone actually bid over you.
+  - Ordinary hands, practice tips and online play are unchanged.

@@ -9,7 +9,7 @@ import {
   newGame,
   applyAction,
   playerView,
-  legalPlays,
+  legalPlays, trickWinnerIndex,
   legalBids,
   canWash,
   callableCards,
@@ -28,7 +28,9 @@ import { matchWindow } from '../engine/matchmaking.js';
 import { TURN_SECS_DEFAULT } from '../engine/table.js';
 import { REACTIONS, REACTION_SHOW_MS } from '../engine/reactions.js';
 import { coach, pointsByCard, GUIDED } from './coach.js';
-import { LESSONS, LESSONS_KEY, lessonState, lessonLabel, lessonNow, COURSE } from './lessons.js';
+import { lessonCue, longestSuit, lockedCards, answerOf } from './cue.js';
+import { picture, mark, progressMarks } from './pictures.js';
+import { LESSONS, LESSONS_KEY, lessonState, lessonLabel, quizView, COURSE } from './lessons.js';
 import { PRACTICE_KEY, READY_SEEN_KEY, practiceState, practiceLabel, readyLines } from './practice.js';
 
 import { shouldAutoSit, chooseSeat, afterSeatTaken, isFree, joinedText, LOST_SEAT_TEXT } from './autosit.js';
@@ -141,6 +143,7 @@ function nameOf(seat) {
 
 function send(action) {
   dismissGuideOffer(); // playing a move of your own is choosing to just play
+  if (ui.quiz) return answerQuiz(action);
   if (ui.mode === 'local') return localAct(action);
   // One move at a time: on a slow connection a second, impatient tap could otherwise land as the lead to
   // the next trick. If no answer comes at all, the socket may be dead: check it.
@@ -296,6 +299,7 @@ function startLocalHand(opts = {}) {
   ui.showLastTrick = false;
   ui.message = '';
   ui.view = null;
+  ui.quiz = null;
   if (hotSeat()) {
     // Hand the device to whoever acts first (or the first human, if a bot opens the bidding).
     ui.me = null;
@@ -692,6 +696,7 @@ async function joinRoom(code, name, { created = false } = {}) {
   clearTimeout(local.timer);
   hideHandoff();
   ui.guided = null; // leaving a lesson for a room: its result card and progress stay behind
+  ui.quiz = null;
   ui.anchor = null;
   online.code = code;
   online.name = name;
@@ -941,7 +946,12 @@ function announceNewEvents(view) {
     const tip = coachOn() ? coach(view, ui.me, LOCAL_NAMES)?.text : '';
     if (tip) parts.push(tip.replace(/[.!?]$/, ''));
   }
-  if (parts.length) announce(parts.join('. ') + '.');
+  if (parts.length) {
+    // A lesson starts straight on the table, so what it used to say first is read with its first move.
+    const intro = ui.guided?.say ? `${ui.guided.say} ` : '';
+    if (ui.guided) ui.guided.say = '';
+    announce(intro + parts.join('. ') + '.');
+  }
 }
 
 function render() {
@@ -991,9 +1001,34 @@ function render() {
   renderMenuPlayers();
   syncWakeLock();
   document.querySelectorAll('[data-roving]').forEach(initRoving);
-  if (ui.hint) document.querySelector(`[data-key="${CSS.escape(ui.hint)}"]`)?.classList.add('hinted');
+  if (ui.hint) keyNode(ui.hint)?.classList.add('hinted');
+  renderLessonMarks(v);
   restoreFocus(focus);
-  announceNewEvents(v);
+  if (!ui.quiz) announceNewEvents(v); // a question is read out as it's asked (startQuiz)
+}
+
+const keyNode = (key) => document.querySelector(`[data-key="${CSS.escape(key)}"]`);
+const inLesson = () => ui.mode === 'local' && !!ui.guided && !hotSeat();
+
+/** What a lesson marks on the table itself: the move to make, the suit to look at, the locked trumps. */
+function renderLessonMarks(v) {
+  document.body.classList.toggle('lesson', inLesson());
+  if (!inLesson() || !v) return;
+  if (ui.quiz) {
+    const a = ui.quiz.answer;
+    if (!a) return;
+    const node = keyNode(a.key);
+    node?.classList.add(a.right ? 'right' : 'wrong');
+    node?.append(mark(a.right ? 'tick' : 'cross'));
+    return;
+  }
+  if (v.phase === 'bidding' && ui.me !== null) {
+    const long = longestSuit(v.hand);
+    for (const c of v.hand) if (suitOf(c) === long) keyNode(`hand:${c}`)?.classList.add('lift');
+  }
+  for (const c of lockedCards(v)) if (v.turn === ui.me && !ui.showLastTrick) keyNode(`hand:${c}`)?.append(mark('lock'));
+  const cue = !ui.showLastTrick && ui.guided.cue?.at === v.events.length ? ui.guided.cue : null;
+  if (cue) keyNode(cue.glow)?.classList.add('cue-glow');
 }
 
 /** Menu entries to hide (or show again) another player's name on this device. */
@@ -1180,6 +1215,9 @@ function renderSeats(v) {
     node.classList.toggle('is-me', p === ui.me);
     if (active) node.setAttribute('aria-current', 'true');
     else node.removeAttribute('aria-current');
+    // In a lesson the secret partner's plate turns over when the called card shows them.
+    const showed = ui.showLastTrick && !!v?.tricks?.at(-1)?.cards.some((t) => t.card === v.partnerCard);
+    node.classList.toggle('flip', inLesson() && showed && v.partner === p && p !== v.declarer);
     const facts = [bot ? 'bot' : '', declarer ? 'declarer' : side?.text ?? '', v?.dealer === p ? 'dealer' : '', tricks !== null ? plural(tricks, 'trick') : '', cards !== null ? plural(cards, 'card') : '']
       .filter(Boolean)
       .join(', ');
@@ -1202,6 +1240,9 @@ function renderSeats(v) {
         el('span', { class: 'sr-only' }, `${facts ? `, ${facts}` : ''}${active ? ', to act' : ''}`),
       ),
       tricks ? el('div', { class: 'pips', 'aria-hidden': 'true' }, Array.from({ length: tricks }, () => el('i'))) : '',
+      p === ui.me && inLesson() && v?.phase === 'bidding' && (!ui.quiz || ui.quiz.answer)
+        ? el('div', { class: 'seat-total' }, `${handPoints(v.hand)} pts`)
+        : '',
       lastBid ? el('div', { class: 'seat-bid' }, bidLabel(lastBid.bid)) : '',
       ui.mode === 'online' && ui.reactions?.[p] && ui.reactions[p].until > Date.now()
         ? el('div', { class: 'react-bubble', 'data-reaction': String(p), 'aria-hidden': 'true' }, reactionGlyph(ui.reactions[p].i), REACTIONS[ui.reactions[p].i])
@@ -1217,15 +1258,38 @@ function renderTrick(v) {
   let plays = v ? v.trick : [];
   if (v && plays.length === 0 && ui.showLastTrick && v.tricks.length) plays = v.tricks[v.tricks.length - 1].cards;
   const winner = v && plays.length === 4 && v.trick.length === 0 ? v.tricks[v.tricks.length - 1].winner : null;
+  // Lessons: a crown on whoever is winning, and the suit that was led.
+  const teach = inLesson() && (!ui.quiz || !!ui.quiz.answer) && plays.length > 0;
+  const leader = teach ? (winner ?? plays[trickWinnerIndex(plays.map((t) => t.card), v.trump)].player) : null;
+  const led = inLesson() && plays.length ? suitOf(plays[0].card) : null;
+  $('#trick .led')?.remove();
+  if (led) $('#trick').append(el('span', { class: `led ${led === 'H' || led === 'D' ? 'red' : ''}`, role: 'img', 'aria-label': `${strainName(led)} led` }, SUIT_SYMBOL[led]));
   for (const slot of document.querySelectorAll('.slot')) {
+    slot.classList.remove('slide');
     const p = seatAtPos(Number(slot.dataset.pos));
     const play = plays.find((t) => t.player === p);
     const note = play ? botNote(playEventIndex(v.events || [], play.card)) : '';
     slot.replaceChildren(
-      play ? cardEl(play.card, { label: `${subject(p)}: ${cardName(play.card)}${winner === p ? ', winning' : ''}${note ? `, ${note}` : ''}` }) : '',
+      play ? cardEl(play.card, { label: `${subject(p)}: ${cardName(play.card)}${winner === p || leader === p ? ', winning' : ''}${note ? `, ${note}` : ''}` }) : '',
+      play && leader === p ? mark('crown') : '',
       note ? el('span', { class: 'tag tag-bot slot-bot', 'data-bot-move': '', 'aria-hidden': 'true' }, note.includes('timed out') ? 'bot · timed out' : 'bot · away') : '',
     );
     slot.classList.toggle('won', winner === p);
+  }
+  if (teach && winner !== null) slideTrick(winner);
+}
+
+/** A finished trick slides to whoever won it (not with "reduce motion": the crown says it). */
+function slideTrick(winner) {
+  const slots = [...document.querySelectorAll('.slot')];
+  const to = slots.find((n) => seatAtPos(Number(n.dataset.pos)) === winner);
+  const [dx, dy] = [[0, 46], [-60, 0], [0, -46], [60, 0]][Number(to.dataset.pos)];
+  const end = to.getBoundingClientRect();
+  for (const slot of slots) {
+    const at = slot.getBoundingClientRect();
+    slot.style.setProperty('--dx', `${Math.round(end.left - at.left) + dx}px`);
+    slot.style.setProperty('--dy', `${Math.round(end.top - at.top) + dy}px`);
+    slot.classList.add('slide');
   }
 }
 
@@ -1233,7 +1297,7 @@ function renderHand(v) {
   const hand = v ? v.hand : [];
   const legal = new Set(v && ui.me !== null ? legalPlays(v, ui.me) : []);
   // While you bid with the coach (or have asked for a hint), your cards show the points it's counting.
-  const counting = !!v && v.phase === 'bidding' && ui.me !== null && (coachOn() || ui.whyAt === v.events.length);
+  const counting = !!v && v.phase === 'bidding' && ui.me !== null && (ui.quiz ? !!ui.quiz.answer : coachOn() || ui.whyAt === v.events.length);
   const points = counting ? pointsByCard(hand) : {};
   $('#points-key').hidden = !counting; // the one place points are explained: with the numbers themselves
   const myTurnToPlay = !!v && v.phase === 'play' && v.turn === ui.me && !ui.showLastTrick && !(ui.mode === 'online' && online.sending);
@@ -1628,49 +1692,6 @@ function recapEl(v) {
   );
 }
 
-/**
- * A question or two to decide alone, after a lesson: no hint first, then the answer with its one reason.
- * Skipping is fine: Next is always there. Any answer moves on; nothing is scored.
- */
-function askEl(questions) {
-  const box = el('div', { class: 'ask', 'data-ask': '' });
-  let hand = null;
-  const show = (i) => {
-    const q = questions[i];
-    hand = q.hand ?? hand; // a follow-up is about the same hand
-    const isCards = suitOf(q.options[0]) in SUIT_SYMBOL && q.options[0].length === 2;
-    const cards = el('div', { class: 'ask-hand', role: 'group', 'aria-label': `The hand: ${hand.map(cardName).join(', ')}` });
-    const drawHand = (points) => cards.replaceChildren(...hand.map((c) => cardEl(c, { small: true, points: points?.[c] })));
-    drawHand();
-    const answer = el('p', { class: 'ask-answer', role: 'status' });
-    const buttons = q.options.map((o, k) =>
-      el('button', { type: 'button', 'data-answer': String(k), 'aria-label': isCards ? cardName(o) : null, onclick: () => choose(k) }, isCards ? cardText(o) : o),
-    );
-    const choose = (k) => {
-      buttons.forEach((n, x) => {
-        n.disabled = true;
-        n.classList.toggle('right', x === q.right);
-      });
-      const best = isCards ? `the ${cardName(q.options[q.right])}` : q.options[q.right].replace(/^(Yes|No), /, '');
-      answer.textContent = `${k === q.right ? 'Yes' : 'Better'}: ${best}. ${q.why}`;
-      if (!isCards) drawHand(pointsByCard(hand)); // the count, to check their own against
-      if (questions[i + 1]) {
-        const more = el('button', { type: 'button', class: 'link', 'data-ask-more': '', onclick: () => show(i + 1) }, 'And if others bid too?');
-        box.append(more);
-      }
-    };
-    box.replaceChildren(
-      el('p', { class: 'ask-q' }, el('strong', {}, q.q)),
-      q.trick ? el('div', { class: 'ask-trick' }, q.trick.map(([who, c]) => el('span', {}, who, ' ', cardText(c)))) : '',
-      cards,
-      el('div', { class: 'ask-options' }, buttons),
-      answer,
-    );
-  };
-  show(0);
-  return box;
-}
-
 function showResult() {
   const v = ui.view;
   if (!v || v.phase !== 'done') return;
@@ -1737,12 +1758,12 @@ function showResult() {
     el(
       'header',
       { class: 'result-banner' },
-      el('span', { class: 'result-kicker' }, ui.guided ? lessonLabel(ui.guided.lesson) : m && m.length ? (over ? `Hand ${m.length} of ${m.length}` : `Hand ${m.hands} of ${m.length}`) : `Hand ${ui.handsPlayed}`),
+      el('span', { class: 'result-kicker' }, ui.guided ? LESSONS[ui.guided.lesson].title : m && m.length ? (over ? `Hand ${m.length} of ${m.length}` : `Hand ${m.hands} of ${m.length}`) : `Hand ${ui.handsPlayed}`),
       el('h2', { id: 'result-title' }, title),
-      el('p', { id: 'result-sub' }, sub),
+      el('p', { id: 'result-sub', class: ui.guided ? 'sr-only' : null }, sub),
     ),
-    // After a lesson the card is for what it taught and a question, not the hand's details.
-    ...(ui.guided ? [] : [
+    // After a lesson the card is a picture of the tricks, a few words, and on to the question.
+    ...(ui.guided ? [el('div', { class: 'lesson-result', 'aria-hidden': 'true' }, el('strong', {}, bidLabel(r.bid)), slots)] : [
       slots,
       el(
         'dl',
@@ -1758,9 +1779,7 @@ function showResult() {
       recapEl(v),
     ]),
   );
-  const lessonI = ui.guided ? ui.guided.lesson : -1;
-  const moreLessons = lessonI >= 0 && lessonI < LESSONS.length - 1;
-  $('#btn-next').textContent = moreLessons ? `Next lesson: ${LESSONS[lessonI + 1].title}` : ui.guided ? 'Play a real hand' : over ? (ui.mode === 'online' ? 'Rematch' : 'New match') : 'Next hand';
+  $('#btn-next').textContent = ui.guided ? 'Your turn' : over ? (ui.mode === 'online' ? 'Rematch' : 'New match') : 'Next hand';
   if (ui.guided) {
     // The end of a lesson: what it showed, and where to go next.
     const li = ui.guided.lesson;
@@ -1768,9 +1787,8 @@ function showResult() {
     store.set(LESSONS_KEY, String(Math.max(had, li + 1)));
     refreshGuideMenu();
     $('#result-body').append(
-      el('div', { class: 'guide-done', 'data-guide-done': '' }, el('p', {}, LESSONS[li].done)),
-      askEl(LESSONS[li].ask),
-      moreLessons ? '' : el('button', { type: 'button', onclick: () => ($('#result-dialog').close(), (ui.guided = null), openOnlineDialog()) }, 'Find a game online'),
+      el('div', { class: 'guide-done', 'data-guide-done': '' }, progressMarks(li, li + 1), el('p', { 'aria-hidden': 'true' }, LESSONS[li].doneLabel), el('p', { class: 'sr-only' }, LESSONS[li].done)),
+      li < LESSONS.length - 1 ? '' : el('button', { type: 'button', onclick: () => ($('#result-dialog').close(), (ui.guided = null), openOnlineDialog()) }, 'Find a game online'),
     );
   }
   if (ui.mode === 'online' && ui.me === null) $('#btn-next').textContent = 'Close'; // watching: nothing to deal
@@ -1839,6 +1857,7 @@ function describeTable() {
 
 /** Ask the built-in bot what it would do in your seat (it sees only your own view). */
 function showHint() {
+  if (ui.quiz) return openWhy(true); // no answers while you're deciding: the question again, in full
   const v = ui.view;
   if (!v || ui.me === null) return announce('No hint right now.');
   const a = botAction({ ...v, you: ui.me });
@@ -1867,6 +1886,7 @@ function showHint() {
   // Shown as well as outlined, until the next move: the why if there is one, else the hint itself.
   ui.whyAt = v.events.length;
   ui.hintText = why?.text ?? text;
+  if (inLesson()) ui.guided.open = true;
   if (why && !why.text.startsWith('Hint:')) text = `${text} ${why.text}`;
   render();
   const node = document.querySelector(`[data-key="${CSS.escape(ui.hint)}"]`);
@@ -1920,16 +1940,12 @@ $('#btn-new').addEventListener('click', () => {
   startLocalHand();
 });
 $('#btn-next').addEventListener('click', () => {
-  if (ui.mode === 'local' && ui.guided && ui.guided.lesson < LESSONS.length - 1) {
-    const next = ui.guided.lesson + 1;
-    ui.guided = null;
-    setTimeout(() => startLesson(next), 0);
+  if (ui.mode === 'local' && ui.guided) {
+    const { lesson } = ui.guided;
+    setTimeout(() => startQuiz(lesson), 0); // now you decide, on the table
     return;
   }
-  if (ui.mode === 'local' && ui.guided) {
-    ui.guided = null; // the last lesson is done: practice hands, with tips, come next
-    if (store.get(PRACTICE_KEY) == null) store.set(PRACTICE_KEY, '0');
-  } else if (practicing()) {
+  if (practicing()) {
     // One practice hand played; after the last, the plain-words card about playing people.
     const played = practiceState(store.get(PRACTICE_KEY)).played + 1;
     store.set(PRACTICE_KEY, String(played));
@@ -2069,7 +2085,7 @@ const GUIDE_SEEN_KEY = 'fb-guided-seen';
 
 // Practice hands (after the guided hand) keep tips on unless the player turns them off for now.
 const practicing = () => ui.mode === 'local' && !ui.guided && practiceState(store.get(PRACTICE_KEY)).active;
-const coachOn = () => ui.mode === 'local' && !hotSeat() && !!(ui.guided || prefs.coach || (practicing() && !ui.practiceTipsOff));
+const coachOn = () => ui.mode === 'local' && !hotSeat() && !ui.quiz && !!(ui.guided || prefs.coach || (practicing() && !ui.practiceTipsOff));
 
 /** The coach strip above your hand (it's read out with "Your turn": see announceNewEvents). */
 function renderCoach(v) {
@@ -2080,41 +2096,149 @@ function renderCoach(v) {
   const c = coachOn() && !ui.showLastTrick && v && v.phase !== 'done' ? coach(v, ui.me, LOCAL_NAMES) : null;
   const text = asked && v.phase !== 'done' ? ui.hintText : c?.text;
   const pr = practiceState(store.get(PRACTICE_KEY));
-  const inLesson = ui.mode === 'local' && !!ui.guided && !hotSeat();
-  $('#practice-bar').hidden = !(practicing() || inLesson) || hotSeat();
-  $('#btn-practice-tips').hidden = inLesson;
-  if (inLesson) $('#practice-label').textContent = lessonNow(ui.guided.lesson, v?.phase, v?.declarer === ui.me);
-  else if (practicing()) {
+  const lesson = inLesson();
+  $('#practice-bar').hidden = !(practicing() || lesson) || hotSeat();
+  $('#btn-practice-tips').hidden = lesson;
+  if (lesson) {
+    const L = ui.guided.lesson;
+    $('#practice-label').replaceChildren(el('strong', {}, LESSONS[L].title), ' ', progressMarks(L, lessonState(store.get(LESSONS_KEY)).done));
+  } else if (practicing()) {
     $('#practice-label').textContent = `${practiceLabel(pr.played)} ·`;
     $('#btn-practice-tips').textContent = ui.practiceTipsOff ? 'Tips off' : 'Tips on';
     $('#btn-practice-tips').setAttribute('aria-pressed', String(!ui.practiceTipsOff));
   }
 
+  $('#cue').hidden = true;
+  $('#btn-why').hidden = true;
+  $('#btn-quiz-next').hidden = true;
   box.hidden = !text;
-  if (!text) return;
-  box.textContent = text;
+  if (lesson) renderCue(v, c);
+  // A lesson keeps the row while others play, so the table doesn't jump.
+  $('#cue-row').hidden = !lesson && box.hidden;
+  if (!lesson && text) box.textContent = text;
   if (ui.guided && c?.moment) ui.guided.seen.add(c.moment);
 }
 
-/** One lesson: its intro first, then the deal, under the standard rules so its teaching moments come up. */
+/**
+ * A lesson's line: a picture and a few words for this move (web/cue.js). "?" swaps them for the full
+ * sentence. A question shows its label, then a tick or a cross with a short reason.
+ */
+function renderCue(v, c) {
+  const box = $('#coach');
+  const cueBox = $('#cue');
+  let full = '';
+  let parts = null;
+  let label = '';
+  let kind = '';
+  if (ui.quiz) {
+    const { q, answer } = ui.quiz;
+    full = answer ? q.say : q.q;
+    label = answer ? q.why : q.label;
+    kind = answer ? (answer.right ? 'right' : 'wrong') : 'question';
+    parts = answer ? mark(answer.right ? 'tick' : 'cross') : q.over ? picture([{ t: 'bid', bid: q.over }]) : null;
+    const next = $('#btn-quiz-next');
+    next.hidden = false;
+    next.textContent = !answer?.right ? 'Skip' : quizNextLabel();
+    next.classList.toggle('primary', !!answer?.right);
+  } else if (c) {
+    const g = ui.guided;
+    if (g.cue?.at !== v.events.length) {
+      g.cue = { ...lessonCue({ ...v, you: ui.me }, c.action, LOCAL_NAMES, g.ideas), at: v.events.length };
+      g.open = false;
+    }
+    full = ui.whyAt === v.events.length ? ui.hintText : c.text;
+    ({ label, kind } = g.cue);
+    parts = picture(g.cue.pic);
+  } else {
+    box.hidden = true;
+    return;
+  }
+  const open = !!ui.guided.open;
+  box.textContent = full;
+  box.hidden = !open;
+  cueBox.hidden = open;
+  cueBox.dataset.kind = kind;
+  cueBox.replaceChildren(...[parts, el('span', { class: 'cue-label' }, label)].filter(Boolean));
+  $('#btn-why').hidden = false;
+  $('#btn-why').setAttribute('aria-expanded', String(open));
+}
+
+/** "?": the full sentence for this move, or the picture again. */
+function openWhy(open = !ui.guided?.open) {
+  if (!inLesson()) return;
+  ui.guided.open = open;
+  render();
+  if (open) announce($('#coach').textContent);
+}
+
+/** One lesson: straight onto the table, under the standard rules so its teaching moments come up. */
 function startLesson(i) {
   store.set(GUIDE_SEEN_KEY, '1');
   $('#guide-offer').hidden = true;
   if (ui.mode === 'online') leaveRoom();
-  clearTimeout(local.timer); // the hand behind the intro stops here
   const L = LESSONS[i];
-  const dlg = $('#lesson-dialog');
-  $('#lesson-title').textContent = lessonLabel(i);
-  $('#lesson-intro').replaceChildren(...L.intro.map((t) => el('p', {}, t)));
-  const begin = () => {
-    dlg.removeEventListener('close', begin);
-    ui.guided = { seen: new Set(), lesson: i };
-    // newGame's dealer is the seed's planned one; startLocalHand takes it as given.
-    startLocalHand({ seed: L.seed, dealer: L.dealer, rules: { ...DEFAULT_CONFIG }, humans: [0] });
-    $('#coach').focus?.();
-  };
-  dlg.addEventListener('close', begin);
-  dlg.showModal();
+  ui.guided = { seen: new Set(), ideas: new Set(), lesson: i, cue: null, open: false, say: `${lessonLabel(i)}. ${L.intro.join(' ')}` };
+  ui.whyAt = null;
+  // newGame's dealer is the seed's planned one; startLocalHand takes it as given.
+  startLocalHand({ seed: L.seed, dealer: L.dealer, rules: { ...DEFAULT_CONFIG }, humans: [0] });
+  // A bot bids first: nothing has been read out yet, so say what the lesson is now.
+  announce(ui.guided.say);
+  ui.guided.say = '';
+}
+
+// ---------- a lesson's questions, answered on the table ----------
+
+function startQuiz(lesson, k = 0) {
+  const q = LESSONS[lesson].ask[k];
+  clearTimeout(local.timer);
+  ui.guided = { ...ui.guided, lesson, open: false, cue: null, say: '' };
+  ui.quiz = { lesson, k, q, answer: null };
+  ui.showLastTrick = false;
+  ui.me = 0;
+  ui.view = quizView(lesson, k);
+  ui.hint = null;
+  ui.selected = null;
+  ui.allBids = false;
+  ui.whyAt = null;
+  ui.partnerSuit = 'H';
+  lastEventCount = 0;
+  lastAnnouncedTurn = null;
+  render();
+  announce(q.q);
+}
+
+/** A tap on a bid or a card: a tick, or a shake to try again. Either way, the short reason. */
+function answerQuiz(action) {
+  const { q } = ui.quiz;
+  const right = answerOf(action) === q.options[q.right];
+  const key = action.type === 'pass' ? 'pass' : `${action.type === 'bid' ? 'bid' : action.type === 'play' ? 'hand' : 'call'}:${action.bid ?? action.card}`;
+  ui.quiz.answer = { right, key };
+  ui.guided.open = false;
+  render();
+  announce(`${right ? 'Yes.' : 'Not that one.'} ${q.say}`);
+}
+
+const quizNextLabel = () => {
+  const { lesson, k } = ui.quiz;
+  if (LESSONS[lesson].ask[k + 1]) return 'Next';
+  return lesson < LESSONS.length - 1 ? 'Next lesson' : 'Real hand';
+};
+
+function quizNext() {
+  const { lesson, k } = ui.quiz;
+  if (LESSONS[lesson].ask[k + 1]) return startQuiz(lesson, k + 1);
+  ui.quiz = null;
+  ui.guided = null;
+  lastEventCount = 0;
+  lastAnnouncedTurn = null;
+  if (lesson < LESSONS.length - 1) return startLesson(lesson + 1);
+  finishLessons();
+  startLocalHand();
+}
+
+/** The last lesson is done: practice hands, with tips, come next. */
+function finishLessons() {
+  if (store.get(PRACTICE_KEY) == null) store.set(PRACTICE_KEY, '0');
 }
 
 /** The first lesson not yet done (all done: start again from the first). */
@@ -2634,7 +2758,8 @@ if (!CODE_RE.test(roomParam)) maybeOfferGuide();
 refreshGuideMenu();
 $('#btn-guide-start').addEventListener('click', () => startLessons());
 $('#btn-guide-quick').addEventListener('click', () => (dismissGuideOffer(), $('#btn-quickmatch').click()));
-$('#btn-lesson-start').addEventListener('click', () => $('#lesson-dialog').close());
+$('#btn-why').addEventListener('click', () => openWhy());
+$('#btn-quiz-next').addEventListener('click', quizNext);
 $('#btn-guide-skip').addEventListener('click', dismissGuideOffer);
 $('#btn-guide').addEventListener('click', () => (setMenu(false), startLessons()));
 if (CODE_RE.test(roomParam)) {

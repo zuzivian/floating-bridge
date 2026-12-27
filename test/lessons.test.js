@@ -4,10 +4,11 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { LESSONS, lessonState, lessonLabel, lessonNow, COURSE } from '../web/lessons.js';
+import { LESSONS, lessonState, lessonLabel, quizView, COURSE } from '../web/lessons.js';
+import { wordCount, answerOf, LABEL_WORDS } from '../web/cue.js';
 import { bidLimit, OPENING_POINTS } from '../web/coach.js';
 import { botAction } from '../engine/bots.js';
-import { legalPlays, DEFAULT_CONFIG } from '../engine/rules.js';
+import { legalPlays, legalBids, callableCards, DEFAULT_CONFIG } from '../engine/rules.js';
 import { handPoints, bidName } from '../engine/cards.js';
 import { replay } from './helpers/replay.js';
 
@@ -48,11 +49,13 @@ describe('lessons', () => {
     assert.ok(seen.has('follow') && seen.has('trump'));
   });
 
-  test('plain words: up to three short sentences of intro, one line when done', () => {
+  test('plain words: up to three short sentences read out at the start, one line and a short label when done', () => {
     for (const l of LESSONS) {
       assert.ok(l.intro.length >= 1 && l.intro.length <= 3);
       for (const t of l.intro) assert.ok(t.length <= 140 && /[.!?]$/.test(t), t);
       assert.ok(l.done.length <= 140, l.done);
+      assert.ok(wordCount(l.doneLabel) <= LABEL_WORDS && !/[.!?]$/.test(l.doneLabel), l.doneLabel);
+      assert.ok(wordCount(l.title) <= 3, l.title);
     }
   });
 
@@ -63,11 +66,6 @@ describe('lessons', () => {
     assert.match(intro, /ace 4, king 3, queen 2, jack 1\. A suit longer than four adds 1 for each extra card/, 'before the first +1 shows on a card');
     // The holder of the called card knows from the start, so "nobody knows" was wrong.
     assert.doesNotMatch(LESSONS[1].intro.join(' '), /nobody knows/i);
-  });
-
-  test('the label above the table says what is happening, not only what the lesson is called', () => {
-    assert.deepEqual(['bidding', 'partner', 'play', 'done'].map((p) => lessonNow(0, p)), ['Lesson 1 of 3 · Bidding', 'Lesson 1 of 3 · Calling a partner', 'Lesson 1 of 3 · Card play', 'Lesson 1 of 3 · Card play']);
-    assert.equal(lessonNow(2, 'partner', false), 'Lesson 3 of 3 · Card play', 'someone else calling a partner is not your task');
   });
 
   test('"trumps are broken" is explained in lesson 1, before lesson 2 stops you leading one', () => {
@@ -102,25 +100,42 @@ describe('the questions after each lesson', () => {
       assert.ok(l.ask.length >= 1);
       for (const q of l.ask) {
         assert.ok(q.options[q.right] && q.options.length >= 2);
-        assert.ok(q.q.length <= 90 && q.why.length <= 90, `${q.q} ${q.why}`);
-        assert.match(q.why, /^[^.!?]+\.$/, 'one reason');
+        for (const t of [q.label, q.why]) assert.ok(wordCount(t) <= LABEL_WORDS && !/\.$/.test(t), `a label of a few words: ${t}`);
+        assert.ok(q.q.length <= 90 && q.say.length <= 140, `${q.q} ${q.say}`);
+        assert.match(q.say, /^[^.!?]+[.!?]$/, 'one sentence behind "?"');
       }
       const hand = l.ask[0].hand;
       assert.equal(new Set(hand).size, hand.length);
     }
-    assert.ok(!/points|about 10/.test(open[0].q), 'no hint in the question');
+    assert.ok(!/points|about 10/.test(`${open[0].q} ${open[0].label}`), 'no hint in the question');
+  });
+
+  test('every question is a position on the table where each option can be tapped', () => {
+    LESSONS.forEach((l, i) =>
+      l.ask.forEach((q, k) => {
+        const v = quizView(i, k);
+        assert.equal(v.turn, 0);
+        const can = v.phase === 'bidding' ? [...legalBids(v), 'pass'] : v.phase === 'partner' ? callableCards(v) : legalPlays(v, 0);
+        for (const o of q.options) assert.ok(can.includes(o), `${l.title} question ${k + 1}: ${o}`);
+      }),
+    );
+    assert.equal(answerOf({ type: 'pass' }), 'pass');
+    assert.equal(answerOf({ type: 'bid', bid: '1S' }), '1S');
+    assert.equal(answerOf({ type: 'callPartner', card: 'KH' }), 'KH');
   });
 
   test('would you open: the engine opens it, with the count the answer gives', () => {
     const view = { ...table, phase: 'bidding', hand: open[0].hand };
     assert.equal(view.hand.length, 13);
     assert.deepEqual(botAction(view), { type: 'bid', player: 0, bid: '1S' });
-    assert.equal(open[0].options[open[0].right], 'Yes, bid 1 spade');
-    assert.ok(open[0].why.includes(`${handPoints(view.hand)} points`) && open[0].why.includes(`about ${OPENING_POINTS}`));
+    assert.equal(open[0].options[open[0].right], '1S');
+    assert.ok(open[0].why.startsWith(`${handPoints(view.hand)} points`) && open[0].say.includes(`about ${OPENING_POINTS}`));
   });
 
   test('how high: where the hint itself would stop', () => {
-    assert.equal(bidName(bidLimit({ ...table, phase: 'bidding', hand: open[0].hand })), open[1].options[open[1].right]);
+    const top = open[1].options[open[1].right];
+    assert.equal(bidLimit({ ...table, phase: 'bidding', hand: open[0].hand }), top);
+    assert.equal(botAction(quizView(0, 1)).bid, top, 'and it still bids that over the others');
   });
 
   test('which card to call: the one the engine calls, and the others are worse', () => {
@@ -137,6 +152,7 @@ describe('the questions after each lesson', () => {
     const view = { ...table, phase: 'play', trump: 'S', trumpBroken: true, declarer: 1, partner: 3, partnerCard: 'AS', contract: { bid: '2S', strain: 'S', level: 2 }, hand: q.hand, trick: q.trick.map(([who, card]) => ({ player: seats[who], card })) };
     for (const c of q.options) assert.ok(legalPlays(view, 0).includes(c));
     assert.equal(botAction(view).card, q.options[q.right]);
+    assert.equal(botAction(quizView(2, 0)).card, q.options[q.right], 'on the table as drawn');
   });
 });
 
@@ -151,7 +167,7 @@ test('one opening rule everywhere: every text that gives a number gives the one 
 });
 
 test("the first answer's 13 points add up for someone who counted only the high cards", () => {
-  const { hand, why } = LESSONS[0].ask[0];
+  const { hand, say: why } = LESSONS[0].ask[0];
   const high = hand.reduce((n, c) => n + ({ A: 4, K: 3, Q: 2, J: 1 }[c[0]] || 0), 0);
   assert.ok(why.includes(`${handPoints(hand)} points, ${high} in high cards and ${handPoints(hand) - high} for the fifth spade`));
 });
