@@ -51,19 +51,19 @@ async function act(page) {
     await a.waitForFunction(() => document.querySelector('.seat-south .seat-name')?.textContent.startsWith('You'));
     const code = (await a.textContent('#room-code')).trim();
     console.log('room', code);
-    await a.waitForSelector('#panel button.primary');
+    await a.waitForSelector('[data-key="deal"]');
 
     let b = await ctxB.newPage();
     watch(b, 'B');
     await b.goto(`${base}/?room=${code}`);
-    await b.fill('#online-name', 'Ben');
-    await b.click('#btn-join');
+    await b.fill('#start-name', 'Ben');
+    await b.click('#start-go');
     // Joining seats Ben straight away, opposite Ana (auto-sit fills opposite the first person first).
     await b.waitForFunction(() => document.querySelector('.seat-south .seat-name')?.textContent.startsWith('You'));
     await a.waitForFunction(() => document.querySelector('.seat-north .seat-name')?.textContent.startsWith('Ben'));
     await a.screenshot({ path: 'e2e-lobby.png' });
 
-    await a.click('#panel button.primary'); // Deal
+    await a.click('[data-key="deal"]'); // Deal
     await a.waitForSelector('#hand button.card');
     await b.waitForSelector('#hand button.card');
 

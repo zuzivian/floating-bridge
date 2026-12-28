@@ -189,6 +189,9 @@ export class Room {
     const d = this.data;
     if (!d.seats[i]) return true;
     if (d.game && d.game.phase !== 'done') return false;
+    // Missed two moves but still here (a short look at another app, with a 20 s clock): the bot plays,
+    // and the seat stays theirs.
+    if (d.seats[i].idleAway && this.isConnected(d.seats[i].token)) return false;
     return this.isBotSeat(i, now);
   }
 
@@ -370,6 +373,8 @@ export class Room {
     }
     const trickDone = d.game.tricks.length > before.tricks.length;
     d.botDueAt = now + (trickDone ? TRICK_PAUSE_MS : BOT_DELAY_MS);
+    // The next player can't act while the finished trick is still showing: their clock starts after it.
+    d.readyAt = trickDone ? now + TRICK_PAUSE_MS : null;
   }
 
   // ---------- ratings ----------
@@ -481,6 +486,7 @@ export class Room {
     d.botDueAt = now + BOT_DELAY_MS;
     d.autoDealAt = null;
     d.clock = null;
+    d.readyAt = null;
     d.botMoves = { hand: d.handNo, events: {} };
     d.rematch = [];
   }
@@ -574,7 +580,7 @@ export class Room {
       return;
     }
     const key = `${d.handNo}:${g.events.length}`;
-    if (d.clock?.key !== key || d.clock.seat !== t) d.clock = { seat: t, key, at: now + secs * 1000 };
+    if (d.clock?.key !== key || d.clock.seat !== t) d.clock = { seat: t, key, at: Math.max(now, d.readyAt || 0) + secs * 1000 };
   }
 
   /** The clock, if it has run out on a person who is still here and still to act. */
@@ -722,6 +728,7 @@ export class Room {
       table: {
         listed: !!d.listed,
         quick: !!d.quick,
+        turnSecs: this.turnSecs(), // the time per move this server really gives (older servers don't say)
         autoDealInMs: d.autoDealAt == null ? null : Math.max(0, d.autoDealAt - now),
         lookingForMs: d.waitingSince == null ? null : Math.max(0, now - d.waitingSince),
       },

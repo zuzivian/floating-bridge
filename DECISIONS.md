@@ -242,3 +242,21 @@ One line per real tradeoff. Newest at the bottom.
   - **Points are explained in one place**, beside the numbers on the cards, instead of in the intro. The numbers no longer grow with the text size, because the next card then covered them.
   - **A clear start for everyone.** Each time the game opens at the bots' table, the bots wait while you choose: Continue with bots, Quick match, or Learn in 3 hands. It costs a returning player one tap, and they no longer land in the middle of an auction. The course has that one name everywhere, also when replayed.
 - 2026-12-27 · Last wording pass on the lessons. "About 10 to open" is the one opening rule, and a test fails if any text gives another number. Lesson 1's intro says a suit longer than four adds 1 for each extra card, before the first +1 shows. During the play each seat says whose side it's on, in words: "Your partner" or "West's partner", "Your side" for your fellow defender, and "Side unknown" until the called card shows. The labels read only the player's own view.
+- 2026-12-27 · Friends first. The owner asked for playing with friends to be the primary mode, bots the backup:
+  - Opening the site shows a start screen on the table: Play with friends, a code box, then Play bots and Learn. It replaces the first-visit banner, and returning players see it too. A bot hand in progress is now saved on the device and offered as Continue. Quick match stays in the menu.
+  - Taps to the first deal with four people, measured: the host went from 5 to 2 (Play with friends, Share), a returning friend stays at 0, a new friend at 1 plus a name, and nobody taps Deal.
+  - The countdown and the auto-deal live in the page, so they work on the room server as it was. Each seated page sends `start`: the room's maker at 5 s (its rules go with the deal), the others 0.5 to 2.3 s later in case that phone is asleep. The server already refuses a second `start` while a hand is on, so one hand is dealt.
+  - "Wait" is sent as a reaction, the one message the server already passes to the table between hands. The waiting room therefore has no reaction row. A change in who's sitting or connected starts the count again, so a page that has just loaded can't deal over a "Wait" the others heard.
+  - The QR code is our own small encoder (web/qr.js: byte mode, level M, versions 1 to 10), tested by reading symbols back. No library, no network.
+- 2026-12-27 · 20 seconds a move (was 45), quick tables too; 30, 45, 90 and no limit remain for friend rooms. A time chosen on purpose is now remembered on the device.
+  - The clock starts after a finished trick has shown (1.5 s), since the next player can't act before then. There is no deal animation to wait for.
+  - The last 5 seconds: a red pulsing clock and red table edge (still under reduce motion), "5 seconds" read out, and a sound and buzz only with turn cues on.
+  - Two missed moves still hand the seat to the bot until you tap "I'm back", but a connected player's seat can no longer be taken by someone else: a short look at another app must not cost the seat.
+  - The server has to change to accept 20 (merging deploys it). Until then it ignores 20 and gives 45; the page shows the server's clock and says the server's time.
+  - The clock's digits had been invisible: `tabular-nums` asks for glyphs the font subset leaves empty.
+- 2026-12-27 · The lessons teach on the table, not in prose (the owner: "too wordy, not visual enough"):
+  - No intro dialogs. Each lesson starts on its deal with a short title and a 1-2-3 mark. The intro's sentences are read out with the first move, for screen readers.
+  - Each move shows a glow and arrow on the move to make, a picture built from cards, suit symbols and trick pips, and at most six words (web/cue.js, pure and tested). The coach's sentence is unchanged, read out as before, and behind "?".
+  - Ideas that need saying once (the locked trump suit, its unlocking, the partner turning up) are shown once.
+  - The questions after each lesson are tapped on the real table: a tick, or a cross and a shake, and the reason in a few words. The second bidding question now has someone actually bid over you.
+  - Ordinary hands, practice tips and online play are unchanged.

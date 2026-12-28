@@ -38,8 +38,8 @@ async function join(p, name, code) {
   if (code) {
     await p.goto(`${base}?room=${code}`);
     await sleep(300);
-    await p.fill('#online-name', name);
-    await p.click('#btn-join');
+    await p.fill('#start-name', name);
+    await p.click('#start-go');
   } else {
     await p.goto(base);
     await p.click('#btn-menu');
@@ -57,20 +57,21 @@ const code = (await phone.p.textContent('#room-code')).trim();
 const room = rooms.get(code).room;
 const names = () => room.toJSON().seats.map((s) => s?.name ?? null);
 ok(names()[0] === 'Ana', `creator seated at once: ${names()}`);
-ok((await phone.p.textContent('#btn-copy')) === 'Invite friends', 'phone: "Invite friends"');
-await phone.p.click('#btn-copy');
+ok(await phone.p.isHidden('#btn-copy'), 'before the deal the way in is on the table, not in the room bar');
+ok((await phone.p.textContent('[data-key="share"]')).trim() === 'Share', 'one Share button');
+await phone.p.click('[data-key="share"]');
 await sleep(200);
 const shared = await phone.p.evaluate(() => window.__shared);
-ok(shared.length === 1 && shared[0].url === `${origin}/web/?room=${code}` && shared[0].text.includes(code), `share sheet with the room link: ${JSON.stringify(shared)}`);
+ok(shared.length === 1 && shared[0].url === `${origin}/web/?room=${code}` && shared[0].text === `Floating Bridge, room ${code}`, `share sheet with the room link: ${JSON.stringify(shared)}`);
 
-// A desktop copies the link instead.
+// A desktop copies the link and code instead, and says so.
 const desk = await open('desk', { viewport: { width: 1280, height: 860 } });
 await desk.ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
 await join(desk.p, 'Bo', code);
-ok((await desk.p.textContent('#btn-copy')) === 'Copy invite link', 'desktop: "Copy invite link"');
-await desk.p.click('#btn-copy');
+await desk.p.click('[data-key="share"]');
 await sleep(200);
-ok((await desk.p.evaluate(() => navigator.clipboard.readText())) === `${origin}/web/?room=${code}`, 'desktop copies the link');
+ok((await desk.p.evaluate(() => navigator.clipboard.readText())) === `Floating Bridge, room ${code}\n${origin}/web/?room=${code}`, 'desktop copies the link and code');
+ok((await desk.p.textContent('[data-key="share"]')).includes('Copied'), 'with a visible "Copied"');
 ok(names()[2] === 'Bo', `2nd person opposite the 1st: ${names()}`);
 
 // 3rd and 4th fill beside.
@@ -78,6 +79,7 @@ const c3 = await open('c3');
 await join(c3.p, 'Cy', code);
 const c4 = await open('c4');
 await join(c4.p, 'Di', code);
+await phone.p.click('[data-key="wait"]'); // four are here: hold the countdown, so this stays between hands
 ok(names().every(Boolean) && names()[1] === 'Cy' && names()[3] === 'Di', `then beside: ${names()}`);
 
 // A fifth friend finds the table full: watches, with a note saying why, and nobody is moved.
@@ -108,9 +110,15 @@ for (const x of [g, hh]) ok(!/Seat taken/.test(await x.p.textContent('body')), '
 await (sat[0] === 'Gi' ? g : hh).p.click('#btn-stand'); // free it again for the mid-hand check
 await sleep(400);
 
+// The room bar keeps its invite button once a hand has been dealt.
 // Mid-hand: a newcomer watches instead of taking the free seat.
-await phone.p.locator('#panel button.primary').click(); // Deal
+await phone.p.locator('[data-key="deal"]').click(); // Start with bots
 await sleep(500);
+ok((await phone.p.textContent('#btn-copy')) === 'Invite friends', 'phone: "Invite friends" in the bar');
+ok((await desk.p.textContent('#btn-copy')) === 'Copy invite link', 'desktop: "Copy invite link" in the bar');
+await desk.p.click('#btn-copy');
+await sleep(200);
+ok((await desk.p.evaluate(() => navigator.clipboard.readText())).endsWith(`${origin}/web/?room=${code}`), 'which copies the link');
 const late = await open('late');
 await join(late.p, 'Ed', code);
 ok(!names().includes('Ed'), `no auto-sit during a hand: ${names()}`);
@@ -136,8 +144,8 @@ ok(!names().includes('Ed'), `no auto-sit during a hand: ${names()}`);
   p.on('pageerror', (e) => errors.push(`race: ${e.message}`));
   await p.goto(`http://localhost:${port2}/web/?room=${code2}`);
   await sleep(300);
-  await p.fill('#online-name', 'Ivy');
-  await p.click('#btn-join');
+  await p.fill('#start-name', 'Ivy');
+  await p.click('#start-go');
   // Each refusal is followed by a state message (someone else's broadcast) that triggers a retry.
   for (let i = 0; i < 6; i++) {
     room2.broadcast(Date.now());

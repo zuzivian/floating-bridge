@@ -71,19 +71,18 @@ async function toMidTrick(page, played = 1) {
           document.querySelector('#opt-seed').value = 'layout-1';
           document.querySelector('#btn-new').click();
         });
-        // Lesson 1's bidding and partner call, with the coach's tip up: you can't choose a bid, or a card to
+        // Lesson 1's bidding and partner call, with the lesson's cue up: you can't choose a bid, or a card to
         // call, from a hand you can't see. (Phones held sideways still scroll here.)
         if (scale === 1 && height >= 590) {
           await page.evaluate(() => document.querySelector('#btn-guide').click());
-          await page.click('#btn-lesson-start');
           await page.click('[data-key="bid:1D"]', { timeout: 15000 });
           await page.waitForFunction(() => document.querySelector('.seat-south .seat-bid') && document.querySelector('#bid-grid'), null, { timeout: 15000 });
           for (const stage of ['bidding', 'partner call']) {
             await page.evaluate(() => scrollTo(0, 0));
             await sleep(200);
-            const m = await page.evaluate(() => ({ hand: Math.round(document.querySelector('#hand').getBoundingClientRect().bottom), vh: innerHeight, coach: !document.querySelector('#coach').hidden, bid: Math.round(Math.min(44, ...[...document.querySelectorAll('.bid-btn')].map((b) => b.getBoundingClientRect().height))) }));
+            const m = await page.evaluate(() => ({ hand: Math.round(document.querySelector('#hand').getBoundingClientRect().bottom), vh: innerHeight, coach: !document.querySelector('#cue').hidden, bid: Math.round(Math.min(44, ...[...document.querySelectorAll('.bid-btn')].map((b) => b.getBoundingClientRect().height))) }));
             const fails = [];
-            if (!m.coach) fails.push('no coach tip to measure with');
+            if (!m.coach) fails.push('no lesson cue to measure with');
             if (m.hand > m.vh) fails.push(`hand ends at ${m.hand} > ${m.vh}`);
             if (m.bid < 40) fails.push(`bid buttons ${m.bid}px tall < 40`);
             // Every bid is one tap away, and calling a partner starts at the trump suit the coach talks about.

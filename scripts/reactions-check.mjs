@@ -7,6 +7,8 @@
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import { startServer } from '../server/local.js';
+import { botAction } from '../engine/bots.js';
+import { playerView } from '../engine/rules.js';
 import { REACTION_SHOW_MS, REACTION_GAP_MS } from '../engine/reactions.js';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -42,10 +44,28 @@ const code = (await ana.textContent('#room-code')).trim();
 const bo = await open('Bo', { reducedMotion: 'reduce' });
 await bo.goto(`${base}?room=${code}`);
 await sleep(300);
-await bo.fill('#online-name', 'Bo');
-await bo.click('#btn-join');
+await bo.fill('#start-name', 'Bo');
+await bo.click('#start-go');
 await sleep(900);
 ok(rooms.get(code).room.toJSON().seats.filter(Boolean).length === 2, 'both seated');
+ok((await ana.locator('[data-key="react"]').count()) === 0, 'the waiting room has no reactions ("Wait" uses that channel)');
+
+// Reactions are for between hands: deal one and let the bots finish it.
+const theRoom = rooms.get(code).room;
+function playOut() {
+  while (theRoom.data.game.phase !== 'done') {
+    const g = theRoom.data.game;
+    theRoom.apply(botAction(playerView(g, g.turn)), Date.now());
+  }
+  theRoom.broadcast(Date.now());
+}
+await ana.click('[data-key="deal"]');
+await sleep(300);
+playOut();
+for (const p of [ana, bo]) {
+  await p.waitForSelector('#result-dialog[open]');
+  await p.keyboard.press('Escape');
+}
 
 // Ana reacts from the keyboard: React, then the 4th button ("Thanks").
 await ana.focus('[data-key="react"]');

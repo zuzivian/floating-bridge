@@ -2,8 +2,8 @@
 // reduce motion). The server's clock is moved forward instead of waiting out real seconds.
 //   node scripts/clock-check.mjs            (--shots also saves docs/clock/*.png)
 // - Both players see the clock on the seat whose move it is.
-// - Near the end it turns urgent (an emptying ring; a plain number under reduce motion) and the person
-//   whose move it is hears "10 seconds" once.
+// - It's 20 seconds. In the last five it turns red (an emptying, pulsing ring; still under reduce motion),
+//   and the person whose move it is hears "5 seconds", with a buzz if turn cues are on.
 // - When it runs out the bot moves for them, and the table labels that move "timed out".
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -27,6 +27,7 @@ const b = await chromium.launch();
 const errors = [];
 async function open(name, opts) {
   const ctx = await b.newContext({ deviceScaleFactor: shots ? 2 : 1, ...opts });
+  await ctx.addInitScript(() => ((window.__vibrations = 0), (navigator.vibrate = () => (window.__vibrations++, true))));
   const p = await ctx.newPage();
   p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   return p;
@@ -43,8 +44,8 @@ const code = (await ana.textContent('#room-code')).trim();
 const bo = await open('Bo', { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
 await bo.goto(`${base}?room=${code}`);
 await sleep(300);
-await bo.fill('#online-name', 'Bo');
-await bo.click('#btn-join');
+await bo.fill('#start-name', 'Bo');
+await bo.click('#start-go');
 await sleep(900);
 const room = rooms.get(code).room;
 const pages = Object.fromEntries(room.toJSON().seats.map((s, i) => [i, s?.name === 'Ana' ? ana : s?.name === 'Bo' ? bo : null]).filter(([, p]) => p));
@@ -65,21 +66,34 @@ for (const [name, p] of [['Ana', ana], ['Bo', bo]]) {
   ok(/^0:\d\d$/.test((await p.textContent('[data-clock]')).replace(/^, time left /, '')), `${name}: clock reads m:ss`);
 }
 
-// 36 s later: urgent. Fresh state carries the new time left.
-skew += 36_000;
+// 20 seconds a move, the server's and the page's default.
+ok((await ana.inputValue('#opt-turn')) === '20' && room.data.clock.at - Date.now() - skew <= 21_500, 'twenty seconds a move');
+ok((await ana.locator('[data-clock].urgent').count()) === 0, 'calm at first');
+
+// 16 s later: the last five seconds. Fresh state carries the new time left.
+skew += 16_000;
 room.broadcast(Date.now() + skew);
-await sleep(1300);
-ok((await ana.locator('[data-clock].urgent').count()) === 1, 'urgent in the last 15 s');
+await sleep(700);
+ok((await ana.locator('[data-clock].urgent').count()) === 1, 'urgent in the last 5 s');
 const anaBg = await ana.$eval('[data-clock]', (e) => getComputedStyle(e).backgroundImage);
 const boBg = await bo.$eval('[data-clock]', (e) => getComputedStyle(e).backgroundImage);
 ok(anaBg.includes('conic-gradient'), `an emptying ring: ${anaBg.slice(0, 40)}`);
-ok(boBg === 'none', `reduce motion: just the number (${boBg.slice(0, 40)})`);
-ok((await mover.textContent('#announcer')).includes('10 seconds'), `the mover hears it: "${await mover.textContent('#announcer')}"`);
+ok(boBg === 'none', `reduce motion: no ring (${boBg.slice(0, 40)})`);
+ok((await bo.$eval('[data-clock]', (e) => getComputedStyle(e).animationName)) === 'none', 'and no pulse');
+ok((await ana.$eval('[data-clock]', (e) => getComputedStyle(e).fontVariantNumeric)) === 'normal', 'digits the bundled font really has');
+ok((await mover.textContent('#announcer')).includes('5 seconds'), `the mover hears it: "${await mover.textContent('#announcer')}"`);
+ok(await mover.evaluate(() => document.body.classList.contains('hurry')), "the mover's table turns red");
+const other = mover === ana ? bo : ana;
+ok(!(await other.evaluate(() => document.body.classList.contains('hurry'))), "nobody else's does");
+const buzzes = await mover.evaluate(() => window.__vibrations);
+ok(mover === ana ? buzzes >= 2 : buzzes === 0, `turn cue, then a buzz at five seconds (none under reduce motion): ${buzzes}`);
+// With turn cues off, neither sound nor buzz.
+ok((await mover.evaluate(() => document.querySelector('#opt-turn-cue').checked)) === true, 'turn cues are on by default');
 if (shots) await bo.screenshot({ path: 'docs/clock/urgent-390.png' });
 
 // Time runs out: the bot moves for them, and the move is labelled.
 const events = room.data.game.events.length;
-skew += 15_000;
+skew += 6_000;
 room.broadcast(Date.now() + skew);
 room.tick(Date.now() + skew);
 room.broadcast(Date.now() + skew);
